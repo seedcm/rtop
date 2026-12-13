@@ -43,6 +43,7 @@ pub enum Mode {
     Input,
     Memory,
     Instances,
+    Files,
 }
 
 /// Severity of a footer toast.
@@ -216,6 +217,7 @@ pub enum MenuAction {
     SetSection(Section),
     DiskImage(String),
     Memory,
+    Files(PathBuf),
 }
 
 #[derive(Debug, Clone)]
@@ -416,6 +418,8 @@ pub struct App {
     pub memory: Option<MemoryState>,
     pub network_details: Option<netops::NetworkDetails>,
     pub instance: Option<crate::instances::InstanceGuard>,
+    pub files: Option<crate::files::FileBrowser>,
+    pub action_return_mode: Option<Mode>,
     pub instances: Vec<crate::instances::InstanceRecord>,
     pub instance_selected: usize,
     pub instances_loaded: Instant,
@@ -494,6 +498,8 @@ impl App {
             memory: None,
             network_details: None,
             instance: None,
+            files: None,
+            action_return_mode: None,
             instances: Vec::new(),
             instance_selected: 0,
             instances_loaded: Instant::now(),
@@ -923,16 +929,16 @@ impl App {
             (Section::Overview, Lang::En) => "Overview: 1-7 sections · w watch · f follow focus · x actions · ? help".into(),
             (Section::Processes, Lang::Zh) => "进程：↑↓ 选择 · Enter 详情 · x 操作 · / 搜索 · s 排序 · w 监视 · e 导出".into(),
             (Section::Processes, Lang::En) => "Processes: ↑↓ select · Enter details · x actions · / search · s sort · w watch · e export".into(),
-            (Section::Disks, Lang::Zh) => "磁盘：↑↓ 选择 · Enter 详情 · x 磁盘/分区操作 · r 刷新".into(),
-            (Section::Disks, Lang::En) => "Disks: ↑↓ select · Enter details · x disk/partition actions · r refresh".into(),
+            (Section::Disks, Lang::Zh) => "磁盘：↑↓ 选择 · Enter 详情 · x 磁盘/分区 · F 文件 · r 刷新".into(),
+            (Section::Disks, Lang::En) => "Disks: ↑↓ select · Enter details · x disk/partition · F files · r refresh".into(),
             (Section::Network, Lang::Zh) => "网络：↑↓ 选择 · Enter 详情 · x 网络/VPN/代理 · r 刷新".into(),
             (Section::Network, Lang::En) => "Network: ↑↓ select · Enter details · x network/VPN/proxy · r refresh".into(),
             (Section::Sensors, Lang::Zh) => "传感器：↑↓ 选择 · Enter 详情 · r 刷新".into(),
             (Section::Sensors, Lang::En) => "Sensors: ↑↓ select · Enter details · r refresh".into(),
             (Section::Services, Lang::Zh) => "服务：↑↓ 选择 · Enter 详情 · x 启停/自启 · / 搜索 · r 刷新".into(),
             (Section::Services, Lang::En) => "Services: ↑↓ select · Enter details · x start/stop/enable · / search · r refresh".into(),
-            (Section::Hardware, Lang::Zh) => "硬件：↑↓ 选择 · Enter 详情 · x 磁盘/分区操作 · r 刷新".into(),
-            (Section::Hardware, Lang::En) => "Hardware: ↑↓ select · Enter details · x disk/partition actions · r refresh".into(),
+            (Section::Hardware, Lang::Zh) => "硬件：↑↓ 选择 · Enter 详情 · x 磁盘/分区 · F 文件 · r 刷新".into(),
+            (Section::Hardware, Lang::En) => "Hardware: ↑↓ select · Enter details · x disk/partition · F files · r refresh".into(),
         }
     }
 
@@ -1505,7 +1511,24 @@ impl App {
 
     pub fn build_fs_disk_menu(&self, disk: &DiskInfo) -> MenuState {
         let lang = self.lang;
-        let mut choices = self.partition_choices(&disk.name);
+        let mut choices = vec![
+            MenuChoice {
+                label: tr(lang, "浏览文件…", "browse files…").to_string(),
+                description: format!("{} {}", tr(lang, "打开", "open"), disk.mount_point),
+                action: MenuAction::Files(PathBuf::from(&disk.mount_point)),
+            },
+            MenuChoice {
+                label: tr(lang, "浏览并对照文件…", "browse + compare files…").to_string(),
+                description: tr(
+                    lang,
+                    "打开目录后按 Tab 建立对照基线",
+                    "open the directory, then press Tab to baseline it",
+                )
+                .to_string(),
+                action: MenuAction::Files(PathBuf::from(&disk.mount_point)),
+            },
+        ];
+        choices.extend(self.partition_choices(&disk.name));
         choices.push(MenuChoice {
             label: tr(lang, "磁盘命令…", "disk commands…").to_string(),
             description: format!(
@@ -1622,6 +1645,13 @@ impl App {
                     .to_string()
                 },
                 action: MenuAction::Palette("disk list".to_string()),
+            });
+        }
+        if let Some(mount) = device.mountpoints.first() {
+            choices.push(MenuChoice {
+                label: tr(lang, "浏览文件…", "browse files…").to_string(),
+                description: format!("{} {mount}", tr(lang, "打开", "open")),
+                action: MenuAction::Files(PathBuf::from(mount)),
             });
         }
         choices.extend(self.partition_choices(&device.path));
@@ -1765,6 +1795,7 @@ impl App {
         match action {
             MenuAction::Pending(kind) => self.request_action(kind),
             MenuAction::Palette(text) => self.open_palette_with(text),
+            MenuAction::Files(path) => self.open_files(path),
             MenuAction::Watch(pid) => {
                 if pid.is_some() {
                     self.follow_focus = false;
@@ -1796,6 +1827,7 @@ impl App {
             self.confirm = Some(ConfirmState {
                 action: PendingAction { kind, title, body },
             });
+            self.action_return_mode = Some(self.mode);
             self.mode = Mode::Confirm;
         } else {
             self.execute_action(kind);
@@ -2349,6 +2381,77 @@ impl App {
         self.instance = Some(instance);
     }
 
+    pub fn open_files(&mut self, path: impl Into<std::path::PathBuf>) {
+        self.files = Some(crate::files::FileBrowser::open(path));
+        self.mode = Mode::Files;
+    }
+
+    fn open_files_from_context(&mut self) {
+        let path = match self.section {
+            Section::Disks => self.selected_disk().map(|disk| disk.mount_point.clone()),
+            Section::Hardware => self.selected_block_device().and_then(|device| {
+                device.mountpoints.first().cloned().or_else(|| {
+                    self.snapshot
+                        .hardware
+                        .block_devices
+                        .iter()
+                        .find(|child| {
+                            child.parent.as_deref() == Some(device.name.as_str())
+                                && !child.mountpoints.is_empty()
+                        })
+                        .and_then(|child| child.mountpoints.first().cloned())
+                })
+            }),
+            _ => None,
+        };
+        match path {
+            Some(path) => self.open_files(path),
+            None => self.toast_warn(tr(
+                self.lang,
+                "当前选中对象没有可浏览的挂载点",
+                "The selected object has no browsable mountpoint",
+            )),
+        }
+    }
+
+    fn close_files(&mut self) {
+        self.files = None;
+        self.mode = Mode::Normal;
+    }
+
+    fn handle_files_key(&mut self, key: KeyEvent) -> bool {
+        let Some(files) = self.files.as_mut() else {
+            self.mode = Mode::Normal;
+            return false;
+        };
+        files.handle_key(key);
+        if files.should_close {
+            self.close_files();
+            return false;
+        }
+        if let Some(args) = files.take_root_request() {
+            self.request_action(PendingKind::RootRtop {
+                args,
+                description: "文件操作（sudo）".to_string(),
+            });
+            return false;
+        }
+        if let Some((path, root)) = files.take_editor_request() {
+            match crate::desktop::spawn_editor(&self.config, &path, root, self.lang) {
+                Ok(_) => self.toast_info(tr(
+                    self.lang,
+                    "已在新终端打开编辑器；保存后文件浏览器会自动刷新",
+                    "Opened the editor in a new terminal; the browser refreshes after saving",
+                )),
+                Err(error) => self.toast_error(format!(
+                    "{}: {error}",
+                    tr(self.lang, "无法打开编辑器", "Cannot open editor")
+                )),
+            }
+        }
+        false
+    }
+
     pub fn open_instances(&mut self) {
         self.refresh_instances();
         self.instance_selected = self
@@ -2854,6 +2957,16 @@ impl App {
                     lines,
                 );
             }
+            PaletteCommand::Files(path) => {
+                let path = path.unwrap_or_else(|| {
+                    self.selected_disk()
+                        .map(|disk| PathBuf::from(&disk.mount_point))
+                        .unwrap_or_else(|| {
+                            std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"))
+                        })
+                });
+                self.open_files(path);
+            }
             PaletteCommand::NetAction(action) => {
                 if matches!(action, netops::NetAction::Mirror) {
                     let message = netops::execute(&action, false)
@@ -2993,6 +3106,9 @@ impl App {
 
     pub fn tick(&mut self) {
         self.handle_instance_command();
+        if let Some(files) = self.files.as_mut() {
+            files.tick();
+        }
         if self.mode == Mode::Instances
             && self.instances_loaded.elapsed() >= Duration::from_millis(500)
         {
@@ -3076,6 +3192,7 @@ impl App {
         }
         match self.mode {
             Mode::Instances => return self.handle_instances_key(key),
+            Mode::Files => return self.handle_files_key(key),
             Mode::Help => {
                 match key.code {
                     KeyCode::Char('j') | KeyCode::Down => self.help_scroll += 1,
@@ -3235,13 +3352,13 @@ impl App {
                 match key.code {
                     KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
                         if let Some(confirm) = self.confirm.take() {
-                            self.mode = Mode::Normal;
+                            self.mode = self.action_return_mode.take().unwrap_or(Mode::Normal);
                             self.execute_action(confirm.action.kind);
                         }
                     }
                     KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
                         self.confirm = None;
-                        self.mode = Mode::Normal;
+                        self.mode = self.action_return_mode.take().unwrap_or(Mode::Normal);
                         self.toast_info(tr(self.lang, "已取消", "Cancelled"));
                     }
                     _ => {}
@@ -3360,6 +3477,7 @@ impl App {
             }
             KeyCode::Char('W') => self.jump_to_watched(),
             KeyCode::Char('f') => self.toggle_follow_focus(),
+            KeyCode::Char('F') => self.open_files_from_context(),
             KeyCode::Char('L') => self.set_language(self.lang.toggle()),
             KeyCode::Char('T') => {
                 let theme = if self.dark { "light" } else { "dark" };

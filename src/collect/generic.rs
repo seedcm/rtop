@@ -103,3 +103,18 @@ pub fn collect_services(
 ) -> (Vec<ServiceInfo>, Vec<String>) {
     (Vec::new(), Vec::new())
 }
+
+pub fn disk_io_stats() -> std::collections::HashMap<String, super::DiskIo> {
+    std::collections::HashMap::new()
+}
+
+pub fn disk_io_key(device: &str) -> Option<String> {
+    std::path::Path::new(device)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+}
+
+pub fn disk_temperature(_device: &str) -> Option<f64> {
+    None
+}

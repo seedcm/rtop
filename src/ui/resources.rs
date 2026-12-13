@@ -49,8 +49,8 @@ fn draw_disks_list(frame: &mut Frame, area: Rect, app: &mut App) {
         disks.len(),
         tr(
             lang,
-            "↑↓ 选择 · Enter 详情 · x 磁盘/分区 · r 刷新",
-            "↑↓ select · Enter details · x disk/partition · r refresh"
+            "↑↓ 选择 · Enter 详情 · x 磁盘/分区 · F 文件 · r 刷新",
+            "↑↓ select · Enter details · x disk/partition · F files · r refresh"
         )
     );
     frame.render_widget(
@@ -654,6 +654,34 @@ fn draw_disk_detail(frame: &mut Frame, area: Rect, app: &App) {
             &theme,
         ),
         detail_line(
+            tr(lang, "读取", "Read"),
+            format!(
+                "{}  ·  {:.0} IOPS",
+                util::human_rate(disk.read_bytes_per_sec),
+                disk.read_ops_per_sec
+            ),
+            width,
+            &theme,
+        ),
+        detail_line(
+            tr(lang, "写入", "Write"),
+            format!(
+                "{}  ·  {:.0} IOPS",
+                util::human_rate(disk.write_bytes_per_sec),
+                disk.write_ops_per_sec
+            ),
+            width,
+            &theme,
+        ),
+        detail_line(
+            tr(lang, "温度", "Temperature"),
+            disk.temperature_c
+                .map(|value| format!("{value:.1} °C"))
+                .unwrap_or_else(|| "—".into()),
+            width,
+            &theme,
+        ),
+        detail_line(
             tr(lang, "可移动", "Removable"),
             if disk.removable {
                 tr(lang, "是", "yes")
@@ -679,6 +707,14 @@ fn draw_disk_detail(frame: &mut Frame, area: Rect, app: &App) {
                 lang,
                 "x 打开磁盘/分区操作菜单",
                 "x opens disk/partition actions",
+            ),
+            theme.info_style(),
+        )),
+        Line::from(Span::styled(
+            tr(
+                lang,
+                "F 浏览该挂载点文件 · 文件浏览器内 Tab 切换到对照",
+                "F browses this mountpoint · Tab in the browser switches to comparison",
             ),
             theme.info_style(),
         )),

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use sysinfo::Components;
 
-use super::ServiceCache;
+use super::{DiskIo, ServiceCache};
 use crate::error::{Error, Result};
 use crate::model::{
     BatteryInfo, BlockDevice, CpuInfo, GpuInfo, HardwareInfo, HostInfo, MemoryInfo, Sensor,
@@ -1715,5 +1715,182 @@ PCI_SLOT_NAME=0000:00:02.0
     fn chassis_labels_are_human() {
         assert_eq!(chassis_label("10").as_deref(), Some("Notebook (10)"));
         assert_eq!(chassis_label("oops"), None);
+    }
+}
+
+/// Parse /proc/diskstats into cumulative per-device counters.
+pub fn parse_diskstats(text: &str) -> HashMap<String, DiskIo> {
+    let mut out = HashMap::new();
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 10 {
+            continue;
+        }
+        let name = fields[2].to_string();
+        let read_ops = fields[3].parse::<u64>().unwrap_or(0);
+        let read_sectors = fields[5].parse::<u64>().unwrap_or(0);
+        let write_ops = fields[7].parse::<u64>().unwrap_or(0);
+        let write_sectors = fields[9].parse::<u64>().unwrap_or(0);
+        out.insert(
+            name,
+            DiskIo {
+                read_bytes: read_sectors.saturating_mul(512),
+                write_bytes: write_sectors.saturating_mul(512),
+                read_ops,
+                write_ops,
+            },
+        );
+    }
+    out
+}
+
+pub fn disk_io_stats() -> HashMap<String, DiskIo> {
+    fs::read_to_string("/proc/diskstats")
+        .map(|text| parse_diskstats(&text))
+        .unwrap_or_default()
+}
+
+pub fn disk_io_key(device: &str) -> Option<String> {
+    let path = Path::new(device);
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    resolved
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+}
+
+fn read_temperature_dir(dir: &Path) -> Option<f64> {
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with("temp") || !name.ends_with("_input") {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let Ok(value) = text.trim().parse::<f64>() else {
+            continue;
+        };
+        let celsius = value / 1000.0;
+        if (-50.0..=200.0).contains(&celsius) {
+            return Some(celsius);
+        }
+    }
+    None
+}
+
+fn whole_disk_name(name: &str) -> String {
+    let base = Path::new("/sys/class/block").join(name);
+    if base.join("partition").exists()
+        && let Ok(path) = fs::canonicalize(&base)
+        && let Some(parent) = path.parent().and_then(Path::file_name)
+    {
+        return parent.to_string_lossy().into_owned();
+    }
+    // nvme0n1p2 / mmcblk0p1 / sda2 -> whole device.
+    if let Some((prefix, suffix)) = name.rsplit_once('p')
+        && !prefix.is_empty()
+        && suffix.chars().all(|ch| ch.is_ascii_digit())
+        && (name.starts_with("nvme") || name.starts_with("mmcblk"))
+    {
+        return prefix.to_string();
+    }
+    let trimmed = name.trim_end_matches(|ch: char| ch.is_ascii_digit());
+    if trimmed.len() >= 3
+        && (name.starts_with("sd") || name.starts_with("vd") || name.starts_with("hd"))
+    {
+        return trimmed.to_string();
+    }
+    name.to_string()
+}
+
+fn block_temperature(name: &str, depth: usize) -> Option<f64> {
+    if depth > 3 {
+        return None;
+    }
+    let base = Path::new("/sys/class/block").join(name);
+    for sub in ["device/hwmon", "hwmon"] {
+        if let Ok(entries) = fs::read_dir(base.join(sub)) {
+            for entry in entries.flatten() {
+                if let Some(temp) = read_temperature_dir(&entry.path()) {
+                    return Some(temp);
+                }
+            }
+        }
+    }
+    // Device-mapper: inspect underlying slaves first.
+    if let Ok(entries) = fs::read_dir(base.join("slaves")) {
+        for entry in entries.flatten() {
+            let slave = entry.file_name().to_string_lossy().into_owned();
+            if let Some(temp) = block_temperature(&slave, depth + 1) {
+                return Some(temp);
+            }
+        }
+    }
+    let whole = whole_disk_name(name);
+    if whole != name
+        && let Some(temp) = block_temperature(&whole, depth + 1)
+    {
+        return Some(temp);
+    }
+    // NVMe controller hwmon (nvme0n1 -> nvme0).
+    if let Some(controller) = nvme_controller(&whole)
+        && let Ok(entries) = fs::read_dir(Path::new("/sys/class/nvme").join(&controller))
+    {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("hwmon")
+                && let Some(temp) = read_temperature_dir(&entry.path())
+            {
+                return Some(temp);
+            }
+        }
+    }
+    // drivetemp and other hwmon devices expose a symlink to the block device.
+    if let Ok(entries) = fs::read_dir("/sys/class/hwmon") {
+        for entry in entries.flatten() {
+            let device = entry.path().join("device");
+            let Ok(target) = fs::canonicalize(&device) else {
+                continue;
+            };
+            let target = target.to_string_lossy();
+            if (target.contains(&whole) || target.contains(name))
+                && let Some(temp) = read_temperature_dir(&entry.path())
+            {
+                return Some(temp);
+            }
+        }
+    }
+    None
+}
+
+fn nvme_controller(name: &str) -> Option<String> {
+    let rest = name.strip_prefix("nvme")?;
+    let digits: String = rest.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return None;
+    }
+    Some(format!("nvme{digits}"))
+}
+
+pub fn disk_temperature(device: &str) -> Option<f64> {
+    let name = disk_io_key(device)?;
+    block_temperature(&name, 0)
+}
+
+#[cfg(test)]
+mod disk_io_tests {
+    use super::*;
+
+    #[test]
+    fn diskstats_counters_are_parsed_in_sectors_and_ops() {
+        let text = "   8       0 sda 100 0 2000 0 300 0 4000 0 0 0 0\n";
+        let stats = parse_diskstats(text);
+        let sda = stats.get("sda").unwrap();
+        assert_eq!(sda.read_ops, 100);
+        assert_eq!(sda.write_ops, 300);
+        assert_eq!(sda.read_bytes, 2000 * 512);
+        assert_eq!(sda.write_bytes, 4000 * 512);
     }
 }

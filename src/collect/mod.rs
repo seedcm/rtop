@@ -30,6 +30,15 @@ use linux as platform;
 /// Totals captured for the previous network sample.
 type NetTotals = HashMap<String, (u64, u64)>;
 
+/// Cumulative block-device counters used to derive per-second rates.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DiskIo {
+    pub read_bytes: u64,
+    pub write_bytes: u64,
+    pub read_ops: u64,
+    pub write_ops: u64,
+}
+
 /// Cached systemd service list; querying costs a fork.
 #[derive(Debug, Clone)]
 pub struct ServiceCache {
@@ -82,6 +91,7 @@ pub struct Collector {
     service_cache: Option<ServiceCache>,
     hardware: Option<HardwareInfo>,
     last_net: Option<(Instant, NetTotals)>,
+    last_disk: Option<(Instant, HashMap<String, DiskIo>)>,
     focus_cache: Option<(Instant, Option<FocusInfo>)>,
     sensor_cache: Option<(Instant, Vec<Sensor>)>,
     gpu_cache_at: Option<Instant>,
@@ -115,6 +125,7 @@ impl Collector {
             service_cache: None,
             hardware: None,
             last_net: None,
+            last_disk: None,
             focus_cache: None,
             sensor_cache: None,
             gpu_cache_at: None,
@@ -391,9 +402,26 @@ impl Collector {
         }
     }
 
-    fn disk_info(&self) -> Vec<DiskInfo> {
+    fn disk_info(&mut self) -> Vec<DiskInfo> {
         let Some(disks) = self.disks.as_ref() else {
             return Vec::new();
+        };
+        let now = Instant::now();
+        let stats = platform::disk_io_stats();
+        let (previous_at, previous) = self.last_disk.take().unwrap_or((now, HashMap::new()));
+        let elapsed = now.duration_since(previous_at).as_secs_f64();
+        let rates = |current: DiskIo, previous: DiskIo| {
+            if elapsed <= 0.0 {
+                return (0.0, 0.0, 0.0, 0.0);
+            }
+            let rate =
+                |current: u64, previous: u64| current.saturating_sub(previous) as f64 / elapsed;
+            (
+                rate(current.read_bytes, previous.read_bytes),
+                rate(current.write_bytes, previous.write_bytes),
+                rate(current.read_ops, previous.read_ops),
+                rate(current.write_ops, previous.write_ops),
+            )
         };
         let mut out: Vec<DiskInfo> = disks
             .iter()
@@ -401,15 +429,28 @@ impl Collector {
             .map(|disk| {
                 let total = disk.total_space();
                 let available = disk.available_space().min(total);
+                let name = {
+                    let name = disk.name().to_string_lossy().into_owned();
+                    if name.is_empty() {
+                        disk.mount_point().display().to_string()
+                    } else {
+                        name
+                    }
+                };
+                let key = platform::disk_io_key(&name);
+                let current = key
+                    .as_ref()
+                    .and_then(|key| stats.get(key))
+                    .copied()
+                    .unwrap_or_default();
+                let previous = key
+                    .as_ref()
+                    .and_then(|key| previous.get(key))
+                    .copied()
+                    .unwrap_or_default();
+                let (read_rate, write_rate, read_iops, write_iops) = rates(current, previous);
                 DiskInfo {
-                    name: {
-                        let name = disk.name().to_string_lossy().into_owned();
-                        if name.is_empty() {
-                            disk.mount_point().display().to_string()
-                        } else {
-                            name
-                        }
-                    },
+                    name: name.clone(),
                     mount_point: disk.mount_point().display().to_string(),
                     fs: disk.file_system().to_string_lossy().into_owned(),
                     kind: disk.kind().to_string(),
@@ -418,9 +459,15 @@ impl Collector {
                     available_bytes: available,
                     removable: disk.is_removable(),
                     read_only: disk.is_read_only(),
+                    read_bytes_per_sec: read_rate,
+                    write_bytes_per_sec: write_rate,
+                    read_ops_per_sec: read_iops,
+                    write_ops_per_sec: write_iops,
+                    temperature_c: platform::disk_temperature(&name),
                 }
             })
             .collect();
+        self.last_disk = Some((now, stats));
         out.sort_by(|a, b| a.mount_point.cmp(&b.mount_point));
         out
     }

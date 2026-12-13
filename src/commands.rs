@@ -69,6 +69,7 @@ pub enum Command {
     NetVpnList,
     NetProxyShow,
     NetAction(netops::NetAction),
+    Files(Option<std::path::PathBuf>),
     Refresh(u64),
     Pause,
     Resume,
@@ -160,6 +161,12 @@ pub const COMMANDS: &[CommandHelp] = &[
         summary_zh: "网络配置：启停/重启、DNS/MTU、静态地址、VPN、代理、编辑软件源",
         summary_en: "network: up/down/restart, DNS/MTU, static IP, VPN, proxy, mirror editor",
         aliases: &["network"],
+    },
+    CommandHelp {
+        usage: ":files [path]",
+        summary_zh: "打开文件浏览器与文件对照（可指定目录）",
+        summary_en: "open the file browser and directory comparison (optional path)",
+        aliases: &["file-browser", "browse"],
     },
     CommandHelp {
         usage: ":watch <pid|off>",
@@ -622,6 +629,9 @@ pub fn parse(input: &str) -> std::result::Result<Command, String> {
             "mirror-edit" | "edit-mirror" => Ok(Command::NetAction(netops::NetAction::MirrorEdit)),
             other => Err(format!("unknown network action: {other:?}")),
         },
+        "files" | "file-browser" | "browse" => {
+            Ok(Command::Files(args.first().map(std::path::PathBuf::from)))
+        }
         "refresh" | "interval" => {
             let value: u64 = argument(0, "interval in ms")?
                 .parse()
