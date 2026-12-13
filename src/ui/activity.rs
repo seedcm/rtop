@@ -104,8 +104,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Line::from(Span::styled(
             tr(
                 lang,
-                "p 暂停/继续 · c 清空 · D 深度文件审计 · N 网络抓包(sudo) · ↑↓ 滚动 · r 采样 · Esc/A 关闭",
-                "p pause/resume · c clear · D deep file audit · N network capture (sudo) · ↑↓ scroll · r sample · Esc/A close",
+                "p 暂停/继续 · c 清空 · D 深度文件审计 · N 网络抓包 · E eBPF syscall · ↑↓ 滚动 · r 采样 · Esc/A 关闭",
+                "p pause/resume · c clear · D deep file audit · N network capture · E eBPF syscall (sudo) · ↑↓ scroll · r sample · Esc/A close",
             ),
             theme.info_style(),
         )),

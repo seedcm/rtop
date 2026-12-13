@@ -120,6 +120,14 @@ impl PrivilegeReport {
                 "rtop-audit-helper (fanotify, root)",
             ),
             (
+                "ebpf",
+                "eBPF syscall 审计",
+                "eBPF syscall audit",
+                desktop::ebpf_helper_path(),
+                "rtop-ebpf-helper（libbpf，root）",
+                "rtop-ebpf-helper (libbpf, root)",
+            ),
+            (
                 "netcap",
                 "网络抓包审计",
                 "network capture",
