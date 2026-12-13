@@ -51,10 +51,24 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         .locked_label()
         .map(|label| format!("🔒 {}  ·  ", util::truncate_width(&label, 34)))
         .unwrap_or_default();
+    let app_info = app
+        .app_scope
+        .as_ref()
+        .map(|scope| {
+            format!(
+                "{} {} · {} {} · Esc {}  ·  ",
+                tr(lang, "应用", "app"),
+                util::truncate_width(&scope.app, 24),
+                app.process_view.len(),
+                tr(lang, "个", "total"),
+                tr(lang, "返回", "back")
+            )
+        })
+        .unwrap_or_default();
     let info = if app.is_locked() {
         let main = app.locked.as_ref().map(|locked| locked.pid).unwrap_or(0);
         format!(
-            "{lock}{} {main}  ·  {} {}（★）  ·  {} {}  ·  {}",
+            "{lock}{app_info}{} {main}  ·  {} {}（★）  ·  {} {}  ·  {}",
             tr(lang, "主 PID", "main PID"),
             tr(lang, "关联", "related"),
             app.process_view.len(),
@@ -64,7 +78,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         )
     } else {
         format!(
-            "{lock}{}: {}  ·  {}: {} {}  ·  {} {}/{}  ·  {}",
+            "{lock}{app_info}{}: {}  ·  {}: {} {}  ·  {} {}/{}  ·  {}",
             tr(lang, "筛选", "filter"),
             util::truncate_width(&filter, 24),
             tr(lang, "排序", "sort"),
@@ -205,7 +219,16 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         .watched_pid
         .map(|pid| format!(" · {} {pid}", tr(lang, "监视", "watch")))
         .unwrap_or_default();
-    let title = if let Some(locked) = &app.locked {
+    let title = if let Some(scope) = &app.app_scope {
+        format!(
+            "{} {} · {} {} · Esc {}",
+            tr(lang, "应用", "app"),
+            util::truncate_width(&scope.app, 34),
+            app.process_view.len(),
+            tr(lang, "个进程", "processes"),
+            tr(lang, "返回", "back")
+        )
+    } else if let Some(locked) = &app.locked {
         format!(
             "{} · {} · {} {}{watch_note}",
             tr(lang, "关联进程", "Related processes"),
