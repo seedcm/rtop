@@ -1172,12 +1172,14 @@ impl App {
             }
             _ => false,
         };
-        if changed && self.file_change_detail && !matches!(key.code, KeyCode::Enter) {
-            if let Some(event) = self.selected_file_change().cloned() {
-                self.detail_actions = self.file_change_choices(&event);
-                self.detail_action_index = 0;
-                self.detail_scroll = 0;
-            }
+        if changed
+            && self.file_change_detail
+            && !matches!(key.code, KeyCode::Enter)
+            && let Some(event) = self.selected_file_change().cloned()
+        {
+            self.detail_actions = self.file_change_choices(&event);
+            self.detail_action_index = 0;
+            self.detail_scroll = 0;
         }
         changed
     }
