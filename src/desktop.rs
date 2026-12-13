@@ -466,6 +466,19 @@ pub fn spawn_deep_audit(
     )
 }
 
+/// Run an executable file in a new terminal (no shell interpolation).
+pub fn spawn_executable(config: &Config, lang: Lang, path: &std::path::Path) -> Result<u32> {
+    let argv = vec![path.display().to_string()];
+    let label: String = path.display().to_string().chars().take(48).collect();
+    terminal_plan(
+        config,
+        "rtop-exec",
+        &format!("rtop · {} {label}", tr(lang, "执行", "execute")),
+        &argv,
+    )?
+    .spawn_detached()
+}
+
 pub fn spawn_editor(
     config: &Config,
     path: &std::path::Path,

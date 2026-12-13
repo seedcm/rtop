@@ -15,13 +15,18 @@ use super::{header_row, pane_title, panel};
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
-    let visible = area.height.saturating_sub(3) as usize;
+    let visible = area.height.saturating_sub(3).max(1) as usize;
+    let start = app
+        .file_changes_selected
+        .saturating_sub(visible.saturating_sub(1))
+        .min(app.file_changes.events.len().saturating_sub(1));
     let mut rows = Vec::new();
-    for event in app
+    for (index, event) in app
         .file_changes
         .events
         .iter()
-        .skip(app.context_scroll)
+        .enumerate()
+        .skip(start)
         .take(visible)
     {
         let color = match event.kind {
@@ -31,19 +36,28 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             crate::filemon::GlobalFileKind::Write => theme.accent_style(),
             crate::filemon::GlobalFileKind::Close => theme.muted_style(),
         };
-        rows.push(Row::new(vec![
-            Cell::from(timefmt::format_clock(event.at)),
-            Cell::from(Span::styled(event.kind.label(lang), color)),
-            Cell::from(util::truncate_width(&event.app, 16)),
-            Cell::from(util::truncate_width(&event.process, 16)),
-            Cell::from(format!(
-                "{}{}",
-                if event.is_dir { "▸ " } else { "" },
-                util::truncate_width(&event.name, 24)
-            )),
-            Cell::from(util::human_bytes(event.size)),
-            Cell::from(util::truncate_width(&event.path, 60)),
-        ]));
+        let style = if app.pane == PaneFocus::Context && index == app.file_changes_selected {
+            theme.selected_style()
+        } else {
+            ratatui::style::Style::new()
+        };
+        rows.push(
+            Row::new(vec![
+                Cell::from(timefmt::format_clock(event.at)),
+                Cell::from(Span::styled(event.kind.label(lang), color)),
+                Cell::from(util::truncate_width(&event.app, 16)),
+                Cell::from(event.pid.to_string()),
+                Cell::from(util::truncate_width(&event.process, 16)),
+                Cell::from(format!(
+                    "{}{}",
+                    if event.is_dir { "▸ " } else { "" },
+                    util::truncate_width(&event.name, 24)
+                )),
+                Cell::from(util::human_bytes(event.size)),
+                Cell::from(util::truncate_width(&event.path, 60)),
+            ])
+            .style(style),
+        );
     }
     let table = Table::new(
         rows,
@@ -51,6 +65,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             Constraint::Length(8),
             Constraint::Length(7),
             Constraint::Length(17),
+            Constraint::Length(7),
             Constraint::Length(17),
             Constraint::Min(20),
             Constraint::Length(9),
@@ -62,6 +77,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             tr(lang, "时间", "TIME"),
             tr(lang, "操作", "OP"),
             tr(lang, "应用", "APP"),
+            "PID",
             tr(lang, "进程", "PROCESS"),
             tr(lang, "文件/文件夹", "FILE"),
             tr(lang, "大小", "SIZE"),
