@@ -45,6 +45,15 @@ fn run(target: u32, output: &std::path::Path) -> std::io::Result<()> {
         .write(true)
         .mode(0o644)
         .open(output)?;
+    let sockets = [
+        raw_socket(libc::AF_INET, libc::IPPROTO_TCP)?,
+        raw_socket(libc::AF_INET, libc::IPPROTO_UDP)?,
+        raw_socket(libc::AF_INET6, libc::IPPROTO_TCP)?,
+        raw_socket(libc::AF_INET6, libc::IPPROTO_UDP)?,
+    ];
+    let mut family = proc_family(target);
+    let mut socket_map = build_socket_map(&family);
+    let mut last_family = Instant::now();
     let _ = writeln!(
         file,
         "{}",
@@ -57,15 +66,6 @@ fn run(target: u32, output: &std::path::Path) -> std::io::Result<()> {
     );
     let _ = file.flush();
     eprintln!("rtop-netcap-helper: capture ready; audit is running");
-    let sockets = [
-        raw_socket(libc::AF_INET, libc::IPPROTO_TCP)?,
-        raw_socket(libc::AF_INET, libc::IPPROTO_UDP)?,
-        raw_socket(libc::AF_INET6, libc::IPPROTO_TCP)?,
-        raw_socket(libc::AF_INET6, libc::IPPROTO_UDP)?,
-    ];
-    let mut family = proc_family(target);
-    let mut socket_map = build_socket_map(&family);
-    let mut last_family = Instant::now();
     let mut seen: HashMap<(u32, String), Instant> = HashMap::new();
     let mut fds: Vec<libc::pollfd> = sockets
         .iter()

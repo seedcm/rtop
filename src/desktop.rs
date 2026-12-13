@@ -344,7 +344,7 @@ fn privileged_script(lang: Lang, argv: &[String]) -> String {
     let quote = |value: &str| shell_quote(value);
     let command = argv
         .iter()
-        .map(|arg| quote(arg))
+        .map(|arg| quote(arg.as_str()))
         .collect::<Vec<_>>()
         .join(" ");
     let intro = tr(
@@ -390,12 +390,12 @@ fn privileged_script(lang: Lang, argv: &[String]) -> String {
              read -r _ || exit 1; \
            fi; \
          done",
-        intro = quote(&intro),
-        ok = quote(&ok),
-        running = quote(&running),
-        failed = quote(&failed),
-        ended = quote(&ended),
-        close = quote(&close),
+        intro = quote(intro),
+        ok = quote(ok),
+        running = quote(running),
+        failed = quote(failed),
+        ended = quote(ended),
+        close = quote(close),
         command = command,
     )
 }
@@ -1369,6 +1369,53 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
+    }
+
+    #[test]
+    fn privileged_script_retries_then_reports_success() {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rtop-sudo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("sudo");
+        std::fs::write(
+            &fake,
+            r##"#!/bin/sh
+mark="$0.mark"
+if [ "$1" = "-v" ]; then
+  if [ -f "$mark" ]; then exit 0; fi
+  : > "$mark"
+  exit 1
+fi
+if [ "$1" = "-n" ]; then shift; exec "$@"; fi
+exit 1
+"##,
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let script = privileged_script(Lang::Zh, &["/bin/true".to_string()]);
+        let mut child = std::process::Command::new("sh")
+            .args(["-lc", &script])
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    dir.display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.as_mut().unwrap().write_all(b"\n\n").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("密码错误或授权取消"), "{text}");
+        assert!(text.contains("权限获取成功"), "{text}");
+        assert!(text.contains("退出码 0"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
