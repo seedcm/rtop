@@ -137,7 +137,7 @@ rtop disk list             # 查看磁盘与分区
 - 修改 <code>rtop.toml</code> 的 <code>[hotkeys]</code>（只有 <code>popup</code> 一项）后执行 <code>rtop hotkey install</code>；<code>rtop hotkey check</code> 检查冲突，<code>rtop hotkey print</code> 打印生成的配置，<code>rtop hotkey uninstall</code> 移除。
 - Omarchy/Hyprland 安装会写入 <code>~/.config/hypr/rtop.lua</code>，在 <code>hyprland.lua</code> 中添加一行 <code>require("hypr.rtop")</code>，备份后执行 <code>hyprctl reload</code> 与 <code>hyprctl configerrors</code>；若校验失败会自动恢复备份。
 - 其他桌面可用 <code>rtop hotkey print --backend hyprland|sway|sxhkd</code> 生成配置片段。
-- TUI 中按 <code>f</code> 开启焦点跟随时，会自动打开一个独立的 <code>rtop watch</code> 浮动窗口；再次按 <code>f</code> 关闭。小窗口只显示 <code>[watch] fields</code> 中列出的字段。
+- TUI 中按 <code>f</code> 开启焦点跟随时，会自动打开一个独立的 <code>rtop watch</code> 浮动窗口；再次按 <code>f</code> 关闭。小窗口只显示 <code>[watch] fields</code> 中列出的字段。按 <code>f</code> 时不会把 rtop 所在终端误当成目标：如果之前用 <code>x → 监视</code> 选过进程，新窗口以该 PID 为初始目标，之后焦点变化再更新。
 - <code>rtop watch --list-fields</code> 列出全部字段；<code>rtop watch --fields process.cpu,gpu,battery</code> 可临时覆盖；窗口内 <code>p</code> 暂停、<code>r</code> 刷新、<code>f</code> 切换跟随/固定、<code>L</code> 语言、<code>T</code> 主题、<code>q</code> 退出。
 
 ### 内存编辑（仅锁定面板）
@@ -361,7 +361,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘命令构造、内存访问/扫描、TUI 状态与渲染）覆盖 156 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、捕获焦点并创建多个锁定面板、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限提示、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭、磁盘列表/安全校验/命令预览、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘命令构造、内存访问/扫描、TUI 状态与渲染）覆盖 157 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、捕获焦点并创建多个锁定面板、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限提示、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭、磁盘列表/安全校验/命令预览、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 

@@ -387,6 +387,8 @@ pub struct App {
     /// When present, this panel is pinned to the focus process captured before
     /// the popup opened.
     pub locked: Option<LockedFocus>,
+    /// Terminal emulator hosting this TUI; never a useful follow target.
+    pub terminal_pid: Option<u32>,
     pub history_cpu: VecDeque<f32>,
     pub history_mem: VecDeque<f32>,
     pub last_refresh: Instant,
@@ -456,6 +458,7 @@ impl App {
             watched_pid,
             follow_focus,
             locked: None,
+            terminal_pid: crate::focus::terminal_ancestor(),
             history_cpu: VecDeque::new(),
             history_mem: VecDeque::new(),
             last_refresh: Instant::now(),
@@ -476,6 +479,15 @@ impl App {
 
     pub fn attach_sampler(&mut self, sampler: SamplerHandle) {
         self.sampler = Some(sampler);
+    }
+
+    fn usable_focus_pid(&self) -> Option<u32> {
+        let pid = self.snapshot.focus.as_ref()?.pid?;
+        if Some(pid) == self.terminal_pid {
+            None
+        } else {
+            Some(pid)
+        }
     }
 
     fn collect_options(&self) -> CollectOptions {
@@ -1714,9 +1726,9 @@ impl App {
         }
         self.follow_focus = !self.follow_focus;
         self.config.follow_focus = self.follow_focus;
+        let explicit_target = self.watched_pid;
         if self.follow_focus {
-            let focus = self.snapshot.focus.clone();
-            match focus.and_then(|focus| focus.pid) {
+            match self.usable_focus_pid() {
                 Some(pid) => {
                     self.watched_pid = Some(pid);
                     self.config.watch_pid = Some(pid);
@@ -1729,14 +1741,38 @@ impl App {
                             .unwrap_or_else(|| format!("PID {pid}"))
                     ));
                 }
-                None => self.toast_warn(tr(
-                    self.lang,
-                    "焦点跟随已开启，但当前未检测到焦点窗口",
-                    "Focus following enabled, but no focused window was detected",
-                )),
+                None => {
+                    let message = if let Some(pid) = self.watched_pid {
+                        format!(
+                            "{} PID {pid} · {}",
+                            tr(
+                                self.lang,
+                                "焦点跟随已开启，保留当前监视目标",
+                                "Focus following enabled; keeping the selected target"
+                            ),
+                            tr(
+                                self.lang,
+                                "切换到其他窗口后自动更新",
+                                "it will update when you focus another window"
+                            )
+                        )
+                    } else {
+                        tr(
+                            self.lang,
+                            "焦点跟随已开启；当前焦点是 rtop 所在终端，切换到目标窗口后更新",
+                            "Focus following enabled; the current focus is rtop's own terminal, it will update when you focus another window",
+                        )
+                        .to_string()
+                    };
+                    self.toast_info(message);
+                }
             }
             if self.desktop_enabled && self.config.watch.auto_window {
-                let initial_pid = self.watched_pid;
+                // An explicit x -> watch target is the panel's initial anchor.
+                // The watch window then follows later focus changes, but it must
+                // not start on the terminal that hosts the TUI just because
+                // that terminal is what the compositor currently reports.
+                let initial_pid = explicit_target.or(self.watched_pid);
                 match desktop::spawn_watch(&self.config, self.lang, initial_pid) {
                     Ok(_) => self.toast_info(tr(
                         self.lang,
@@ -2124,7 +2160,7 @@ impl App {
             self.config.follow_focus = false;
             self.refresh_locked_process_data();
         } else if self.follow_focus
-            && let Some(pid) = self.snapshot.focus.as_ref().and_then(|focus| focus.pid)
+            && let Some(pid) = self.usable_focus_pid()
         {
             self.watched_pid = Some(pid);
             self.config.watch_pid = Some(pid);
@@ -2830,6 +2866,18 @@ mod tests {
         app.handle_key(key(KeyCode::Char('f')));
         assert!(app.follow_focus);
         assert_eq!(app.watched_pid, Some(2));
+    }
+
+    #[test]
+    fn host_terminal_focus_keeps_explicit_watch_target() {
+        let mut app = App::demo(fixture(), Lang::En);
+        app.terminal_pid = Some(2);
+        app.set_watch(Some(3));
+        app.toggle_follow_focus();
+        assert!(app.follow_focus);
+        assert_eq!(app.watched_pid, Some(3));
+        app.apply_snapshot(fixture(), Duration::from_millis(1));
+        assert_eq!(app.watched_pid, Some(3));
     }
 
     #[test]
