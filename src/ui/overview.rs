@@ -377,7 +377,7 @@ fn system_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, th
             .unwrap_or_default();
         lines.push(Line::from(Span::styled(
             util::truncate_width(
-                &format!(
+                format!(
                     "{} {} {}",
                     tr(lang, "网络", "net"),
                     network.name,
@@ -389,7 +389,7 @@ fn system_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, th
         )));
         lines.push(Line::from(Span::styled(
             util::truncate_width(
-                &format!(
+                format!(
                     "↓ {}  ↑ {}",
                     util::human_rate(network.received_per_sec),
                     util::human_rate(network.transmitted_per_sec)
