@@ -153,7 +153,7 @@ fn network_lines(
             ),
             Span::styled(
                 util::truncate_width(
-                    &format!(
+                    format!(
                         "{} → {} [{}]",
                         connection.local, connection.remote, connection.state
                     ),
@@ -231,7 +231,7 @@ fn hardware_lines(
     if let Some(process) = process {
         lines.push(Line::from(Span::styled(
             util::truncate_width(
-                &format!(
+                format!(
                     "CPU {:.1}% · RSS {} · threads {}",
                     process.cpu_percent,
                     util::human_bytes(process.memory_bytes),
@@ -263,7 +263,7 @@ fn hardware_lines(
             .map(|gpu| gpu.name.clone())
             .collect();
         lines.push(Line::from(Span::styled(
-            util::truncate_width(&format!("GPU {}", names.join(", ")), width),
+            util::truncate_width(format!("GPU {}", names.join(", ")), width),
             theme.info_style(),
         )));
     }
@@ -283,7 +283,7 @@ fn hardware_lines(
     if !mounts.is_empty() {
         lines.push(Line::from(Span::styled(
             util::truncate_width(
-                &format!(
+                format!(
                     "mounts {}",
                     mounts.into_iter().collect::<Vec<_>>().join(", ")
                 ),
@@ -305,7 +305,7 @@ fn hardware_lines(
     if !interfaces.is_empty() {
         lines.push(Line::from(Span::styled(
             util::truncate_width(
-                &format!(
+                format!(
                     "net {}",
                     interfaces.into_iter().collect::<Vec<_>>().join(", ")
                 ),
@@ -337,10 +337,10 @@ fn parse_cgroup_units(text: &str) -> Vec<String> {
             continue;
         };
         for segment in path.split('/').rev() {
-            if segment.ends_with(".service") || segment.ends_with(".scope") {
-                if !units.iter().any(|unit| unit == segment) {
-                    units.push(segment.to_string());
-                }
+            if (segment.ends_with(".service") || segment.ends_with(".scope"))
+                && !units.iter().any(|unit| unit == segment)
+            {
+                units.push(segment.to_string());
             }
         }
     }
