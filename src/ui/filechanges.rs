@@ -5,19 +5,25 @@ use ratatui::layout::{Constraint, Rect};
 use ratatui::text::Span;
 use ratatui::widgets::{Cell, Paragraph, Row, Table};
 
-use crate::app::App;
+use crate::app::{App, PaneFocus};
 use crate::i18n::tr;
 use crate::{timefmt, util};
 
 use super::theme::Theme;
-use super::{header_row, panel};
+use super::{header_row, pane_title, panel};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
     let visible = area.height.saturating_sub(3) as usize;
     let mut rows = Vec::new();
-    for event in app.file_changes.events.iter().take(visible) {
+    for event in app
+        .file_changes
+        .events
+        .iter()
+        .skip(app.context_scroll)
+        .take(visible)
+    {
         let color = match event.kind {
             crate::filemon::GlobalFileKind::Create => theme.ok_style(),
             crate::filemon::GlobalFileKind::Modify => theme.warn_style(),
@@ -65,11 +71,15 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     ))
     .column_spacing(1)
     .block(panel(
-        format!(
-            "{} · {} · {}",
-            tr(lang, "实时文件变化", "live file changes"),
-            app.file_changes.events.len(),
-            tr(lang, "1 秒采样", "1s sampling")
+        pane_title(
+            app,
+            PaneFocus::Context,
+            format!(
+                "{} · {} · {}",
+                tr(lang, "实时文件变化", "live file changes"),
+                app.file_changes.events.len(),
+                tr(lang, "1 秒采样", "1s sampling")
+            ),
         ),
         &theme,
     ));

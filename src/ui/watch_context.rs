@@ -7,13 +7,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::activity::{ActivityKind, ActivityMonitor};
-use crate::app::App;
+use crate::app::{App, PaneFocus};
 use crate::i18n::tr;
 use crate::model::Section;
 use crate::{timefmt, util};
 
-use super::panel;
 use super::theme::Theme;
+use super::{pane_title, panel};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App, section: Section) {
     let Some(activity) = app.watch_activity.as_ref() else {
@@ -48,7 +48,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, section: Section) {
         ),
         _ => tr(lang, "监视上下文", "watch context").to_string(),
     };
-    let block = panel(title, &theme);
+    let block = panel(pane_title(app, PaneFocus::Context, title), &theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let width = inner.width.saturating_sub(1) as usize;
@@ -60,7 +60,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, section: Section) {
         Section::Hardware => hardware_lines(activity, app, width, max, &theme),
         _ => Vec::new(),
     };
-    frame.render_widget(Paragraph::new(lines), inner);
+    frame.render_widget(
+        Paragraph::new(lines).scroll((app.context_scroll.min(u16::MAX as usize) as u16, 0)),
+        inner,
+    );
 }
 
 fn disk_lines(

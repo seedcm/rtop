@@ -113,7 +113,7 @@ rtop net show wlp0s20f3    # 网络/VPN/代理详情
 | --- | --- |
 | <code>1</code>–<code>7</code> | 直达分区 |
 | <code>←</code> / <code>→</code> | 上一 / 下一分区（面板内同样适用） |
-| <code>Tab</code> / <code>Shift+Tab</code> | 下一 / 上一分区 |
+| <code>Tab</code> / <code>Shift+Tab</code> | 当前模块内列表/详情/上下文窗格切换；文件对照页仍用 Tab 切文件/对照 |
 | <code>:</code> | 命令面板（带说明、补全、示例） |
 | <code>?</code> / <code>F1</code> | 完整帮助（按键 + 全部命令说明） |
 | <code>L</code> | 中英文切换 |
@@ -157,7 +157,7 @@ rtop net show wlp0s20f3    # 网络/VPN/代理详情
   - 已最小化：恢复它；
   - 当前焦点进程没有面板、但存在最近最小化的面板：先恢复最近最小化的面板（避免无感知堆积）。
 - 同一目标 PID 只允许一个弹窗；再次呼出只会切换该弹窗。不同焦点进程可各有一个。
-- 面板内用 <code>← / →</code> 在七个模块之间切换；<code>1-7</code>、<code>Tab</code> 也可用。
+- 面板内用 <code>← / →</code> 或 <code>1-7</code> 在七个模块之间切换；<code>Tab</code> 不再切模块，而是在当前模块的列表、详情、上下文窗格之间切换。
 - 锁定后：进程页显示主进程及其全部后代，<code>★</code> 高亮主进程；磁盘只显示主进程 cwd/exe 所在挂载点；网络只显示主进程持有的 TCP/UDP socket；服务只显示其 cgroup 所属 systemd unit。概览显示该进程与环境；传感器/硬件提供只读主机上下文。
 - 锁定弹窗的**可执行操作**严格限制在该进程：进程信号/nice/affinity 只接受主进程家族，服务只接受其所属 unit；文件浏览器只允许主进程 cwd 与可执行目录范围（符号链接越界也会被拒绝），文件对照同样受限；主机磁盘/分区、网络配置、VPN/代理、sysctl、全系统导出在锁定弹窗中被禁用。独立运行的 TUI 和 CLI 不受此限制，面向全系统/全硬件。
 - GPU 只有在锁定进程实际打开 DRM 渲染节点时才显示；不使用 GPU 的进程不会出现 GPU 条带。
@@ -444,7 +444,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 192 个库单元测试 + 2 个 helper 单元测试 + 2 个端到端 CLI 冒烟测试；systemd 与 NetworkManager 只读 D-Bus 已实测；权限中心、Rust netlink、Hyprland IPC、sysfs+pci.ids 已做界面/命令验证；eBPF helper 已构建，实际加载需要 sudo/root 验证。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 193 个库单元测试 + 2 个 helper 单元测试 + 2 个端到端 CLI 冒烟测试；systemd 与 NetworkManager 只读 D-Bus 已实测；权限中心、Rust netlink、Hyprland IPC、sysfs+pci.ids 已做界面/命令验证；eBPF helper 已构建，实际加载需要 sudo/root 验证。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 
@@ -487,7 +487,7 @@ cargo build --release
 
 ### Keys
 
-<code>1</code>–<code>7</code> sections · <code>←/→</code> previous/next section · <code>m</code> memory editor · <code>Tab</code> next · <code>↑↓/jk</code> move · <code>Enter</code> details · <code>x</code> action menu · <code>o</code> rtop instances · <code>/</code> search · <code>s/v</code> sort · <code>w</code> watch · <code>f</code> follow focus · <code>e</code> export · <code>:</code> command palette · <code>?</code> help · <code>p</code> pause · <code>L</code> language · <code>T</code> theme · <code>q</code> quit. Mouse: click tabs/rows, wheel to scroll.
+<code>1</code>–<code>7</code> sections · <code>←/→</code> previous/next section · <code>m</code> memory editor · <code>Tab</code> pane · <code>↑↓/jk</code> move · <code>Enter</code> details · <code>x</code> action menu · <code>o</code> rtop instances · <code>/</code> search · <code>s/v</code> sort · <code>w</code> watch · <code>f</code> follow focus · <code>e</code> export · <code>:</code> command palette · <code>?</code> help · <code>p</code> pause · <code>L</code> language · <code>T</code> theme · <code>q</code> quit. Mouse: click tabs/rows, wheel to scroll.
 
 ### CLI
 

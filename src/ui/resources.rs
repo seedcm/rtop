@@ -6,13 +6,13 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table, Wrap};
 
-use crate::app::App;
+use crate::app::{App, PaneFocus};
 use crate::i18n::tr;
 use crate::model::{DiskInfo, NetInfo, SensorKind};
 use crate::util;
 
 use super::theme::Theme;
-use super::{bar_spans, header_row, panel, visible_window};
+use super::{bar_spans, header_row, pane_title, panel, visible_window};
 
 pub fn draw_disks(frame: &mut Frame, area: Rect, app: &mut App) {
     if app.detail {
@@ -607,7 +607,10 @@ fn detail_line(
 fn draw_disk_detail(frame: &mut Frame, area: Rect, app: &App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
-    let block = panel(tr(lang, "磁盘详情", "Disk details"), &theme);
+    let block = panel(
+        pane_title(app, PaneFocus::Detail, tr(lang, "磁盘详情", "Disk details")),
+        &theme,
+    );
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let Some(disk) = app.selected_disk() else {
@@ -821,7 +824,14 @@ fn draw_disk_detail(frame: &mut Frame, area: Rect, app: &App) {
 fn draw_network_detail(frame: &mut Frame, area: Rect, app: &App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
-    let block = panel(tr(lang, "网络详情", "Network details"), &theme);
+    let block = panel(
+        pane_title(
+            app,
+            PaneFocus::Detail,
+            tr(lang, "网络详情", "Network details"),
+        ),
+        &theme,
+    );
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let width = inner.width as usize;
@@ -1037,7 +1047,14 @@ fn draw_network_detail(frame: &mut Frame, area: Rect, app: &App) {
 fn draw_sensor_detail(frame: &mut Frame, area: Rect, app: &App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
-    let block = panel(tr(lang, "传感器详情", "Sensor details"), &theme);
+    let block = panel(
+        pane_title(
+            app,
+            PaneFocus::Detail,
+            tr(lang, "传感器详情", "Sensor details"),
+        ),
+        &theme,
+    );
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let Some(sensor) = app.selected_sensor() else {

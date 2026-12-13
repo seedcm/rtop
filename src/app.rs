@@ -30,6 +30,14 @@ use crate::partops;
 use crate::util::{self, ProcessSort};
 
 /// Active modal layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PaneFocus {
+    #[default]
+    List,
+    Detail,
+    Context,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Normal,
@@ -379,6 +387,8 @@ pub struct App {
     pub mode: Mode,
     pub detail: bool,
     pub detail_scroll: usize,
+    pub pane: PaneFocus,
+    pub context_scroll: usize,
     pub selected: usize,
     pub scroll: usize,
     pub list_height: usize,
@@ -482,6 +492,8 @@ impl App {
             mode: Mode::Normal,
             detail: false,
             detail_scroll: 0,
+            pane: PaneFocus::List,
+            context_scroll: 0,
             selected: 0,
             scroll: 0,
             list_height: 10,
@@ -1079,6 +1091,61 @@ impl App {
         }
     }
 
+    fn has_context_pane(&self) -> bool {
+        if self.is_locked() {
+            return false;
+        }
+        (self.section == Section::Disks && self.watched_pid.is_none())
+            || (self.watched_pid.is_some()
+                && matches!(
+                    self.section,
+                    Section::Disks | Section::Network | Section::Services | Section::Hardware
+                ))
+    }
+
+    fn available_panes(&self) -> Vec<PaneFocus> {
+        let mut panes = vec![PaneFocus::List];
+        if self.detail {
+            panes.push(PaneFocus::Detail);
+        }
+        if self.has_context_pane() {
+            panes.push(PaneFocus::Context);
+        }
+        panes
+    }
+
+    fn cycle_pane(&mut self, delta: isize) {
+        let panes = self.available_panes();
+        if panes.len() < 2 {
+            self.toast_info(tr(
+                self.lang,
+                "当前模块没有其他窗格；Enter 打开详情",
+                "No other pane in this module; press Enter for details",
+            ));
+            return;
+        }
+        let index = panes
+            .iter()
+            .position(|pane| *pane == self.pane)
+            .unwrap_or(0);
+        let next = (index as isize + delta).rem_euclid(panes.len() as isize) as usize;
+        self.pane = panes[next];
+        let label = match self.pane {
+            PaneFocus::List => tr(self.lang, "列表", "list"),
+            PaneFocus::Detail => tr(self.lang, "详情", "details"),
+            PaneFocus::Context => tr(self.lang, "上下文", "context"),
+        };
+        self.toast_info(format!("{}: {label}", tr(self.lang, "窗格", "pane")));
+    }
+
+    fn scroll_detail(&mut self, delta: isize) {
+        self.detail_scroll = (self.detail_scroll as isize + delta).max(0) as usize;
+    }
+
+    fn scroll_context(&mut self, delta: isize) {
+        self.context_scroll = (self.context_scroll as isize + delta).max(0) as usize;
+    }
+
     fn adjust_panel_rows(&mut self, delta: i16) {
         let is_global_files =
             self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked();
@@ -1132,6 +1199,8 @@ impl App {
         self.scroll = 0;
         self.detail = false;
         self.detail_scroll = 0;
+        self.pane = PaneFocus::List;
+        self.context_scroll = 0;
         if section == Section::Processes {
             self.reveal_watched(false);
         } else if section == Section::Network {
@@ -1200,6 +1269,7 @@ impl App {
 
     pub fn move_selection(&mut self, delta: isize) {
         self.detail_scroll = 0;
+        self.context_scroll = 0;
         self.pin_watch_selection = false;
         let len = self.list_len();
         let network_before = self.selected;
@@ -4482,26 +4552,40 @@ impl App {
             KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
             KeyCode::Char('?') | KeyCode::F(1) => self.open_help(),
             KeyCode::Char(':') => self.open_palette(),
-            KeyCode::Tab | KeyCode::Right => self.next_section(),
-            KeyCode::BackTab | KeyCode::Left => self.previous_section(),
-            KeyCode::Char('j') | KeyCode::Down => self.move_selection(1),
-            KeyCode::Char('k') | KeyCode::Up => self.move_selection(-1),
-            KeyCode::PageDown => {
-                if self.detail {
-                    self.detail_scroll = self.detail_scroll.saturating_add(10);
-                } else {
-                    self.move_page(1);
-                }
-            }
-            KeyCode::PageUp => {
-                if self.detail {
-                    self.detail_scroll = self.detail_scroll.saturating_sub(10);
-                } else {
-                    self.move_page(-1);
-                }
-            }
-            KeyCode::Home | KeyCode::Char('g') => self.select_first(),
-            KeyCode::End | KeyCode::Char('G') => self.select_last(),
+            KeyCode::Tab => self.cycle_pane(1),
+            KeyCode::BackTab => self.cycle_pane(-1),
+            KeyCode::Right => self.next_section(),
+            KeyCode::Left => self.previous_section(),
+            KeyCode::Char('j') | KeyCode::Down => match self.pane {
+                PaneFocus::Detail => self.scroll_detail(1),
+                PaneFocus::Context => self.scroll_context(1),
+                PaneFocus::List => self.move_selection(1),
+            },
+            KeyCode::Char('k') | KeyCode::Up => match self.pane {
+                PaneFocus::Detail => self.scroll_detail(-1),
+                PaneFocus::Context => self.scroll_context(-1),
+                PaneFocus::List => self.move_selection(-1),
+            },
+            KeyCode::PageDown => match self.pane {
+                PaneFocus::Detail => self.scroll_detail(10),
+                PaneFocus::Context => self.scroll_context(10),
+                PaneFocus::List => self.move_page(1),
+            },
+            KeyCode::PageUp => match self.pane {
+                PaneFocus::Detail => self.scroll_detail(-10),
+                PaneFocus::Context => self.scroll_context(-10),
+                PaneFocus::List => self.move_page(-1),
+            },
+            KeyCode::Home | KeyCode::Char('g') => match self.pane {
+                PaneFocus::Detail => self.detail_scroll = 0,
+                PaneFocus::Context => self.context_scroll = 0,
+                PaneFocus::List => self.select_first(),
+            },
+            KeyCode::End | KeyCode::Char('G') => match self.pane {
+                PaneFocus::Detail => self.detail_scroll = 10_000,
+                PaneFocus::Context => self.context_scroll = 10_000,
+                PaneFocus::List => self.select_last(),
+            },
             KeyCode::Char('1') => self.set_section(Section::Overview),
             KeyCode::Char('2') => self.set_section(Section::Processes),
             KeyCode::Char('3') => self.set_section(Section::Disks),
@@ -4580,25 +4664,40 @@ impl App {
             }
             KeyCode::Char('+') | KeyCode::Char('=') => self.adjust_interval(-250),
             KeyCode::Char('-') | KeyCode::Char('_') => self.adjust_interval(250),
-            KeyCode::Enter => match self.section {
-                Section::Overview => self.set_section(Section::Processes),
-                Section::Processes => {
-                    self.detail = !self.detail;
+            KeyCode::Enter => {
+                if self.pane == PaneFocus::Detail {
+                    self.detail = false;
                     self.detail_scroll = 0;
+                    self.pane = PaneFocus::List;
+                    return self.should_quit;
                 }
-                Section::Services
-                | Section::Disks
-                | Section::Network
-                | Section::Sensors
-                | Section::Hardware => {
-                    if self.section == Section::Network {
-                        self.refresh_network_details();
+                if self.pane == PaneFocus::Context {
+                    return self.should_quit;
+                }
+                match self.section {
+                    Section::Overview => self.set_section(Section::Processes),
+                    Section::Processes => {
+                        self.detail = !self.detail;
+                        self.detail_scroll = 0;
                     }
-                    self.detail = !self.detail;
-                    self.detail_scroll = 0;
+                    Section::Services
+                    | Section::Disks
+                    | Section::Network
+                    | Section::Sensors
+                    | Section::Hardware => {
+                        if self.section == Section::Network {
+                            self.refresh_network_details();
+                        }
+                        self.detail = !self.detail;
+                        self.detail_scroll = 0;
+                    }
                 }
-            },
+            }
             KeyCode::Esc => {
+                if self.pane != PaneFocus::List {
+                    self.pane = PaneFocus::List;
+                    return self.should_quit;
+                }
                 if self.clear_app_scope() {
                     self.detail = false;
                     self.detail_scroll = 0;
@@ -4765,14 +4864,23 @@ mod tests {
         assert_eq!(app.selected, 2);
         app.handle_key(key(KeyCode::Char('g')));
         assert_eq!(app.selected, 0);
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.detail);
         app.handle_key(key(KeyCode::Tab));
-        assert_eq!(app.section, Section::Disks);
+        assert_eq!(app.pane, PaneFocus::Detail);
         app.handle_key(key(KeyCode::BackTab));
-        assert_eq!(app.section, Section::Processes);
+        assert_eq!(app.pane, PaneFocus::List);
+        app.handle_key(key(KeyCode::Enter));
+        assert!(!app.detail);
         app.handle_key(key(KeyCode::Right));
         assert_eq!(app.section, Section::Disks);
         app.handle_key(key(KeyCode::Left));
         assert_eq!(app.section, Section::Processes);
+        app.handle_key(key(KeyCode::Char('3')));
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(app.pane, PaneFocus::Context);
+        app.handle_key(key(KeyCode::BackTab));
+        assert_eq!(app.pane, PaneFocus::List);
     }
 
     #[test]
