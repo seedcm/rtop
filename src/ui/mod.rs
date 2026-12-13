@@ -76,6 +76,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Mode::Confirm => modals::confirm(frame, app),
         Mode::Export => modals::export(frame, app),
         Mode::Text => modals::text_modal(frame, app),
+        Mode::Input => modals::input(frame, app),
         Mode::Normal => {}
     }
 }
@@ -291,6 +292,10 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             ("Enter", tr(lang, "导出", "export")),
             ("Esc", tr(lang, "取消", "cancel")),
         ],
+        Mode::Input => vec![
+            ("Enter", tr(lang, "确认", "confirm")),
+            ("Esc", tr(lang, "取消", "cancel")),
+        ],
     };
     frame.render_widget(Paragraph::new(hint_line(&hints, &theme)), rows[0]);
 
@@ -363,6 +368,9 @@ fn normal_hints(section: Section, lang: Lang) -> Vec<(&'static str, &'static str
             hints.push(("Enter", tr(lang, "详情", "details")));
             hints.push(("x", tr(lang, "启停/自启", "actions")));
             hints.push(("/", tr(lang, "搜索", "search")));
+        }
+        Section::Hardware => {
+            hints.push(("x", tr(lang, "磁盘操作", "disk actions")));
         }
         _ => {
             hints.push(("/", tr(lang, "搜索", "search")));
@@ -671,6 +679,7 @@ mod render_tests {
             }],
             block_devices: vec![BlockDevice {
                 name: "nvme0n1".into(),
+                path: "/dev/nvme0n1".into(),
                 size_bytes: 1_024_000_000_000,
                 model: Some("Samsung SSD".into()),
                 rotational: Some(false),
@@ -783,6 +792,16 @@ mod render_tests {
         let text = render(&mut app, 120, 40);
         assert!(text.contains("sysctl"));
         assert!(text.contains("vm.swappiness"));
+    }
+
+    #[test]
+    fn renders_disk_image_input() {
+        let mut app = App::demo(fixture(), crate::i18n::Lang::Zh);
+        app.open_disk_image_input("/dev/nvme0n1");
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("写入镜像"));
+        assert!(text.contains("/dev/nvme0n1"));
+        assert!(text.contains("Enter"));
     }
 
     #[test]

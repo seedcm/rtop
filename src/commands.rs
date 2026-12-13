@@ -42,6 +42,18 @@ pub enum Command {
         action: ServiceAction,
         scope: Option<ServiceScope>,
     },
+    DiskList,
+    DiskMount(String),
+    DiskUnmount(String),
+    DiskFormat {
+        device: String,
+        filesystem: String,
+        label: Option<String>,
+    },
+    DiskDd {
+        image: String,
+        device: String,
+    },
     Refresh(u64),
     Pause,
     Resume,
@@ -121,6 +133,12 @@ pub const COMMANDS: &[CommandHelp] = &[
         summary_zh: "管理系统服务",
         summary_en: "manage a systemd service",
         aliases: &["svc", "unit"],
+    },
+    CommandHelp {
+        usage: ":disk list|mount|unmount|format|dd ...",
+        summary_zh: "磁盘列表、挂载/卸载、格式化、用 dd 写入镜像",
+        summary_en: "list, mount/unmount, format a disk, or write an image with dd",
+        aliases: &["disks"],
     },
     CommandHelp {
         usage: ":watch <pid|off>",
@@ -376,6 +394,40 @@ pub fn parse(input: &str) -> std::result::Result<Command, String> {
                 scope,
             })
         }
+        "disk" | "disks" => match argument(0, "disk action")?.to_lowercase().as_str() {
+            "list" | "ls" => Ok(Command::DiskList),
+            "mount" => Ok(Command::DiskMount(argument(1, "device")?.to_string())),
+            "unmount" | "umount" => Ok(Command::DiskUnmount(argument(1, "device")?.to_string())),
+            "format" => {
+                let device = argument(1, "device")?.to_string();
+                let filesystem = argument(2, "filesystem")?.to_string();
+                let mut label = None;
+                let mut index = 3;
+                while index < args.len() {
+                    match args[index].as_str() {
+                        "--label" | "-L" => {
+                            label = Some(
+                                args.get(index + 1)
+                                    .ok_or_else(|| "missing label value".to_string())?
+                                    .clone(),
+                            );
+                            index += 2;
+                        }
+                        other => return Err(format!("unknown disk format option: {other:?}")),
+                    }
+                }
+                Ok(Command::DiskFormat {
+                    device,
+                    filesystem,
+                    label,
+                })
+            }
+            "dd" => Ok(Command::DiskDd {
+                image: argument(1, "image")?.to_string(),
+                device: argument(2, "device")?.to_string(),
+            }),
+            other => Err(format!("unknown disk action: {other:?}")),
+        },
         "refresh" | "interval" => {
             let value: u64 = argument(0, "interval in ms")?
                 .parse()
@@ -545,6 +597,32 @@ mod tests {
             }
         );
         assert_eq!(parse("save").unwrap(), Command::SaveConfig);
+    }
+
+    #[test]
+    fn parses_disk_commands() {
+        assert_eq!(parse("disk list").unwrap(), Command::DiskList);
+        assert_eq!(
+            parse("disk mount /dev/sdb1").unwrap(),
+            Command::DiskMount("/dev/sdb1".into())
+        );
+        assert_eq!(
+            parse("disk format /dev/sdb1 exfat --label USB").unwrap(),
+            Command::DiskFormat {
+                device: "/dev/sdb1".into(),
+                filesystem: "exfat".into(),
+                label: Some("USB".into()),
+            }
+        );
+        assert_eq!(
+            parse("disk dd ~/boot.iso /dev/sdb").unwrap(),
+            Command::DiskDd {
+                image: "~/boot.iso".into(),
+                device: "/dev/sdb".into(),
+            }
+        );
+        assert!(parse("disk format /dev/sdb1").is_err());
+        assert!(parse("disk explode").is_err());
     }
 
     #[test]

@@ -14,6 +14,8 @@ use crate::actions::{self, ActionMessage, ServiceAction, Signal};
 use crate::collect::{CollectOptions, Collector};
 use crate::commands::{self, Command as PaletteCommand};
 use crate::config::Config;
+use crate::desktop;
+use crate::diskops::{self, Filesystem};
 use crate::error::Result;
 use crate::export::{self, ExportFormat};
 use crate::i18n::{Lang, tr};
@@ -31,6 +33,7 @@ pub enum Mode {
     Confirm,
     Export,
     Text,
+    Input,
 }
 
 /// Severity of a footer toast.
@@ -202,6 +205,7 @@ pub enum MenuAction {
     Watch(Option<u32>),
     ToggleFollow,
     SetSection(Section),
+    DiskImage(String),
 }
 
 #[derive(Debug, Clone)]
@@ -245,6 +249,30 @@ pub enum PendingKind {
         key: String,
         value: String,
     },
+    DiskMount {
+        device: String,
+        label: String,
+    },
+    DiskUnmount {
+        device: String,
+        label: String,
+    },
+    DiskFormat {
+        device: String,
+        filesystem: String,
+        label: Option<String>,
+        device_label: String,
+    },
+    DiskDd {
+        device: String,
+        image: String,
+        device_label: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub enum InputPurpose {
+    DiskImage { device: String, label: String },
 }
 
 #[derive(Debug, Clone)]
@@ -307,6 +335,9 @@ pub struct App {
 
     pub palette_input: TextInput,
     pub palette_selected: usize,
+    pub input: TextInput,
+    pub input_title: String,
+    pub input_purpose: Option<InputPurpose>,
     pub filter_input: TextInput,
     filter_backup: String,
 
@@ -327,6 +358,7 @@ pub struct App {
     pub last_sample_ms: u128,
     pub should_quit: bool,
     pub force_services: bool,
+    pub desktop_enabled: bool,
     pub collector: Option<Collector>,
 }
 
@@ -368,6 +400,9 @@ impl App {
             service_view: Vec::new(),
             palette_input: TextInput::default(),
             palette_selected: 0,
+            input: TextInput::default(),
+            input_title: String::new(),
+            input_purpose: None,
             filter_input: TextInput::default(),
             filter_backup: String::new(),
             menu: None,
@@ -386,6 +421,7 @@ impl App {
             last_sample_ms: 0,
             should_quit: false,
             force_services: false,
+            desktop_enabled: false,
             collector,
         };
         app.rebuild_views();
@@ -477,6 +513,10 @@ impl App {
         self.service_view.get(self.selected)
     }
 
+    pub fn selected_block_device(&self) -> Option<&crate::model::BlockDevice> {
+        self.snapshot.hardware.block_devices.get(self.selected)
+    }
+
     pub fn watched_process(&self) -> Option<&ProcessInfo> {
         self.watched_pid.and_then(|pid| self.snapshot.process(pid))
     }
@@ -528,8 +568,8 @@ impl App {
             (Section::Sensors, Lang::En) => "Sensors: ↑↓ select · r refresh · e export · ? help".into(),
             (Section::Services, Lang::Zh) => "服务：↑↓ 选择 · Enter 详情 · x 启停/自启 · / 搜索 · r 刷新".into(),
             (Section::Services, Lang::En) => "Services: ↑↓ select · Enter details · x start/stop/enable · / search · r refresh".into(),
-            (Section::Hardware, Lang::Zh) => "硬件：↑↓ 选择 · e 导出 · ? 帮助".into(),
-            (Section::Hardware, Lang::En) => "Hardware: ↑↓ select · e export · ? help".into(),
+            (Section::Hardware, Lang::Zh) => "硬件：↑↓ 选择 · x 磁盘操作（挂载/格式化/dd）· e 导出".into(),
+            (Section::Hardware, Lang::En) => "Hardware: ↑↓ select · x disk actions (mount/format/dd) · e export".into(),
         }
     }
 
@@ -754,6 +794,145 @@ impl App {
         }
     }
 
+    pub fn build_disk_menu(&self, device: &crate::model::BlockDevice) -> MenuState {
+        let lang = self.lang;
+        let mut choices = Vec::new();
+        if device.mountpoints.is_empty() {
+            choices.push(MenuChoice {
+                label: tr(lang, "挂载", "mount").to_string(),
+                description: tr(
+                    lang,
+                    "通过 udisks 挂载（可能弹出授权）",
+                    "mount through udisks (may ask for authorization)",
+                )
+                .to_string(),
+                action: MenuAction::Pending(PendingKind::DiskMount {
+                    device: device.path.clone(),
+                    label: format!("{} · {}", device.path, util::human_bytes(device.size_bytes)),
+                }),
+            });
+        } else {
+            choices.push(MenuChoice {
+                label: tr(lang, "卸载", "unmount").to_string(),
+                description: format!(
+                    "{}: {}",
+                    tr(lang, "当前挂载", "mounted at"),
+                    device.mountpoints.join(", ")
+                ),
+                action: MenuAction::Pending(PendingKind::DiskUnmount {
+                    device: device.path.clone(),
+                    label: format!("{} · {}", device.path, util::human_bytes(device.size_bytes)),
+                }),
+            });
+        }
+        let can_format = device.removable
+            && !device.is_system
+            && !device.children_mounted
+            && device.mountpoints.is_empty();
+        if can_format {
+            for filesystem in [
+                Filesystem::Ext4,
+                Filesystem::ExFat,
+                Filesystem::Vfat,
+                Filesystem::Btrfs,
+            ] {
+                choices.push(MenuChoice {
+                    label: format!(
+                        "{} {}",
+                        tr(lang, "格式化为", "format as"),
+                        filesystem.label(lang)
+                    ),
+                    description: tr(
+                        lang,
+                        "删除该设备全部数据，需要 sudo",
+                        "erase the device; needs sudo",
+                    )
+                    .to_string(),
+                    action: MenuAction::Pending(PendingKind::DiskFormat {
+                        device: device.path.clone(),
+                        filesystem: filesystem.as_str().to_string(),
+                        label: None,
+                        device_label: format!(
+                            "{} · {}",
+                            device.path,
+                            util::human_bytes(device.size_bytes)
+                        ),
+                    }),
+                });
+            }
+            choices.push(MenuChoice {
+                label: tr(lang, "写入镜像（dd）…", "write image (dd)…").to_string(),
+                description: tr(
+                    lang,
+                    "选择 ISO/IMG，在新终端中用 sudo dd 写入",
+                    "choose an ISO/IMG; runs sudo dd in a new terminal",
+                )
+                .to_string(),
+                action: MenuAction::DiskImage(device.path.clone()),
+            });
+        } else {
+            choices.push(MenuChoice {
+                label: tr(lang, "格式化为…", "format as…").to_string(),
+                description: if device.is_system {
+                    tr(lang, "系统盘/分区已受保护", "system disk is protected").to_string()
+                } else if !device.mountpoints.is_empty() {
+                    tr(lang, "请先卸载该设备", "unmount the device first").to_string()
+                } else {
+                    tr(
+                        lang,
+                        "仅允许格式化可移动设备；可用 rtop disk format --force",
+                        "only removable devices are allowed here; use rtop disk format --force",
+                    )
+                    .to_string()
+                },
+                action: MenuAction::Palette("disk list".to_string()),
+            });
+        }
+        choices.push(MenuChoice {
+            label: tr(lang, "磁盘命令…", "disk commands…").to_string(),
+            description: format!(
+                "{} / {}",
+                tr(lang, "命令行操作", "CLI actions"),
+                "rtop disk --help"
+            ),
+            action: MenuAction::Palette("disk list".to_string()),
+        });
+        MenuState {
+            title: format!("{} {}", tr(lang, "磁盘操作", "Disk actions"), device.path),
+            choices,
+            index: 0,
+        }
+    }
+
+    pub fn open_disk_image_input(&mut self, device: &str) {
+        let label = self
+            .snapshot
+            .hardware
+            .block_devices
+            .iter()
+            .find(|candidate| candidate.path == device)
+            .map(|candidate| {
+                format!(
+                    "{} · {} · {}",
+                    candidate.path,
+                    util::human_bytes(candidate.size_bytes),
+                    candidate.model.as_deref().unwrap_or("—")
+                )
+            })
+            .unwrap_or_else(|| device.to_string());
+        self.mode = Mode::Input;
+        self.input_title = format!(
+            "{} {}",
+            tr(self.lang, "写入镜像到", "Write image to"),
+            device
+        );
+        self.input = TextInput::new("");
+        self.input_purpose = Some(InputPurpose::DiskImage {
+            device: device.to_string(),
+            label,
+        });
+    }
+
     fn build_overview_menu(&self) -> Option<MenuState> {
         let lang = self.lang;
         let mut choices = Vec::new();
@@ -807,6 +986,10 @@ impl App {
         let menu = match self.section {
             Section::Processes => self.selected_process().map(|p| self.build_process_menu(p)),
             Section::Services => self.selected_service().map(|s| self.build_service_menu(s)),
+            Section::Hardware => self
+                .selected_block_device()
+                .cloned()
+                .map(|device| self.build_disk_menu(&device)),
             Section::Overview => self.build_overview_menu(),
             _ => None,
         };
@@ -847,6 +1030,7 @@ impl App {
             }
             MenuAction::ToggleFollow => self.toggle_follow_focus(),
             MenuAction::SetSection(section) => self.set_section(section),
+            MenuAction::DiskImage(device) => self.open_disk_image_input(&device),
         }
     }
 
@@ -855,6 +1039,13 @@ impl App {
     }
 
     pub fn request_action(&mut self, kind: PendingKind) {
+        if let Err(error) = self.validate_disk_action(&kind) {
+            self.toast_error(format!(
+                "{}: {error}",
+                tr(self.lang, "磁盘操作被拒绝", "Disk action refused")
+            ));
+            return;
+        }
         if self.config.confirm_actions {
             let (title, body) = self.describe_action(&kind);
             self.confirm = Some(ConfirmState {
@@ -863,6 +1054,47 @@ impl App {
             self.mode = Mode::Confirm;
         } else {
             self.execute_action(kind);
+        }
+    }
+
+    fn validate_disk_action(&self, kind: &PendingKind) -> std::result::Result<(), String> {
+        match kind {
+            PendingKind::DiskMount { device, .. } => {
+                let device = diskops::find_device(&self.snapshot, device)
+                    .map_err(|error| error.to_string())?;
+                diskops::mount_plan(device)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            }
+            PendingKind::DiskUnmount { device, .. } => {
+                let device = diskops::find_device(&self.snapshot, device)
+                    .map_err(|error| error.to_string())?;
+                diskops::unmount_plan(device)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            }
+            PendingKind::DiskFormat {
+                device,
+                filesystem,
+                label,
+                ..
+            } => {
+                let filesystem = Filesystem::parse(filesystem)
+                    .ok_or_else(|| "unknown filesystem".to_string())?;
+                let device = diskops::find_device(&self.snapshot, device)
+                    .map_err(|error| error.to_string())?;
+                diskops::format_plan(device, filesystem, label.as_deref(), false)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            }
+            PendingKind::DiskDd { device, image, .. } => {
+                let device = diskops::find_device(&self.snapshot, device)
+                    .map_err(|error| error.to_string())?;
+                diskops::dd_plan(std::path::Path::new(image), device, false)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            }
+            _ => Ok(()),
         }
     }
 
@@ -971,7 +1203,102 @@ impl App {
                     ),
                 )
             }
+            PendingKind::DiskMount { label, .. } => (
+                tr(lang, "确认挂载", "Confirm mount").to_string(),
+                format!(
+                    "{label}\n\n{}\n\n{}",
+                    tr(
+                        lang,
+                        "将通过 udisks 挂载，可能会弹出系统授权对话框。",
+                        "The device will be mounted through udisks; an authorization dialog may appear."
+                    ),
+                    tr(
+                        lang,
+                        "按 y 确认，n 取消。",
+                        "Press y to confirm, n to cancel."
+                    )
+                ),
+            ),
+            PendingKind::DiskUnmount { device, label } => (
+                tr(lang, "确认卸载", "Confirm unmount").to_string(),
+                format!(
+                    "{label}\n{}\n\n{}",
+                    device,
+                    tr(
+                        lang,
+                        "卸载前请保存正在写入该设备的数据。",
+                        "Save any data being written to this device before unmounting."
+                    )
+                ),
+            ),
+            PendingKind::DiskFormat {
+                device,
+                filesystem,
+                label,
+                device_label,
+            } => {
+                let fs = Filesystem::parse(filesystem)
+                    .map(|fs| fs.label(lang))
+                    .unwrap_or(filesystem.as_str());
+                let filesystem_text = format!("{}{}", tr(lang, "文件系统: ", "Filesystem: "), fs);
+                let mut body = format!(
+                    "{device_label}\n{filesystem_text}\n\n{}",
+                    tr(
+                        lang,
+                        "警告：将永久删除该设备上的全部数据，且无法撤销。",
+                        "WARNING: all data on this device will be permanently erased."
+                    )
+                );
+                if let Some(label) = label {
+                    body.push_str(&format!("\n{} {label}", tr(lang, "卷标:", "Label:")));
+                }
+                let command = format!("sudo rtop disk format {device} --fs {filesystem} --yes");
+                body.push_str(&format!(
+                    "\n\n{}\n{command}",
+                    tr(
+                        lang,
+                        "确认后会在新终端中运行（sudo 会请求密码）：",
+                        "A new terminal will run this after confirmation (sudo may ask for a password):"
+                    )
+                ));
+                (tr(lang, "确认格式化", "Confirm format").to_string(), body)
+            }
+            PendingKind::DiskDd {
+                device,
+                image,
+                device_label,
+            } => (
+                tr(lang, "确认写入镜像", "Confirm image write").to_string(),
+                {
+                    let command = format!("sudo rtop disk dd {image} {device} --yes");
+                    format!(
+                        "{image}\n→ {device_label}\n\n{}\n\n{}\n{command}",
+                        tr(
+                            lang,
+                            "警告：将覆盖目标设备的全部内容，且无法撤销。",
+                            "WARNING: the target device will be completely overwritten."
+                        ),
+                        tr(
+                            lang,
+                            "确认后会在新终端中运行（sudo 会请求密码）：",
+                            "A new terminal will run this after confirmation (sudo may ask for a password):"
+                        )
+                    )
+                },
+            ),
         }
+    }
+
+    fn run_mount(&self, device: &str) -> Result<ActionMessage> {
+        let device = diskops::find_device(&self.snapshot, device)?;
+        let plan = diskops::mount_plan(device)?;
+        diskops::execute_user(&plan)
+    }
+
+    fn run_unmount(&self, device: &str) -> Result<ActionMessage> {
+        let device = diskops::find_device(&self.snapshot, device)?;
+        let plan = diskops::unmount_plan(device)?;
+        diskops::execute_user(&plan)
     }
 
     pub fn execute_action(&mut self, kind: PendingKind) {
@@ -986,6 +1313,52 @@ impl App {
                 scope,
             } => actions::run_service_action(name, *action, *scope),
             PendingKind::SysctlSet { key, value } => actions::sysctl_set(key, value),
+            PendingKind::DiskMount { device, .. } => self.run_mount(device),
+            PendingKind::DiskUnmount { device, .. } => self.run_unmount(device),
+            PendingKind::DiskFormat {
+                device,
+                filesystem,
+                label,
+                ..
+            } => {
+                let mut args = vec![
+                    "disk".to_string(),
+                    "format".to_string(),
+                    device.clone(),
+                    "--fs".to_string(),
+                    filesystem.clone(),
+                    "--yes".to_string(),
+                    "--lang".to_string(),
+                    lang.code().to_string(),
+                ];
+                if let Some(label) = label {
+                    args.push("--label".to_string());
+                    args.push(label.clone());
+                }
+                desktop::spawn_root_rtop_command(&self.config, lang, &args).map(|_| {
+                    ActionMessage::new(
+                        "已在新终端中执行格式化；请查看终端输出。",
+                        "Formatting was started in a new terminal; check its output.",
+                    )
+                })
+            }
+            PendingKind::DiskDd { device, image, .. } => {
+                let args = vec![
+                    "disk".to_string(),
+                    "dd".to_string(),
+                    image.clone(),
+                    device.clone(),
+                    "--yes".to_string(),
+                    "--lang".to_string(),
+                    lang.code().to_string(),
+                ];
+                desktop::spawn_root_rtop_command(&self.config, lang, &args).map(|_| {
+                    ActionMessage::new(
+                        "已在新终端中执行 dd；请查看终端进度。",
+                        "dd was started in a new terminal; watch its progress there.",
+                    )
+                })
+            }
         };
         match result {
             Ok(message) => self.toast_info(message.text(lang).to_string()),
@@ -1017,6 +1390,10 @@ impl App {
         }
     }
 
+    pub fn enable_desktop(&mut self) {
+        self.desktop_enabled = true;
+    }
+
     pub fn toggle_follow_focus(&mut self) {
         self.follow_focus = !self.follow_focus;
         self.config.follow_focus = self.follow_focus;
@@ -1041,7 +1418,28 @@ impl App {
                     "Focus following enabled, but no focused window was detected",
                 )),
             }
+            if self.desktop_enabled && self.config.watch.auto_window {
+                let initial_pid = self.watched_pid;
+                match desktop::spawn_watch(&self.config, self.lang, initial_pid) {
+                    Ok(_) => self.toast_info(tr(
+                        self.lang,
+                        "已打开独立的焦点监视窗口",
+                        "Opened the separate focus-watch window",
+                    )),
+                    Err(error) => self.toast_warn(format!(
+                        "{}: {error}",
+                        tr(
+                            self.lang,
+                            "焦点监视窗口打开失败",
+                            "Could not open the focus-watch window"
+                        )
+                    )),
+                }
+            }
         } else {
+            if self.desktop_enabled {
+                let _ = desktop::close_window(desktop::WATCH_APP_ID);
+            }
             self.toast_info(tr(self.lang, "焦点跟随已关闭", "Focus following disabled"));
         }
     }
@@ -1147,6 +1545,23 @@ impl App {
         self.mode = Mode::Normal;
     }
 
+    fn device_label(&self, path: &str) -> String {
+        self.snapshot
+            .hardware
+            .block_devices
+            .iter()
+            .find(|device| device.path == path || device.name == path)
+            .map(|device| {
+                format!(
+                    "{} · {} · {}",
+                    device.path,
+                    util::human_bytes(device.size_bytes),
+                    device.model.as_deref().unwrap_or("—")
+                )
+            })
+            .unwrap_or_else(|| path.to_string())
+    }
+
     pub fn execute_command(&mut self, command: PaletteCommand) {
         match command {
             PaletteCommand::Help => self.open_help(),
@@ -1233,6 +1648,67 @@ impl App {
                     name,
                     action,
                     scope,
+                });
+            }
+            PaletteCommand::DiskList => {
+                let lines = self
+                    .snapshot
+                    .hardware
+                    .block_devices
+                    .iter()
+                    .map(|device| {
+                        format!(
+                            "{:<18} {:>10} {:<10} {}{}",
+                            device.path,
+                            util::human_bytes(device.size_bytes),
+                            device.kind,
+                            if device.mountpoints.is_empty() {
+                                tr(self.lang, "未挂载", "unmounted").to_string()
+                            } else {
+                                device.mountpoints.join(", ")
+                            },
+                            if device.is_system {
+                                format!("  [{}]", tr(self.lang, "系统", "system"))
+                            } else if device.removable {
+                                format!("  [{}]", tr(self.lang, "可移动", "removable"))
+                            } else {
+                                String::new()
+                            }
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                self.open_text_modal(
+                    format!("{} · {}", tr(self.lang, "磁盘", "Disks"), lines.len()),
+                    lines,
+                );
+            }
+            PaletteCommand::DiskMount(device) => {
+                let label = self.device_label(&device);
+                self.request_action(PendingKind::DiskMount { device, label });
+            }
+            PaletteCommand::DiskUnmount(device) => {
+                let label = self.device_label(&device);
+                self.request_action(PendingKind::DiskUnmount { device, label });
+            }
+            PaletteCommand::DiskFormat {
+                device,
+                filesystem,
+                label,
+            } => {
+                let device_label = self.device_label(&device);
+                self.request_action(PendingKind::DiskFormat {
+                    device,
+                    filesystem,
+                    label,
+                    device_label,
+                });
+            }
+            PaletteCommand::DiskDd { image, device } => {
+                let device_label = self.device_label(&device);
+                self.request_action(PendingKind::DiskDd {
+                    device,
+                    image,
+                    device_label,
                 });
             }
             PaletteCommand::Refresh(ms) => {
@@ -1544,6 +2020,37 @@ impl App {
                 }
                 return self.should_quit;
             }
+            Mode::Input => {
+                match key.code {
+                    KeyCode::Esc => {
+                        self.mode = Mode::Normal;
+                        self.input_purpose = None;
+                    }
+                    KeyCode::Enter => {
+                        let value = self.input.value.trim().to_string();
+                        if value.is_empty() {
+                            self.toast_warn(tr(
+                                self.lang,
+                                "请输入 ISO/IMG 镜像路径",
+                                "Enter an ISO/IMG image path",
+                            ));
+                        } else if let Some(InputPurpose::DiskImage { device, label }) =
+                            self.input_purpose.take()
+                        {
+                            self.mode = Mode::Normal;
+                            self.request_action(PendingKind::DiskDd {
+                                device,
+                                image: value,
+                                device_label: label,
+                            });
+                        }
+                    }
+                    _ => {
+                        self.input.handle_key(&key);
+                    }
+                }
+                return self.should_quit;
+            }
             Mode::Normal => {}
         }
 
@@ -1719,6 +2226,16 @@ mod tests {
             source: "hyprland".into(),
             ..Default::default()
         });
+        snapshot
+            .hardware
+            .block_devices
+            .push(crate::model::BlockDevice {
+                name: "sdb1".into(),
+                path: "/dev/sdb1".into(),
+                size_bytes: 8 * 1024 * 1024 * 1024,
+                removable: true,
+                ..Default::default()
+            });
         snapshot
     }
 
@@ -1899,6 +2416,53 @@ mod tests {
             modifiers: KeyModifiers::NONE,
         });
         assert_eq!(app.selected, 0);
+    }
+
+    #[test]
+    fn disk_menu_and_image_confirmation() {
+        let mut app = App::demo(fixture(), Lang::En);
+        app.set_section(Section::Hardware);
+        app.open_action_menu();
+        assert_eq!(app.mode, Mode::ActionMenu);
+        let menu = app.menu.as_ref().unwrap();
+        assert!(
+            menu.choices
+                .iter()
+                .any(|choice| choice.label.contains("format as"))
+        );
+        assert!(
+            menu.choices
+                .iter()
+                .any(|choice| choice.label.contains("write image"))
+        );
+        app.mode = Mode::Normal;
+        app.menu = None;
+
+        app.open_disk_image_input("/dev/sdb1");
+        assert_eq!(app.mode, Mode::Input);
+        let image = std::env::temp_dir().join(format!("rtop-ui-dd-{}", std::process::id()));
+        std::fs::write(&image, vec![0u8; 1024]).unwrap();
+        app.input = TextInput::new(image.display().to_string());
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.mode, Mode::Confirm);
+        assert!(matches!(
+            app.confirm.as_ref().unwrap().action.kind,
+            PendingKind::DiskDd { .. }
+        ));
+        app.handle_key(key(KeyCode::Char('n')));
+        let _ = std::fs::remove_file(image);
+    }
+
+    #[test]
+    fn disk_format_requires_removable_media() {
+        let mut app = App::demo(fixture(), Lang::Zh);
+        app.request_action(PendingKind::DiskFormat {
+            device: "/dev/sdb1".into(),
+            filesystem: "ext4".into(),
+            label: None,
+            device_label: "/dev/sdb1".into(),
+        });
+        assert_eq!(app.mode, Mode::Confirm);
     }
 
     #[test]

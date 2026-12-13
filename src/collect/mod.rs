@@ -223,6 +223,8 @@ impl Collector {
         }
         if let Some(hardware) = self.hardware.as_mut() {
             platform::refresh_batteries(hardware);
+            platform::refresh_gpus(hardware);
+            platform::refresh_block_devices(hardware);
             snap.hardware = hardware.clone();
         }
 

@@ -17,6 +17,8 @@ pub mod collect;
 pub mod commands;
 pub mod config;
 pub mod daemon;
+pub mod desktop;
+pub mod diskops;
 pub mod error;
 pub mod export;
 pub mod focus;
@@ -28,6 +30,7 @@ pub mod timefmt;
 pub mod tui;
 pub mod ui;
 pub mod util;
+pub mod watch;
 
 /// Crate version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

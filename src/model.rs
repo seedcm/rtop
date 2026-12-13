@@ -539,6 +539,13 @@ pub struct GpuInfo {
     pub device_id: Option<String>,
     pub driver: Option<String>,
     pub pci_address: Option<String>,
+    /// Live metrics (Linux: nvidia-smi or sysfs; missing when unavailable).
+    pub utilization_percent: Option<f32>,
+    pub memory_used_bytes: Option<u64>,
+    pub memory_total_bytes: Option<u64>,
+    pub temperature_c: Option<f32>,
+    pub power_w: Option<f32>,
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -559,11 +566,22 @@ pub struct BatteryInfo {
 #[serde(default)]
 pub struct BlockDevice {
     pub name: String,
+    /// Device node path, e.g. /dev/nvme0n1p2.
+    pub path: String,
+    /// Whole-disk name for partitions.
+    pub parent: Option<String>,
     pub size_bytes: u64,
     pub model: Option<String>,
     pub rotational: Option<bool>,
     pub removable: bool,
+    /// NVMe, Disk, Partition, RAID, ...
     pub kind: String,
+    pub mountpoints: Vec<String>,
+    pub fstype: Option<String>,
+    /// Backs a critical mount or contains a partition that does.
+    pub is_system: bool,
+    /// A partition on this whole disk is currently mounted.
+    pub children_mounted: bool,
 }
 
 /// Best-effort description of the focused GUI window.

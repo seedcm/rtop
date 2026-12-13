@@ -206,6 +206,14 @@ main{flex:1}
 .top-card{grid-column:span 7}
 .focus-card{grid-column:span 5}
 .host-card{grid-column:span 12}
+.gpu-overview-card{grid-column:span 12}
+.gpu-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.gpu-mini{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--panel-2)}
+.gpu-mini-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}
+.gpu-mini-usage{font-family:var(--mono);font-weight:650;color:var(--accent)}
+.gpu-mini-meta{color:var(--muted);font-size:11px;margin-top:4px;font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gpu-mini .bar{margin-top:10px}
+.gpu-mini-foot{display:flex;justify-content:space-between;gap:8px;margin-top:8px;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
 .ring-wrap{position:relative;width:min(100%,168px);aspect-ratio:1;margin:2px auto 14px}
 .ring{width:100%;height:100%;transform:rotate(-90deg);overflow:visible}
 .ring circle{fill:none;stroke-width:9}
@@ -715,6 +723,14 @@ dialog.modal::backdrop{background:rgba(2,6,12,.66);backdrop-filter:blur(3px)}
             <div id="focusBody"></div>
           </article>
 
+          <article class="card gpu-overview-card" id="gpuOverviewCard" hidden>
+            <div class="card-head">
+              <div class="card-title"><svg class="icon" aria-hidden="true"><use href="#i-chip"></use></svg><span data-i18n="overview.gpu">显卡</span></div>
+              <span class="card-sub" data-i18n="overview.gpuSub">利用率 / 显存 / 温度</span>
+            </div>
+            <div class="gpu-overview" id="gpuOverviewBody"></div>
+          </article>
+
           <article class="card host-card">
             <div class="card-head">
               <div class="card-title"><svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg><span data-i18n="overview.system">主机信息</span></div>
@@ -974,6 +990,11 @@ var I18N = {
     'overview.perf': '性能走势',
     'overview.last60': '最近 60 次采样',
     'overview.top': '资源占用前六',
+    'overview.gpu': '显卡',
+    'overview.gpuSub': '利用率 / 显存 / 温度',
+    'hw.utilization': '利用率',
+    'hw.vram': '显存',
+    'hw.temperature': '温度',
     'overview.focus': '当前窗口',
     'overview.system': '主机信息',
     'overview.focusEmpty': '未检测到聚焦窗口',
@@ -1255,6 +1276,11 @@ var I18N = {
     'overview.perf': 'Performance trend',
     'overview.last60': 'Last 60 samples',
     'overview.top': 'Top 6 processes',
+    'overview.gpu': 'GPU',
+    'overview.gpuSub': 'utilization / VRAM / temperature',
+    'hw.utilization': 'Usage',
+    'hw.vram': 'VRAM',
+    'hw.temperature': 'Temperature',
     'overview.focus': 'Focused window',
     'overview.system': 'Host details',
     'overview.focusEmpty': 'No focused window detected',
@@ -2296,6 +2322,7 @@ function renderOverview() {
   if (threads) { threads.textContent = fmtNum(load.total_threads); }
 
   renderTop(asArr(snapshot.processes));
+  renderOverviewGpus(asArr(asObj(snapshot.hardware).gpus));
   renderFocus(snapshot.focus);
   renderHost(asObj(snapshot.host), snapshot);
   renderWarnings(asArr(snapshot.warnings));
@@ -2305,6 +2332,44 @@ function addCell(row, text, className) {
   var cellNode = make('td', className || '', text);
   row.appendChild(cellNode);
   return cellNode;
+}
+
+function renderOverviewGpus(gpus) {
+  var card = $('gpuOverviewCard');
+  var body = $('gpuOverviewBody');
+  if (!card || !body) { return; }
+  clear(body);
+  if (!gpus.length) { card.hidden = true; return; }
+  card.hidden = false;
+  gpus.forEach(function (gpu) {
+    var box = make('div', 'gpu-mini');
+    var head = make('div', 'gpu-mini-head');
+    head.appendChild(make('strong', null, asStr(gpu.name) || t('hw.unknown')));
+    var usage = finite(gpu.utilization_percent);
+    head.appendChild(make('span', 'gpu-mini-usage', usage === null ? '—' : fmtPct(usage)));
+    box.appendChild(head);
+    var meta = [];
+    if (asStr(gpu.driver)) { meta.push(asStr(gpu.driver)); }
+    if (asStr(gpu.pci_address)) { meta.push(asStr(gpu.pci_address)); }
+    if (meta.length) { box.appendChild(make('div', 'gpu-mini-meta', meta.join(' · '))); }
+    var bar = make('div', 'bar');
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-valuemin', '0');
+    bar.setAttribute('aria-valuemax', '100');
+    var fill = make('div', 'bar-fill');
+    bar.appendChild(fill);
+    setBar(fill, usage === null ? 0 : usage, toneOf(usage === null ? 0 : usage));
+    box.appendChild(bar);
+    var foot = make('div', 'gpu-mini-foot');
+    var used = finite(gpu.memory_used_bytes);
+    var total = finite(gpu.memory_total_bytes);
+    var vram = (used === null && total === null) ? '—' : fmtBytes(used) + ' / ' + fmtBytes(total);
+    foot.appendChild(make('span', null, t('hw.vram') + ' ' + vram));
+    var temp = finite(gpu.temperature_c);
+    foot.appendChild(make('span', null, temp === null ? '—' : fmtDec(temp, 0) + ' °C'));
+    box.appendChild(foot);
+    body.appendChild(box);
+  });
 }
 
 function renderTop(processes) {
@@ -3367,7 +3432,10 @@ function renderGpus(gpus) {
       [t('hw.gpuVendorId'), asStr(gpu.vendor_id)],
       [t('hw.gpuDeviceId'), asStr(gpu.device_id)],
       [t('hw.gpuDriver'), asStr(gpu.driver)],
-      [t('hw.gpuPci'), asStr(gpu.pci_address)]
+      [t('hw.gpuPci'), asStr(gpu.pci_address)],
+      [t('hw.utilization'), finite(gpu.utilization_percent) === null ? '—' : fmtPct(finite(gpu.utilization_percent))],
+      [t('hw.vram'), (finite(gpu.memory_used_bytes) === null && finite(gpu.memory_total_bytes) === null) ? '—' : fmtBytes(gpu.memory_used_bytes) + ' / ' + fmtBytes(gpu.memory_total_bytes)],
+      [t('hw.temperature'), finite(gpu.temperature_c) === null ? '—' : fmtDec(gpu.temperature_c, 1) + ' °C']
     ].forEach(function (entry) {
       var row = make('div');
       row.appendChild(make('dt', null, entry[0]));

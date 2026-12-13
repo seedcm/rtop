@@ -18,8 +18,18 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let theme = Theme::new(app.dark);
     let snapshot = &app.snapshot;
 
+    let show_gpu = !snapshot.hardware.gpus.is_empty() && area.height >= 28;
+    let rows = if show_gpu {
+        Layout::vertical([
+            Constraint::Length(11),
+            Constraint::Length(6),
+            Constraint::Min(5),
+        ])
+        .split(area)
+    } else {
+        Layout::vertical([Constraint::Length(11), Constraint::Min(5)]).split(area)
+    };
     if area.width >= 100 {
-        let rows = Layout::vertical([Constraint::Length(11), Constraint::Min(5)]).split(area);
         let top = Layout::horizontal([
             Constraint::Percentage(42),
             Constraint::Percentage(29),
@@ -29,14 +39,89 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         cpu_card(frame, top[0], snapshot, app, &theme);
         memory_card(frame, top[1], snapshot, app, &theme);
         system_card(frame, top[2], snapshot, app, &theme);
-        bottom(frame, rows[1], app, &theme);
     } else {
-        let rows = Layout::vertical([Constraint::Length(11), Constraint::Min(5)]).split(area);
         let top = Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)])
             .split(rows[0]);
         cpu_card(frame, top[0], snapshot, app, &theme);
         memory_card(frame, top[1], snapshot, app, &theme);
+    }
+    if show_gpu {
+        gpu_strip(frame, rows[1], snapshot, app, &theme);
+        bottom(frame, rows[2], app, &theme);
+    } else {
         bottom(frame, rows[1], app, &theme);
+    }
+}
+
+fn gpu_strip(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, theme: &Theme) {
+    let lang = app.lang;
+    let block = panel(tr(lang, "GPU", "GPU"), theme);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let gpus = &snapshot.hardware.gpus;
+    if gpus.is_empty() {
+        return;
+    }
+    let columns = Layout::horizontal(
+        (0..gpus.len())
+            .map(|_| Constraint::Ratio(1, gpus.len() as u32))
+            .collect::<Vec<_>>(),
+    )
+    .split(inner);
+    for (index, gpu) in gpus.iter().enumerate() {
+        let width = columns[index].width.saturating_sub(2) as usize;
+        let mut lines = Vec::new();
+        lines.push(Line::from(Span::styled(
+            util::truncate_width(&gpu.name, width.max(8)),
+            theme.accent_style(),
+        )));
+        let mut meta = Vec::new();
+        if let Some(driver) = &gpu.driver {
+            meta.push(driver.clone());
+        }
+        if let Some(address) = &gpu.pci_address {
+            meta.push(address.clone());
+        }
+        if !meta.is_empty() {
+            lines.push(Line::from(Span::styled(
+                util::truncate_width(meta.join(" · "), width.max(8)),
+                theme.muted_style(),
+            )));
+        }
+        let mut metric_line = Vec::new();
+        if let Some(usage) = gpu.utilization_percent {
+            metric_line.extend(bar_spans(usage, 8, theme));
+            metric_line.push(Span::styled(
+                format!(" {usage:.0}%"),
+                Style::new().fg(theme.level(usage)),
+            ));
+        } else {
+            metric_line.push(Span::styled(
+                tr(lang, "利用率 —", "usage —").to_string(),
+                theme.muted_style(),
+            ));
+        }
+        if let Some(temp) = gpu.temperature_c {
+            metric_line.push(Span::styled(
+                format!("  {temp:.0}°C"),
+                Style::new().fg(theme.temperature(temp)),
+            ));
+        }
+        lines.push(Line::from(metric_line));
+        let vram = match (gpu.memory_used_bytes, gpu.memory_total_bytes) {
+            (Some(used), Some(total)) => format!(
+                "{} {} / {}",
+                tr(lang, "显存", "VRAM"),
+                util::human_bytes(used),
+                util::human_bytes(total)
+            ),
+            _ => format!("{} —", tr(lang, "显存", "VRAM")),
+        };
+        lines.push(Line::from(Span::styled(
+            util::truncate_width(vram, width.max(8)),
+            theme.muted_style(),
+        )));
+        frame.render_widget(Paragraph::new(lines), columns[index]);
     }
 }
 
