@@ -12,13 +12,13 @@ use crate::model::ServiceInfo;
 use crate::util;
 
 use super::theme::Theme;
-use super::{detail_action_lines, header_row, pane_title, panel, visible_window};
+use super::{detail_action_lines, detail_columns, header_row, pane_title, panel, visible_window};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let detail = app.detail && area.width >= 100;
     let areas = if detail {
-        let columns = Layout::horizontal([Constraint::Min(64), Constraint::Length(36)]).split(area);
-        (columns[0], Some(columns[1]))
+        let (list, detail) = detail_columns(area, app);
+        (list, Some(detail))
     } else {
         (area, None)
     };

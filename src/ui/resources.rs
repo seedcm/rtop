@@ -12,15 +12,16 @@ use crate::model::{DiskInfo, NetInfo, SensorKind};
 use crate::util;
 
 use super::theme::Theme;
-use super::{bar_spans, detail_action_lines, header_row, pane_title, panel, visible_window};
+use super::{
+    bar_spans, detail_action_lines, detail_columns, header_row, pane_title, panel, visible_window,
+};
 
 pub fn draw_disks(frame: &mut Frame, area: Rect, app: &mut App) {
     if app.detail {
         if area.width >= 100 {
-            let columns =
-                Layout::horizontal([Constraint::Min(56), Constraint::Length(42)]).split(area);
-            draw_disks_list(frame, columns[0], app);
-            draw_disk_detail(frame, columns[1], app);
+            let (list, detail) = detail_columns(area, app);
+            draw_disks_list(frame, list, app);
+            draw_disk_detail(frame, detail, app);
         } else {
             draw_disk_detail(frame, area, app);
         }
@@ -173,10 +174,9 @@ fn disk_row(disk: &DiskInfo, selected: bool, theme: &Theme) -> Row<'static> {
 pub fn draw_network(frame: &mut Frame, area: Rect, app: &mut App) {
     if app.detail {
         if area.width >= 100 {
-            let columns =
-                Layout::horizontal([Constraint::Min(60), Constraint::Length(40)]).split(area);
-            draw_network_list(frame, columns[0], app);
-            draw_network_detail(frame, columns[1], app);
+            let (list, detail) = detail_columns(area, app);
+            draw_network_list(frame, list, app);
+            draw_network_detail(frame, detail, app);
         } else {
             draw_network_detail(frame, area, app);
         }
@@ -446,10 +446,9 @@ fn network_row(network: &NetInfo, selected: bool, theme: &Theme) -> Row<'static>
 pub fn draw_sensors(frame: &mut Frame, area: Rect, app: &mut App) {
     if app.detail {
         if area.width >= 100 {
-            let columns =
-                Layout::horizontal([Constraint::Min(60), Constraint::Length(40)]).split(area);
-            draw_sensors_list(frame, columns[0], app);
-            draw_sensor_detail(frame, columns[1], app);
+            let (list, detail) = detail_columns(area, app);
+            draw_sensors_list(frame, list, app);
+            draw_sensor_detail(frame, detail, app);
         } else {
             draw_sensor_detail(frame, area, app);
         }

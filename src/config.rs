@@ -118,6 +118,8 @@ pub struct UiConfig {
     pub context_rows: u16,
     /// Rows reserved for the global realtime file-change strip.
     pub file_changes_rows: u16,
+    /// Width in columns of the side detail pane.
+    pub detail_width: u16,
 }
 
 impl Default for UiConfig {
@@ -125,6 +127,7 @@ impl Default for UiConfig {
         Self {
             context_rows: 10,
             file_changes_rows: 12,
+            detail_width: 52,
         }
     }
 }
@@ -226,6 +229,7 @@ impl Config {
         self.desktop.watch_height = self.desktop.watch_height.clamp(300, 3_000);
         self.ui.context_rows = self.ui.context_rows.clamp(4, 30);
         self.ui.file_changes_rows = self.ui.file_changes_rows.clamp(4, 30);
+        self.ui.detail_width = self.ui.detail_width.clamp(30, 90);
         self
     }
 
@@ -401,16 +405,36 @@ api_token = "  secret  "
     }
 
     #[test]
+    fn detail_width_is_clamped() {
+        let config = Config::from_toml(
+            "[ui]
+detail_width = 200
+",
+        )
+        .unwrap();
+        assert_eq!(config.ui.detail_width, 90);
+        let config = Config::from_toml(
+            "[ui]
+detail_width = 1
+",
+        )
+        .unwrap();
+        assert_eq!(config.ui.detail_width, 30);
+    }
+
+    #[test]
     fn ui_panel_rows_are_clamped() {
         let config = Config::from_toml(
             "[ui]
 context_rows = 99
 file_changes_rows = 1
+detail_width = 200
 ",
         )
         .unwrap();
         assert_eq!(config.ui.context_rows, 30);
         assert_eq!(config.ui.file_changes_rows, 4);
+        assert_eq!(config.ui.detail_width, 90);
     }
 
     #[test]

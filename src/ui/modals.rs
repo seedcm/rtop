@@ -119,8 +119,8 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
                 "← / →",
                 tr(
                     lang,
-                    "在七个模块之间左右切换",
-                    "switch sections left / right",
+                    "切换模块；详情打开时调整详情宽度",
+                    "switch sections; resize the open detail page",
                 ),
             ),
             ("1", tr(lang, "概览", "overview")),
@@ -205,8 +205,8 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
                 "← / →",
                 tr(
                     lang,
-                    "切换概览/进程/磁盘/网络/传感器/服务/硬件",
-                    "switch overview/processes/disks/network/sensors/services/hardware",
+                    "切换模块；详情打开时调整详情宽度",
+                    "switch sections; resize the open detail page",
                 ),
             ),
             (

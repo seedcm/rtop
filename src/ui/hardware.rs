@@ -12,7 +12,9 @@ use crate::model::{BatteryInfo, BlockDevice, HardwareInfo};
 use crate::util;
 
 use super::theme::Theme;
-use super::{bar_spans, detail_action_lines, header_row, pane_title, panel, visible_window};
+use super::{
+    bar_spans, detail_action_lines, detail_columns, header_row, pane_title, panel, visible_window,
+};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = Theme::new(app.dark);
@@ -217,10 +219,9 @@ fn battery_lines(battery: &BatteryInfo, theme: &Theme) -> Vec<Line<'static>> {
 fn block_area(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     if app.detail {
         if area.width >= 100 {
-            let columns =
-                Layout::horizontal([Constraint::Min(58), Constraint::Length(42)]).split(area);
-            block_table(frame, columns[0], app, theme);
-            block_detail(frame, columns[1], app, theme);
+            let (list, detail) = detail_columns(area, app);
+            block_table(frame, list, app, theme);
+            block_detail(frame, detail, app, theme);
         } else {
             block_detail(frame, area, app, theme);
         }
