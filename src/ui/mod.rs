@@ -1,6 +1,7 @@
 //! ratatui rendering: frame layout, header, tabs, stats, footer and overlays.
 
 pub mod hardware;
+pub mod instances;
 pub mod memory;
 pub mod modals;
 pub mod overview;
@@ -82,6 +83,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Mode::Export => modals::export(frame, app),
         Mode::Text => modals::text_modal(frame, app),
         Mode::Input => modals::input(frame, app),
+        Mode::Instances => instances::draw(frame, app),
         Mode::Memory | Mode::Normal => {}
     }
 }
@@ -321,6 +323,14 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             ("Enter", tr(lang, "确认", "confirm")),
             ("Esc", tr(lang, "取消", "cancel")),
         ],
+        Mode::Instances => vec![
+            ("↑↓", tr(lang, "选择", "select")),
+            ("p", tr(lang, "暂停/恢复", "pause/resume")),
+            ("m", tr(lang, "最小化/恢复", "minimize/restore")),
+            ("x", tr(lang, "关闭", "close")),
+            ("r", tr(lang, "刷新", "refresh")),
+            ("Esc", tr(lang, "关闭", "close")),
+        ],
         Mode::Memory => vec![],
     };
     frame.render_widget(Paragraph::new(hint_line(&hints, &theme)), rows[0]);
@@ -426,6 +436,7 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     if app.is_locked() {
         hints.push(("m", tr(lang, "内存编辑", "memory")));
     }
+    hints.push(("o", tr(lang, "rtop 实例", "rtop instances")));
     hints.push(("e", tr(lang, "导出", "export")));
     hints.push(("?", tr(lang, "帮助", "help")));
     hints.push(("q", tr(lang, "退出", "quit")));
@@ -818,6 +829,12 @@ mod render_tests {
         assert!(text.contains("TERM"));
         assert!(text.contains("优雅退出"));
 
+        app.mode = Mode::Instances;
+        app.instances.clear();
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("rtop实例"));
+        assert!(text.contains("当前系统所有rtop交互进程"));
+
         app.mode = Mode::Normal;
         app.request_action(PendingKind::Signal {
             pid: 2,
@@ -960,6 +977,9 @@ mod render_tests {
         let text = render(&mut app, 30, 5);
         assert!(text.contains("终端太小"));
         let _ = render(&mut app, 70, 12);
+        app.mode = Mode::Instances;
+        let _ = render(&mut app, 40, 12);
+        app.mode = Mode::Normal;
         let _ = render(&mut app, 100, 24);
     }
 }

@@ -239,6 +239,7 @@ struct WatchState {
     last_refresh: Instant,
     scroll: usize,
     collector: Collector,
+    instance: Option<crate::instances::InstanceGuard>,
 }
 
 impl WatchState {
@@ -250,6 +251,7 @@ impl WatchState {
             process_limit: self.config.process_limit,
             lang: self.lang,
         };
+        let previous_pid = self.pid;
         self.snapshot = self.collector.collect(&options);
         if self.follow {
             // Opening this floating window steals focus; focus::detect ignores
@@ -263,6 +265,21 @@ impl WatchState {
             {
                 self.pid = None;
             }
+        }
+        if self.pid != previous_pid
+            && let Some(instance) = self.instance.as_mut()
+        {
+            let name = self
+                .pid
+                .and_then(|pid| self.snapshot.process(pid))
+                .map(|process| process.name.clone())
+                .unwrap_or_default();
+            let title = self
+                .pid
+                .and_then(|pid| self.snapshot.process(pid))
+                .map(|process| process.command_line().to_string())
+                .unwrap_or_default();
+            instance.set_target(self.pid, name, title);
         }
         self.last_refresh = Instant::now();
     }
@@ -308,7 +325,23 @@ pub fn run(mut config: Config, options: WatchOptions) -> Result<()> {
         scroll: 0,
         collector,
         config,
+        instance: None,
     };
+    let target_name = pid
+        .and_then(|pid| state.snapshot.process(pid))
+        .map(|process| process.name.clone())
+        .unwrap_or_default();
+    let target_title = pid
+        .and_then(|pid| state.snapshot.process(pid))
+        .map(|process| process.command_line().to_string())
+        .unwrap_or_default();
+    state.instance = crate::instances::InstanceGuard::register(
+        crate::instances::InstanceKind::Watch,
+        pid,
+        target_name,
+        target_title,
+        "rtop watch".to_string(),
+    );
     // First sample is already in hand; refresh once more for rates.
     state.last_refresh = Instant::now()
         .checked_sub(Duration::from_millis(state.interval_ms))
@@ -326,6 +359,27 @@ fn event_loop(
     state: &mut WatchState,
 ) -> std::io::Result<()> {
     loop {
+        if let Some(command) = state
+            .instance
+            .as_ref()
+            .and_then(|instance| instance.take_command())
+        {
+            match command {
+                crate::instances::InstanceCommand::Pause => {
+                    state.paused = true;
+                    if let Some(instance) = state.instance.as_mut() {
+                        instance.set_paused(true);
+                    }
+                }
+                crate::instances::InstanceCommand::Resume => {
+                    state.paused = false;
+                    if let Some(instance) = state.instance.as_mut() {
+                        instance.set_paused(false);
+                    }
+                }
+                crate::instances::InstanceCommand::Close => break,
+            }
+        }
         if !state.paused && state.last_refresh.elapsed() >= Duration::from_millis(state.interval_ms)
         {
             state.refresh();
@@ -357,7 +411,12 @@ fn handle_key(state: &mut WatchState, key: KeyEvent) -> bool {
     }
     match key.code {
         KeyCode::Char('q') | KeyCode::Char('Q') => return true,
-        KeyCode::Char('p') => state.paused = !state.paused,
+        KeyCode::Char('p') => {
+            state.paused = !state.paused;
+            if let Some(instance) = state.instance.as_mut() {
+                instance.set_paused(state.paused);
+            }
+        }
         KeyCode::Char('r') => {
             state.refresh();
             state.scroll = 0;

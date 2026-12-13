@@ -86,6 +86,14 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
             ),
             ("r", tr(lang, "立即刷新", "refresh now")),
             (
+                "o",
+                tr(
+                    lang,
+                    "管理所有 rtop 实例（暂停/最小化/关闭）",
+                    "manage all rtop instances (pause/minimize/close)",
+                ),
+            ),
+            (
                 "+ / -",
                 tr(lang, "加快 / 放慢刷新", "faster / slower refresh"),
             ),

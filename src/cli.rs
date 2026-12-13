@@ -96,6 +96,9 @@ pub struct PopupArgs {
     /// 切换已有悬浮窗 / toggle the existing floating window
     #[arg(long, conflicts_with = "lock_focus")]
     pub toggle: bool,
+    /// 切换当前焦点窗口的面板（最小化/恢复，必要时新建）/ toggle the focused popup (minimize/restore or create)
+    #[arg(long)]
+    pub toggle_focus: bool,
     /// 锁定当前焦点窗口并打开新面板（可重复）/ capture the focused window and open a new locked panel (repeatable)
     #[arg(long)]
     pub lock_focus: bool,
@@ -555,6 +558,7 @@ pub fn run() -> Result<()> {
                     watch_pid: args.watch,
                     lang,
                     locked: None,
+                    instance_kind: crate::instances::InstanceKind::Tui,
                 },
             )
         }
@@ -778,9 +782,31 @@ fn run_popup(config: Config, lang: Lang, args: PopupArgs) -> Result<()> {
                 section,
                 lang,
                 locked: Some(locked),
+                instance_kind: crate::instances::InstanceKind::Popup,
                 ..Default::default()
             },
         );
+    }
+
+    if args.toggle_focus {
+        let outcome = crate::instances::toggle_focus(&config, section, lang)?;
+        let message = match outcome {
+            crate::instances::ToggleOutcome::Minimized => tr(
+                lang,
+                "已最小化当前 rtop 弹窗",
+                "Minimized the current rtop popup",
+            ),
+            crate::instances::ToggleOutcome::Restored => {
+                tr(lang, "已恢复 rtop 弹窗", "Restored the rtop popup")
+            }
+            crate::instances::ToggleOutcome::Spawned => {
+                tr(lang, "已打开新的锁定面板", "Opened a new locked panel")
+            }
+            crate::instances::ToggleOutcome::NoFocus => {
+                tr(lang, "未检测到焦点窗口", "No focused window detected")
+            }
+        };
+        return write_stdout(&format!("{message}\n"));
     }
 
     if args.lock_focus {
@@ -832,6 +858,7 @@ fn run_popup(config: Config, lang: Lang, args: PopupArgs) -> Result<()> {
         TuiOptions {
             section,
             lang,
+            instance_kind: crate::instances::InstanceKind::Popup,
             ..Default::default()
         },
     )

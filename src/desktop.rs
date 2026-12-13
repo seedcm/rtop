@@ -545,7 +545,7 @@ pub fn hotkey_bindings(config: &Config, lang: Lang) -> Result<Vec<HotkeyBinding>
     bindings.push(HotkeyBinding {
         hotkey: popup,
         description: "rtop · locked panel".to_string(),
-        command: format!("{executable} popup --lock-focus --lang {}", lang.code()),
+        command: format!("{executable} popup --toggle-focus --lang {}", lang.code()),
     });
     Ok(bindings)
 }
@@ -988,7 +988,7 @@ mod tests {
         assert!(lua.contains("o.window(\"^(rtop-popup)$\""));
         assert!(lua.contains("o.window(\"^(rtop-watch)$\""));
         assert!(lua.contains("o.bind(\"SUPER + ALT + R\""));
-        assert!(lua.contains("popup --lock-focus"));
+        assert!(lua.contains("popup --toggle-focus"));
         assert!(!lua.contains("--section processes"));
         assert_eq!(lua.matches("o.bind(").count(), 1);
         assert!(lua.contains(&format!(
