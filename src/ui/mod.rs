@@ -315,11 +315,25 @@ fn draw_body(frame: &mut Frame, area: Rect, app: &mut App) {
         && !app.is_locked()
         && area.height >= 18;
     if show_context {
-        let rows = Layout::vertical([Constraint::Min(6), Constraint::Length(7)]).split(area);
+        let context_rows = app
+            .config
+            .ui
+            .context_rows
+            .min(area.height.saturating_sub(6))
+            .max(4);
+        let rows =
+            Layout::vertical([Constraint::Min(6), Constraint::Length(context_rows)]).split(area);
         draw_section(frame, rows[0], app);
         watch_context::draw(frame, rows[1], app, app.section);
     } else if show_global_files {
-        let rows = Layout::vertical([Constraint::Min(6), Constraint::Length(10)]).split(area);
+        let panel_rows = app
+            .config
+            .ui
+            .file_changes_rows
+            .min(area.height.saturating_sub(6))
+            .max(4);
+        let rows =
+            Layout::vertical([Constraint::Min(6), Constraint::Length(panel_rows)]).split(area);
         draw_section(frame, rows[0], app);
         filechanges::draw(frame, rows[1], app);
     } else {
@@ -418,6 +432,18 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             hints.push(("F", tr(lang, "文件", "files")));
             hints.push(("r", tr(lang, "刷新", "refresh")));
         }
+    }
+    let adjustable_panel =
+        (app.section == Section::Disks && app.watched_pid.is_none() && !app.is_locked())
+            || (app.watched_pid.is_some()
+                && !app.is_locked()
+                && matches!(
+                    app.section,
+                    Section::Disks | Section::Network | Section::Services | Section::Hardware
+                ));
+    if adjustable_panel {
+        hints.push(("[", tr(lang, "减少面板", "panel -")));
+        hints.push(("]", tr(lang, "增加面板", "panel +")));
     }
     if app.is_locked() {
         hints.push(("m", tr(lang, "内存编辑", "memory")));

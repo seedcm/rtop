@@ -1076,6 +1076,50 @@ impl App {
         }
     }
 
+    fn adjust_panel_rows(&mut self, delta: i16) {
+        let is_global_files =
+            self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked();
+        let is_context = self.watched_pid.is_some()
+            && matches!(
+                self.section,
+                Section::Disks | Section::Network | Section::Services | Section::Hardware
+            )
+            && !self.is_locked();
+        if !is_global_files && !is_context {
+            self.toast_info(tr(
+                self.lang,
+                "当前分区没有可调整的信息面板；请到磁盘/网络/服务/硬件查看",
+                "No adjustable information panel here; use Disks/Network/Services/Hardware",
+            ));
+            return;
+        }
+        let value = if is_global_files {
+            &mut self.config.ui.file_changes_rows
+        } else {
+            &mut self.config.ui.context_rows
+        };
+        let next = (*value as i16 + delta).clamp(4, 30) as u16;
+        if next == *value {
+            self.toast_info(format!(
+                "{}: {next}",
+                tr(self.lang, "面板行数已达限制", "Panel row limit")
+            ));
+            return;
+        }
+        *value = next;
+        match self.config.save() {
+            Ok(_) => self.toast_info(format!(
+                "{}: {next} · {}",
+                tr(self.lang, "信息面板行数", "Information panel rows"),
+                tr(self.lang, "已保存到配置", "saved to config")
+            )),
+            Err(error) => self.toast_warn(format!(
+                "{}: {next} · {error}",
+                tr(self.lang, "信息面板行数", "Information panel rows")
+            )),
+        }
+    }
+
     pub fn set_section(&mut self, section: Section) {
         if self.section == section {
             return;
@@ -4450,6 +4494,8 @@ impl App {
             KeyCode::Char('7') => self.set_section(Section::Hardware),
             KeyCode::Char('/') => self.open_filter(),
             KeyCode::Char('c') => self.clear_filter(),
+            KeyCode::Char('[') => self.adjust_panel_rows(-1),
+            KeyCode::Char(']') => self.adjust_panel_rows(1),
             KeyCode::Char('s') => {
                 if self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked()
                 {
