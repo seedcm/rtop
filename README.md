@@ -69,7 +69,7 @@ make release、make install、make test、make check 也提供了快捷入口。
 
 ### 平台依赖
 
-- **Linux**：无强制额外依赖。systemd 服务、hwmon 传感器、DMI、lspci、sysctl 为可选增强；焦点跟随需要 Hyprland 的 <code>hyprctl</code> 或 X11 的 <code>xdotool</code>。
+- **Linux**：无强制额外依赖。systemd 服务、hwmon 传感器、DMI、sysctl 为可选增强；GPU 名称走 sysfs + <code>pci.ids</code>，缺失时显示 PCI ID；焦点跟随优先使用 Hyprland 原生 IPC，X11 回退需要 <code>xdotool</code>。
 - **macOS / Windows**：CPU、内存、进程、磁盘、网络、温度等基础信息通过 sysinfo 回退；systemd 服务、hwmon、sysctl、焦点跟随为 Linux 专属，界面会显示不支持提示。
 - 终端建议至少 **80x24**；TUI 支持鼠标和大部分 xterm 兼容终端。
 

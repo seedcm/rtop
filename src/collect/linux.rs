@@ -679,44 +679,80 @@ pub fn collect_batteries(root: &Path) -> Vec<BatteryInfo> {
     batteries
 }
 
-pub fn parse_lspci(text: &str) -> HashMap<String, String> {
+/// Minimal pci.ids parser used by the sysfs GPU collector.
+///
+/// Returns (vendor_id, device_id) -> display name. Scoped to the two-level
+/// vendor/device tables; subsystem entries are intentionally ignored.
+pub fn parse_pci_ids(text: &str) -> HashMap<(String, String), String> {
     let mut map = HashMap::new();
+    let mut vendor = String::new();
     for line in text.lines() {
-        let Some((address, rest)) = line.split_once(' ') else {
-            continue;
-        };
-        if !address.contains('.') {
+        if line.starts_with('#') || line.trim().is_empty() {
             continue;
         }
-        let description = rest.trim();
-        // Newer lspci includes the PCI class id: "VGA compatible controller [0300]: ...".
-        let stripped = [
-            "VGA compatible controller",
-            "3D controller",
-            "Display controller",
-        ]
-        .iter()
-        .find_map(|class| description.strip_prefix(class))
-        .and_then(|tail| tail.split_once(": ").map(|(_, name)| name))
-        .unwrap_or(description);
-        let cleaned = stripped.to_string();
-        map.insert(address.to_string(), cleaned);
+        if !line.starts_with(char::is_whitespace) {
+            let Some((id, name)) = line.split_once(char::is_whitespace) else {
+                continue;
+            };
+            if id.len() == 4 && id.chars().all(|ch| ch.is_ascii_hexdigit()) {
+                vendor = id.to_ascii_lowercase();
+                map.entry((vendor.clone(), String::new()))
+                    .or_insert_with(|| name.trim().to_string());
+            }
+            continue;
+        }
+        if line.starts_with("\t\t") {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix('\t') else {
+            continue;
+        };
+        let Some((id, name)) = rest.split_once(char::is_whitespace) else {
+            continue;
+        };
+        if id.len() == 4 && id.chars().all(|ch| ch.is_ascii_hexdigit()) {
+            map.insert(
+                (vendor.clone(), id.to_ascii_lowercase()),
+                name.trim().to_string(),
+            );
+        }
     }
     map
 }
 
-fn lspci_map() -> HashMap<String, String> {
-    Command::new("lspci")
-        .arg("-nn")
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| parse_lspci(&String::from_utf8_lossy(&output.stdout)))
-        .unwrap_or_default()
+fn pci_ids_map() -> HashMap<(String, String), String> {
+    for path in [
+        "/usr/share/hwdata/pci.ids",
+        "/usr/share/misc/pci.ids",
+        "/usr/share/pci.ids",
+    ] {
+        if let Ok(text) = fs::read_to_string(path) {
+            let map = parse_pci_ids(&text);
+            if !map.is_empty() {
+                return map;
+            }
+        }
+    }
+    HashMap::new()
 }
 
+fn pci_display_name(
+    map: &HashMap<(String, String), String>,
+    vendor: Option<&str>,
+    device: Option<&str>,
+) -> Option<String> {
+    let vendor = vendor?.trim_start_matches("0x").to_ascii_lowercase();
+    let device = device?.trim_start_matches("0x").to_ascii_lowercase();
+    let vendor_name = map.get(&(vendor.clone(), String::new()))?;
+    let device_name = map.get(&(vendor, device));
+    Some(match device_name {
+        Some(name) if name.starts_with(vendor_name) => name.clone(),
+        Some(name) => format!("{vendor_name} {name}"),
+        None => vendor_name.clone(),
+    })
+}
 fn collect_gpus() -> Vec<GpuInfo> {
-    let lspci = lspci_map();
+    let pci_ids = pci_ids_map();
     let mut gpus = Vec::new();
     let Ok(entries) = fs::read_dir("/sys/class/drm") else {
         return gpus;
@@ -744,16 +780,10 @@ fn collect_gpus() -> Vec<GpuInfo> {
             path.file_name()
                 .map(|name| name.to_string_lossy().into_owned())
         });
-        // lspci prints "00:02.0"; sysfs canonical paths use "0000:00:02.0".
-        let short = pci_address
-            .as_deref()
-            .and_then(|address| address.split_once(':').map(|(_, tail)| tail.to_string()));
+        // sysfs canonical paths use "0000:00:02.0".
         let vendor_id = read_trim(device.join("vendor"));
         let device_id = read_trim(device.join("device"));
-        let display = short
-            .as_ref()
-            .and_then(|short| lspci.get(short))
-            .cloned()
+        let display = pci_display_name(&pci_ids, vendor_id.as_deref(), device_id.as_deref())
             .unwrap_or_else(|| {
                 format!(
                     "GPU {}:{}",
@@ -896,7 +926,7 @@ fn apply_gpu_metrics(gpu: &mut GpuInfo, metrics: GpuMetrics, source: &str) {
     gpu.source = Some(source.to_string());
 }
 
-/// Refresh live GPU metrics. Inventory came from DRM/lspci; missing metrics
+/// Refresh live GPU metrics. Inventory came from DRM/sysfs and pci.ids; missing metrics
 /// stay \`None\` so every front-end can show what it actually knows.
 pub fn refresh_gpus(hardware: &mut HardwareInfo) {
     if hardware.gpus.is_empty() {
@@ -1638,19 +1668,16 @@ PCI_SLOT_NAME=0000:00:02.0
     }
 
     #[test]
-    fn lspci_parsing_strips_class_prefix() {
-        let text = "01:00.0 VGA compatible controller: NVIDIA Corporation GB202 [GeForce RTX 5090] [10de:2901] (rev a1)\n\
-                    00:1f.3 Audio device: Intel Corporation Raptor Lake High Definition Audio Controller [8086:7a50] (rev 11)\n";
-        let map = parse_lspci(text);
+    fn pci_ids_resolves_vendor_and_device() {
+        let text = "8086  Intel Corporation\n\t7d55  Meteor Lake-P [Intel Arc Graphics]\n10de  NVIDIA Corporation\n\t2901  GB202 [GeForce RTX 5090]\n";
+        let map = parse_pci_ids(text);
         assert_eq!(
-            map.get("01:00.0").map(String::as_str),
-            Some("NVIDIA Corporation GB202 [GeForce RTX 5090] [10de:2901] (rev a1)")
+            map.get(&("8086".into(), "7d55".into())).map(String::as_str),
+            Some("Meteor Lake-P [Intel Arc Graphics]")
         );
-        assert!(map.get("00:1f.3").unwrap().contains("Audio device"));
-        let gpu = "00:02.0 VGA compatible controller [0300]: Intel Corporation Meteor Lake-P [Intel Arc Graphics] [8086:7d55] (rev 08)";
         assert_eq!(
-            parse_lspci(gpu).get("00:02.0").map(String::as_str),
-            Some("Intel Corporation Meteor Lake-P [Intel Arc Graphics] [8086:7d55] (rev 08)")
+            pci_display_name(&map, Some("0x10de"), Some("0x2901")).as_deref(),
+            Some("NVIDIA Corporation GB202 [GeForce RTX 5090]")
         );
     }
 
