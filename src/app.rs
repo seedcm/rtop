@@ -1563,6 +1563,32 @@ impl App {
         self.context_scroll = (self.context_scroll as isize + delta).max(0) as usize;
     }
 
+    fn adjust_detail_width(&mut self, delta: i16) {
+        if !self.detail {
+            return;
+        }
+        let next = (self.config.ui.detail_width as i16 + delta).clamp(30, 90) as u16;
+        if next == self.config.ui.detail_width {
+            self.toast_info(format!(
+                "{}: {next}",
+                tr(self.lang, "详情宽度已达限制", "Detail width limit")
+            ));
+            return;
+        }
+        self.config.ui.detail_width = next;
+        match self.config.save() {
+            Ok(_) => self.toast_info(format!(
+                "{}: {next} · {}",
+                tr(self.lang, "详情宽度", "Detail width"),
+                tr(self.lang, "已保存到配置", "saved to config")
+            )),
+            Err(error) => self.toast_warn(format!(
+                "{}: {next} · {error}",
+                tr(self.lang, "详情宽度", "Detail width")
+            )),
+        }
+    }
+
     fn adjust_panel_rows(&mut self, delta: i16) {
         let is_global_files =
             self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked();
@@ -5196,6 +5222,8 @@ impl App {
             KeyCode::Char(':') => self.open_palette(),
             KeyCode::Tab => self.cycle_pane(1),
             KeyCode::BackTab => self.cycle_pane(-1),
+            KeyCode::Right if self.detail => self.adjust_detail_width(4),
+            KeyCode::Left if self.detail => self.adjust_detail_width(-4),
             KeyCode::Right => self.next_section(),
             KeyCode::Left => self.previous_section(),
             KeyCode::Char('j') | KeyCode::Down => match self.pane {

@@ -359,7 +359,14 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     let lang = app.lang;
     let mut hints: Vec<(&'static str, &'static str)> = vec![
         ("1-7", tr(lang, "分区", "sections")),
-        ("←→", tr(lang, "切换分区", "switch section")),
+        (
+            "←→",
+            if app.detail {
+                tr(lang, "详情宽度", "detail width")
+            } else {
+                tr(lang, "切换分区", "switch section")
+            },
+        ),
     ];
     if section != Section::Overview {
         hints.push(("↑↓", tr(lang, "选择", "select")));
@@ -677,6 +684,14 @@ pub fn detail_action_lines(app: &App, lang: Lang, theme: &Theme) -> Vec<Line<'st
     }
     lines.push(Line::from(""));
     lines
+}
+
+pub fn detail_columns(area: Rect, app: &App) -> (Rect, Rect) {
+    let max_width = area.width.saturating_sub(40).max(30);
+    let detail_width = app.config.ui.detail_width.clamp(30, max_width);
+    let columns =
+        Layout::horizontal([Constraint::Min(40), Constraint::Length(detail_width)]).split(area);
+    (columns[0], columns[1])
 }
 
 pub fn pane_title(app: &App, pane: PaneFocus, title: impl Into<String>) -> String {
