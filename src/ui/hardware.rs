@@ -115,7 +115,7 @@ fn gpu_card(frame: &mut Frame, area: Rect, hardware: &HardwareInfo, app: &App, t
         }
         if !meta.is_empty() {
             lines.push(Line::from(Span::styled(
-                util::truncate_width(&meta.join(" · "), width),
+                util::truncate_width(meta.join(" · "), width),
                 theme.muted_style(),
             )));
         }

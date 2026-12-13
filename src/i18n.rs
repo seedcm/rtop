@@ -9,15 +9,11 @@ use serde::{Deserialize, Serialize};
 /// Supported display languages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum Lang {
+    #[default]
     Zh,
     En,
-}
-
-impl Default for Lang {
-    fn default() -> Self {
-        Self::Zh
-    }
 }
 
 impl Lang {
@@ -54,15 +50,16 @@ impl Lang {
     /// `auto` resolves from `RTOP_LANG` / `LANGUAGE` / `LC_ALL` / `LANG`.
     pub fn resolve(setting: &str) -> Self {
         let setting = setting.trim().to_lowercase();
-        if setting != "auto" && !setting.is_empty() {
-            if let Some(lang) = Self::parse(&setting) {
-                return lang;
-            }
+        if setting != "auto"
+            && !setting.is_empty()
+            && let Some(lang) = Self::parse(&setting)
+        {
+            return lang;
         }
-        if let Ok(value) = std::env::var("RTOP_LANG") {
-            if let Some(lang) = Self::parse(&value) {
-                return lang;
-            }
+        if let Ok(value) = std::env::var("RTOP_LANG")
+            && let Some(lang) = Self::parse(&value)
+        {
+            return lang;
         }
         for key in ["LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"] {
             let Ok(value) = std::env::var(key) else {

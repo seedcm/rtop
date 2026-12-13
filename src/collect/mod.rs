@@ -27,6 +27,9 @@ use generic as platform;
 #[cfg(target_os = "linux")]
 use linux as platform;
 
+/// Totals captured for the previous network sample.
+type NetTotals = HashMap<String, (u64, u64)>;
+
 /// Cached systemd service list; querying costs a fork.
 #[derive(Debug, Clone)]
 pub struct ServiceCache {
@@ -78,7 +81,7 @@ pub struct Collector {
     components: Option<Components>,
     service_cache: Option<ServiceCache>,
     hardware: Option<HardwareInfo>,
-    last_net: Option<(Instant, HashMap<String, (u64, u64)>)>,
+    last_net: Option<(Instant, NetTotals)>,
     focus_cache: Option<(Instant, Option<FocusInfo>)>,
 }
 

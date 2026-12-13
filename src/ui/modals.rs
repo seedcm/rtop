@@ -254,7 +254,7 @@ fn add_section(
 pub fn palette(frame: &mut Frame, app: &App) {
     let theme = Theme::new(app.dark);
     let area = frame.area();
-    let height = (area.height.saturating_sub(4)).min(15).max(8);
+    let height = (area.height.saturating_sub(4)).clamp(8, 15);
     let rect = bottom_sheet(area, 108, height);
     frame.render_widget(Clear, rect);
     let block = panel(tr(app.lang, "命令", "Command"), &theme);
@@ -436,7 +436,7 @@ pub fn export(frame: &mut Frame, app: &App) {
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
         util::truncate_width(
-            &format!(
+            format!(
                 " {}: {}",
                 tr(app.lang, "目录", "directory"),
                 app.config.export_dir().display()
@@ -463,8 +463,8 @@ pub fn text_modal(frame: &mut Frame, app: &App) {
     };
     let area = popup(
         frame.area(),
-        (frame.area().width as u16 * 85 / 100).max(40),
-        (frame.area().height as u16 * 80 / 100).max(10),
+        (frame.area().width * 85 / 100).max(40),
+        (frame.area().height * 80 / 100).max(10),
     );
     frame.render_widget(Clear, area);
     let block = panel(modal.title.clone(), &theme);

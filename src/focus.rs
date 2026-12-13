@@ -6,22 +6,23 @@
 //!
 //! Detection is intentionally read-only and never fails the sampler.
 
+#[cfg(target_os = "linux")]
 use std::process::Command;
 
 use crate::model::FocusInfo;
 
 /// Detect the focused window, if the environment supports it.
 pub fn detect() -> Option<FocusInfo> {
-    if let Ok(value) = std::env::var("RTOP_FOCUS_PID") {
-        if let Ok(pid) = value.trim().parse::<u32>() {
-            return Some(FocusInfo {
-                pid: Some(pid),
-                app: process_name(pid).unwrap_or_default(),
-                title: String::new(),
-                class: String::new(),
-                source: "env".to_string(),
-            });
-        }
+    if let Ok(value) = std::env::var("RTOP_FOCUS_PID")
+        && let Ok(pid) = value.trim().parse::<u32>()
+    {
+        return Some(FocusInfo {
+            pid: Some(pid),
+            app: process_name(pid).unwrap_or_default(),
+            title: String::new(),
+            class: String::new(),
+            source: "env".to_string(),
+        });
     }
     #[cfg(target_os = "linux")]
     {
@@ -84,9 +85,7 @@ pub fn parse_hyprland(json: &str) -> Option<FocusInfo> {
 
 #[cfg(target_os = "linux")]
 fn x11() -> Option<FocusInfo> {
-    if std::env::var_os("DISPLAY").is_none() {
-        return None;
-    }
+    std::env::var_os("DISPLAY")?;
     let output = Command::new("xdotool")
         .args(["getactivewindow", "getwindowpid"])
         .output()

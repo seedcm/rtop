@@ -155,7 +155,13 @@ impl Snapshot {
     }
 
     pub fn top_processes(&self, limit: usize) -> Vec<&ProcessInfo> {
-        let mut list: Vec<&ProcessInfo> = self.processes.iter().collect();
+        // Kernel threads have no RSS and usually idle at 0% CPU; they are
+        // available in the process list but add noise to the overview.
+        let mut list: Vec<&ProcessInfo> = self
+            .processes
+            .iter()
+            .filter(|process| process.memory_bytes > 0 || process.cpu_percent > 0.0)
+            .collect();
         list.sort_by(|a, b| {
             b.cpu_percent
                 .partial_cmp(&a.cpu_percent)
@@ -314,6 +320,7 @@ impl NetInfo {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum SensorKind {
     Temperature,
     Fan,
@@ -321,6 +328,7 @@ pub enum SensorKind {
     Power,
     Current,
     Battery,
+    #[default]
     Other,
 }
 
@@ -354,12 +362,6 @@ impl SensorKind {
             SensorKind::Battery => "%",
             SensorKind::Other => "",
         }
-    }
-}
-
-impl Default for SensorKind {
-    fn default() -> Self {
-        Self::Other
     }
 }
 
@@ -446,7 +448,9 @@ impl ProcessInfo {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum ServiceScope {
+    #[default]
     System,
     User,
 }
@@ -466,12 +470,6 @@ impl ServiceScope {
             ServiceScope::System => "system",
             ServiceScope::User => "user",
         }
-    }
-}
-
-impl Default for ServiceScope {
-    fn default() -> Self {
-        Self::System
     }
 }
 
@@ -650,17 +648,20 @@ mod tests {
     }
 
     #[test]
-    fn top_processes_sorts_by_cpu_then_memory() {
+    fn top_processes_sorts_by_cpu_then_memory_and_hides_kernel_threads() {
         let mut snapshot = Snapshot::new();
         snapshot.processes = vec![
             sample_process(1, "a", 5.0, 10),
             sample_process(2, "b", 50.0, 10),
             sample_process(3, "c", 5.0, 99),
+            sample_process(4, "kworker/0:1", 0.0, 0),
         ];
-        let top = snapshot.top_processes(2);
-        assert_eq!(top.len(), 2);
+        let top = snapshot.top_processes(3);
+        assert_eq!(top.len(), 3);
         assert_eq!(top[0].pid, 2);
         assert_eq!(top[1].pid, 3);
+        assert_eq!(top[2].pid, 1);
+        assert!(!top.iter().any(|process| process.pid == 4));
     }
 
     #[test]

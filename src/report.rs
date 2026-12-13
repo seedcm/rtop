@@ -107,10 +107,10 @@ pub fn render_text(snapshot: &Snapshot, options: &ReportOptions) -> String {
             out,
             "  {:<10} {}{}",
             tr(lang, "焦点窗口", "Focus"),
-            util::truncate_width(&focus.label(), 70),
+            util::truncate_width(focus.label(), 70),
             focus
                 .pid
-                .map(|pid| format!("  (PID {pid})"))
+                .map(|pid| format!(" (PID {pid})"))
                 .unwrap_or_default()
         );
     }

@@ -267,13 +267,13 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
     )));
     if let Some(exe) = &process.exe {
         lines.push(Line::from(Span::styled(
-            util::truncate_width(&format!("EXE {exe}"), width),
+            util::truncate_width(format!("EXE {exe}"), width),
             theme.muted_style(),
         )));
     }
     if let Some(cwd) = &process.cwd {
         lines.push(Line::from(Span::styled(
-            util::truncate_width(&format!("CWD {cwd}"), width),
+            util::truncate_width(format!("CWD {cwd}"), width),
             theme.muted_style(),
         )));
     }

@@ -20,6 +20,10 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 进程：↑↓ 选择 · Enter 详情 · x 操作 · / 搜索 · s 排序 · w 监视 · e 导出            中文 · 488 进程 · 212 服务 · 33ms
 ~~~
 
+网页面板（<code>rtop gui</code> 打开，支持中英双语、深浅主题、进程/服务操作）：
+
+![rtop 网页面板 / web dashboard](docs/dashboard.png)
+
 ## 特性
 
 - **七个分区**：概览、进程、磁盘、网络、传感器、服务、硬件，全部按人类阅读习惯排版。
@@ -36,7 +40,7 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 
 ### 从源码
 
-需要 Rust 1.85+（edition 2024）。Linux 为优先平台；macOS/Windows 可构建。
+需要 Rust 1.89+（edition 2024）。Linux 为优先平台；macOS/Windows 可构建。
 
 ~~~bash
 cd /DATA/GIT/repos/rtop
@@ -244,7 +248,7 @@ curl -s localhost:8642/metrics | grep rtop_cpu
 | CPU 亲和性 | 支持 | — | — |
 | 焦点窗口跟随 | Hyprland/X11 | — | — |
 
-macOS/Windows 代码路径与 Linux 专属功能通过条件编译隔离；模块通过 sysinfo 提供跨平台回退。Linux 是当前主要测试平台。
+macOS/Windows 代码路径与 Linux 专属功能通过条件编译隔离；模块通过 sysinfo 提供跨平台回退。Linux 是当前主要测试平台，Windows（x86_64-pc-windows-gnu）与 macOS（x86_64-apple-darwin）已完成 cargo check 交叉编译验证。
 
 ## 设计
 
@@ -277,7 +281,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、TUI 状态与渲染）均覆盖单元测试；本轮在 Omarchy/Hyprland 实机验证了 TUI（130x42，真实 489 进程/212 服务）、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API 与网页面板。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、TUI 状态与渲染）均覆盖 118 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI（130x42，真实 480+ 进程/212 服务）、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 

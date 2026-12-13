@@ -153,16 +153,25 @@ impl Config {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(path, self.to_toml()?)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(metadata) = std::fs::metadata(path) {
+                let mut permissions = metadata.permissions();
+                permissions.set_mode(0o600);
+                let _ = std::fs::set_permissions(path, permissions);
+            }
+        }
         Ok(())
     }
 
     /// Effective export directory (supports a leading `~/`).
     pub fn export_dir(&self) -> PathBuf {
         if let Some(dir) = &self.export_dir {
-            if let Some(rest) = dir.strip_prefix("~/") {
-                if let Some(home) = std::env::var_os("HOME").filter(|value| !value.is_empty()) {
-                    return PathBuf::from(home).join(rest);
-                }
+            if let Some(rest) = dir.strip_prefix("~/")
+                && let Some(home) = std::env::var_os("HOME").filter(|value| !value.is_empty())
+            {
+                return PathBuf::from(home).join(rest);
             }
             return PathBuf::from(dir);
         }
@@ -257,6 +266,17 @@ api_token = "  secret  "
         assert_eq!(loaded.refresh_ms, 2_000);
         assert_eq!(loaded.theme, "light");
         assert_eq!(loaded.language, "en");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saved_config_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = temp_path("private.toml");
+        Config::default().save_to(&path).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "config may contain an API token");
         let _ = std::fs::remove_file(&path);
     }
 
