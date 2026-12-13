@@ -1,0 +1,325 @@
+//! Process table with filtering, sorting, details and guided actions.
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Cell, Paragraph, Row, Table, Wrap};
+
+use crate::app::App;
+use crate::i18n::tr;
+use crate::{timefmt, util};
+
+use super::theme::Theme;
+use super::{header_row, panel, visible_window};
+
+pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
+    let detail = app.detail && area.width >= 100;
+    let areas = if detail {
+        let columns = Layout::horizontal([Constraint::Min(60), Constraint::Length(42)]).split(area);
+        (columns[0], Some(columns[1]))
+    } else {
+        (area, None)
+    };
+    draw_list(frame, areas.0, app);
+    if let Some(detail_area) = areas.1 {
+        draw_detail(frame, detail_area, app);
+    }
+}
+
+fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
+    let theme = Theme::new(app.dark);
+    let lang = app.lang;
+    let rows_area = Layout::vertical([Constraint::Length(1), Constraint::Min(3)]).split(area);
+    let total = app.snapshot.processes.len();
+    let filter = if app.process_filter.is_empty() {
+        tr(lang, "无", "none").to_string()
+    } else {
+        app.process_filter.clone()
+    };
+    let info = format!(
+        "{}: {}  ·  {}: {} {}  ·  {} {}/{}  ·  {}",
+        tr(lang, "筛选", "filter"),
+        util::truncate_width(&filter, 24),
+        tr(lang, "排序", "sort"),
+        app.sort.label(lang),
+        if app.sort_desc { "↓" } else { "↑" },
+        tr(lang, "匹配", "matches"),
+        app.process_view.len(),
+        total,
+        tr(
+            lang,
+            "Enter 详情 · x 操作 · / 搜索",
+            "Enter details · x actions · / search"
+        )
+    );
+    frame.render_widget(
+        Paragraph::new(Span::styled(
+            util::truncate_width(&info, area.width as usize),
+            theme.muted_style(),
+        )),
+        rows_area[0],
+    );
+
+    let table_area = rows_area[1];
+    let visible_height = table_area.height.saturating_sub(3) as usize;
+    app.list_height = visible_height.max(1);
+    let (start, end) = visible_window(
+        app.process_view.len(),
+        app.selected,
+        visible_height.max(1),
+        &mut app.scroll,
+    );
+
+    let mut rows: Vec<Row> = Vec::new();
+    for (index, process) in app.process_view[start..end].iter().enumerate() {
+        let selected = start + index == app.selected;
+        let style = if selected {
+            theme.selected_style()
+        } else {
+            Style::new()
+        };
+        let cpu_style = Style::new().fg(theme.level(process.cpu_percent));
+        let mem = process.mem_percent(app.snapshot.total_memory());
+        rows.push(
+            Row::new(vec![
+                Cell::from(process.pid.to_string()),
+                Cell::from(util::truncate_width(
+                    process.user.as_deref().unwrap_or("—"),
+                    10,
+                )),
+                Cell::from(process.nice.map(util::signed).unwrap_or_else(|| "-".into())),
+                Cell::from(process.status_letter()),
+                Cell::from(Span::styled(
+                    format!("{:.1}", process.cpu_percent),
+                    cpu_style,
+                )),
+                Cell::from(Span::styled(
+                    format!("{mem:.1}"),
+                    Style::new().fg(theme.level(mem)),
+                )),
+                Cell::from(util::human_bytes(process.memory_bytes)),
+                Cell::from(util::process_time(process.run_time_secs)),
+                Cell::from(process.command_line().to_string()),
+            ])
+            .style(style),
+        );
+    }
+
+    let widths = [
+        Constraint::Length(7),
+        Constraint::Length(10),
+        Constraint::Length(4),
+        Constraint::Length(2),
+        Constraint::Length(6),
+        Constraint::Length(6),
+        Constraint::Length(9),
+        Constraint::Length(8),
+        Constraint::Min(10),
+    ];
+    let header = header_row(
+        vec![
+            "PID",
+            tr(lang, "用户", "USER"),
+            "NI",
+            "S",
+            "CPU%",
+            "MEM%",
+            "RSS",
+            "TIME+",
+            tr(lang, "命令", "COMMAND"),
+        ],
+        &theme,
+    );
+    let title = format!(
+        "{} · {}",
+        tr(lang, "进程", "Processes"),
+        app.process_view.len()
+    );
+    let table = Table::new(rows, widths)
+        .header(header)
+        .block(panel(title, &theme))
+        .column_spacing(1);
+    frame.render_widget(table, table_area);
+
+    app.hit.rows = Some(Rect::new(
+        table_area.x.saturating_add(1),
+        table_area.y.saturating_add(2),
+        table_area.width.saturating_sub(2),
+        visible_height as u16,
+    ));
+    app.hit.row_offset = start;
+    app.hit.row_count = end.saturating_sub(start);
+
+    if app.process_view.is_empty() {
+        let message = if app.process_filter.is_empty() {
+            tr(lang, "没有进程数据", "no process data").to_string()
+        } else {
+            format!(
+                "{} {:?}",
+                tr(lang, "没有匹配的进程:", "no processes match:"),
+                app.process_filter
+            )
+        };
+        let inner = Rect::new(
+            table_area.x + 1,
+            table_area.y + 3,
+            table_area.width.saturating_sub(2),
+            table_area.height.saturating_sub(4),
+        );
+        frame.render_widget(
+            Paragraph::new(Span::styled(message, theme.muted_style())),
+            inner,
+        );
+    }
+}
+
+fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = Theme::new(app.dark);
+    let lang = app.lang;
+    let block = panel(tr(lang, "进程详情", "Process details"), &theme);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let Some(process) = app.selected_process() else {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                tr(lang, "未选择进程", "no process selected"),
+                theme.muted_style(),
+            )),
+            inner,
+        );
+        return;
+    };
+    let width = inner.width.saturating_sub(1) as usize;
+    let mut lines: Vec<Line> = Vec::new();
+    lines.push(Line::from(vec![
+        Span::styled(
+            util::truncate_width(&process.name, width),
+            theme.text_style().add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("  {}", process.status_letter()),
+            theme.muted_style(),
+        ),
+    ]));
+    lines.push(Line::from(Span::styled(
+        format!(
+            "PID {}  ·  {} {}  ·  {} {}",
+            process.pid,
+            tr(lang, "父", "ppid"),
+            process
+                .parent_pid
+                .map(|pid| pid.to_string())
+                .unwrap_or_else(|| "—".into()),
+            tr(lang, "用户", "user"),
+            process.user.as_deref().unwrap_or("—")
+        ),
+        theme.muted_style(),
+    )));
+    lines.push(Line::from(vec![
+        Span::styled("CPU ", theme.muted_style()),
+        Span::styled(
+            format!("{:.1}%  ", process.cpu_percent),
+            Style::new().fg(theme.level(process.cpu_percent)),
+        ),
+        Span::styled("MEM ", theme.muted_style()),
+        Span::styled(
+            format!(
+                "{:.1}%  {}",
+                process.mem_percent(app.snapshot.total_memory()),
+                util::human_bytes(process.memory_bytes)
+            ),
+            theme.text_style(),
+        ),
+    ]));
+    lines.push(Line::from(Span::styled(
+        format!(
+            "nice {}  ·  {} {}  ·  VSZ {}",
+            process.nice.map(util::signed).unwrap_or_else(|| "—".into()),
+            tr(lang, "线程", "threads"),
+            process
+                .threads
+                .map(|threads| threads.to_string())
+                .unwrap_or_else(|| "—".into()),
+            util::human_bytes(process.virtual_memory_bytes)
+        ),
+        theme.muted_style(),
+    )));
+    lines.push(Line::from(Span::styled(
+        format!(
+            "{} {}  ·  {} {}",
+            tr(lang, "启动", "started"),
+            timefmt::format_ts_short(process.start_time),
+            tr(lang, "运行", "runtime"),
+            util::human_duration(process.run_time_secs, lang)
+        ),
+        theme.muted_style(),
+    )));
+    lines.push(Line::from(Span::styled(
+        format!(
+            "{} {}  ·  {} {}",
+            tr(lang, "读", "read"),
+            util::human_bytes(process.disk_read_bytes),
+            tr(lang, "写", "write"),
+            util::human_bytes(process.disk_write_bytes)
+        ),
+        theme.muted_style(),
+    )));
+    if let Some(exe) = &process.exe {
+        lines.push(Line::from(Span::styled(
+            util::truncate_width(&format!("EXE {exe}"), width),
+            theme.muted_style(),
+        )));
+    }
+    if let Some(cwd) = &process.cwd {
+        lines.push(Line::from(Span::styled(
+            util::truncate_width(&format!("CWD {cwd}"), width),
+            theme.muted_style(),
+        )));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        tr(lang, "命令", "Command"),
+        theme.title_style(),
+    )));
+    for line in wrap_text(process.command_line(), width.max(10)) {
+        lines.push(Line::from(Span::styled(line, theme.text_style())));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        tr(
+            lang,
+            "x 操作 · w 监视 · Enter 关闭详情",
+            "x actions · w watch · Enter close",
+        ),
+        theme.info_style(),
+    )));
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+fn wrap_text(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let candidate = if current.is_empty() {
+            word.to_string()
+        } else {
+            format!("{current} {word}")
+        };
+        if util::truncate_width(&candidate, width) != candidate {
+            if !current.is_empty() {
+                lines.push(std::mem::take(&mut current));
+            }
+            current = util::truncate_width(word, width);
+        } else {
+            current = candidate;
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}

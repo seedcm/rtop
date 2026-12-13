@@ -1,0 +1,155 @@
+//! Best-effort detection of the focused GUI window.
+//!
+//! * \`RTOP_FOCUS_PID\` always wins (useful for tests and scripts).
+//! * Hyprland via \`hyprctl activewindow -j\` (native Wayland, no injection).
+//! * X11 via \`xdotool getactivewindow getwindowpid\` when available.
+//!
+//! Detection is intentionally read-only and never fails the sampler.
+
+use std::process::Command;
+
+use crate::model::FocusInfo;
+
+/// Detect the focused window, if the environment supports it.
+pub fn detect() -> Option<FocusInfo> {
+    if let Ok(value) = std::env::var("RTOP_FOCUS_PID") {
+        if let Ok(pid) = value.trim().parse::<u32>() {
+            return Some(FocusInfo {
+                pid: Some(pid),
+                app: process_name(pid).unwrap_or_default(),
+                title: String::new(),
+                class: String::new(),
+                source: "env".to_string(),
+            });
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(focus) = hyprland() {
+            return Some(focus);
+        }
+        if let Some(focus) = x11() {
+            return Some(focus);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn hyprland() -> Option<FocusInfo> {
+    let output = Command::new("hyprctl")
+        .args(["activewindow", "-j"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_hyprland(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Parse \`hyprctl activewindow -j\` output. Kept public for tests.
+pub fn parse_hyprland(json: &str) -> Option<FocusInfo> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    if value.get("mapped").and_then(|v| v.as_bool()) == Some(false) {
+        return None;
+    }
+    let class = value
+        .get("class")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let title = value
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let pid = value
+        .get("pid")
+        .and_then(|v| v.as_u64())
+        .filter(|pid| *pid > 0 && *pid <= u32::MAX as u64)
+        .map(|pid| pid as u32);
+    if class.is_empty() && title.is_empty() && pid.is_none() {
+        return None;
+    }
+    Some(FocusInfo {
+        pid,
+        app: class.clone(),
+        title,
+        class,
+        source: "hyprland".to_string(),
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn x11() -> Option<FocusInfo> {
+    if std::env::var_os("DISPLAY").is_none() {
+        return None;
+    }
+    let output = Command::new("xdotool")
+        .args(["getactivewindow", "getwindowpid"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let pid = String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse()
+        .ok()?;
+    Some(FocusInfo {
+        pid: Some(pid),
+        app: process_name(pid).unwrap_or_default(),
+        title: String::new(),
+        class: String::new(),
+        source: "x11".to_string(),
+    })
+}
+
+/// Read \`comm\` for a pid (Linux) to give the focused window a friendly name.
+pub fn process_name(pid: u32) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string(format!("/proc/{pid}/comm"))
+            .ok()
+            .map(|name| name.trim().to_string())
+            .filter(|name| !name.is_empty())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hyprland_json_is_parsed() {
+        let json = r#"{"address":"0x1","mapped":true,"hidden":false,"class":"kitty","title":"~/src — zsh","pid":4242,"xwayland":false}"#;
+        let focus = parse_hyprland(json).unwrap();
+        assert_eq!(focus.pid, Some(4242));
+        assert_eq!(focus.app, "kitty");
+        assert_eq!(focus.title, "~/src — zsh");
+        assert_eq!(focus.source, "hyprland");
+    }
+
+    #[test]
+    fn empty_or_unmapped_windows_are_ignored() {
+        assert!(parse_hyprland("{}").is_none());
+        assert!(parse_hyprland("{\"mapped\":false,\"class\":\"kitty\"}").is_none());
+        assert!(parse_hyprland("not json").is_none());
+        let focus = parse_hyprland("{\"class\":\"\",\"title\":\"only title\"}").unwrap();
+        assert_eq!(focus.title, "only title");
+        assert_eq!(focus.pid, None);
+    }
+
+    #[test]
+    fn process_name_works_for_self() {
+        let name = process_name(std::process::id());
+        assert!(name.is_some());
+    }
+}

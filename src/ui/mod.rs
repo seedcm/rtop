@@ -1,0 +1,774 @@
+//! ratatui rendering: frame layout, header, tabs, stats, footer and overlays.
+
+pub mod hardware;
+pub mod modals;
+pub mod overview;
+pub mod processes;
+pub mod resources;
+pub mod services;
+pub mod theme;
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Paragraph, Row};
+use unicode_width::UnicodeWidthStr;
+
+use crate::app::{App, HitAreas, Mode};
+use crate::i18n::{Lang, tr};
+use crate::model::Section;
+use crate::{timefmt, util};
+use theme::Theme;
+
+pub fn draw(frame: &mut Frame, app: &mut App) {
+    app.hit = HitAreas::default();
+    let area = frame.area();
+    if area.height < 6 || area.width < 32 {
+        frame.render_widget(
+            Paragraph::new(tr(
+                app.lang,
+                "终端太小：请调整窗口大小（至少 32x6）",
+                "Terminal too small: resize to at least 32x6",
+            )),
+            area,
+        );
+        return;
+    }
+
+    let show_stats = area.height >= 14;
+    let show_warning = !app.snapshot.warnings.is_empty() && area.height >= 17;
+    let footer_height = if area.height >= 12 { 2 } else { 1 };
+
+    let mut constraints = vec![Constraint::Length(1), Constraint::Length(1)];
+    if show_stats {
+        constraints.push(Constraint::Length(1));
+    }
+    if show_warning {
+        constraints.push(Constraint::Length(1));
+    }
+    constraints.push(Constraint::Min(3));
+    constraints.push(Constraint::Length(footer_height));
+    let chunks = Layout::vertical(constraints).split(area);
+    let mut index = 0;
+
+    draw_header(frame, chunks[index], app);
+    index += 1;
+    draw_tabs(frame, chunks[index], app);
+    index += 1;
+    if show_stats {
+        draw_stats(frame, chunks[index], app);
+        index += 1;
+    }
+    if show_warning {
+        draw_warning(frame, chunks[index], app);
+        index += 1;
+    }
+    draw_body(frame, chunks[index], app);
+    index += 1;
+    draw_footer(frame, chunks[index], app);
+
+    match app.mode {
+        Mode::Help => modals::help(frame, app),
+        Mode::Palette => modals::palette(frame, app),
+        Mode::Filter => modals::filter(frame, app),
+        Mode::ActionMenu => modals::action_menu(frame, app),
+        Mode::Confirm => modals::confirm(frame, app),
+        Mode::Export => modals::export(frame, app),
+        Mode::Text => modals::text_modal(frame, app),
+        Mode::Normal => {}
+    }
+}
+
+fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = Theme::new(app.dark);
+    let lang = app.lang;
+    let columns = Layout::horizontal([Constraint::Min(24), Constraint::Length(21)]).split(area);
+    let host = &app.snapshot.host;
+    let os = if host.os_version.is_empty() {
+        host.os_name.clone()
+    } else {
+        host.os_version.clone()
+    };
+    let mut spans = vec![
+        Span::styled(" rtop ", theme.accent_style()),
+        Span::styled(format!("{} ", crate::VERSION), theme.muted_style()),
+        Span::styled(host.hostname.clone(), theme.text_style()),
+        Span::styled("  ·  ", theme.muted_style()),
+        Span::styled(format!("{os} {}", host.kernel), theme.muted_style()),
+        Span::styled("  ·  ", theme.muted_style()),
+        Span::styled(
+            format!(
+                "{} {}",
+                tr(lang, "已运行", "up"),
+                util::human_duration(app.snapshot.uptime_secs, lang)
+            ),
+            theme.muted_style(),
+        ),
+    ];
+    if app.paused {
+        spans.push(Span::styled(
+            format!("  ⏸ {}", tr(lang, "已暂停", "PAUSED")),
+            theme.warn_style(),
+        ));
+    }
+    if let Some(pid) = app.watched_pid {
+        let name = app
+            .snapshot
+            .process(pid)
+            .map(|process| process.name.as_str())
+            .unwrap_or("");
+        spans.push(Span::styled(
+            format!("  {} {pid} {name}", tr(lang, "监视", "watch")),
+            theme.info_style(),
+        ));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), columns[0]);
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled(timefmt::format_clock(timefmt::now()), theme.text_style()),
+            Span::styled(
+                format!("  {} ", if app.lang == Lang::Zh { "中文" } else { "EN" }),
+                theme.muted_style(),
+            ),
+        ]))
+        .alignment(ratatui::layout::Alignment::Right),
+        columns[1],
+    );
+}
+
+fn draw_tabs(frame: &mut Frame, area: Rect, app: &mut App) {
+    let theme = Theme::new(app.dark);
+    let mut x = area.x;
+    let right = area.x.saturating_add(area.width);
+    for (index, section) in Section::ALL.iter().enumerate() {
+        let label = format!(" {} {} ", index + 1, section.title(app.lang));
+        let width = UnicodeWidthStr::width(label.as_str()) as u16;
+        if x.saturating_add(width) > right {
+            break;
+        }
+        let rect = Rect::new(x, area.y, width, 1);
+        let style = if app.section == *section {
+            Style::new()
+                .fg(if app.dark {
+                    ratatui::style::Color::Black
+                } else {
+                    ratatui::style::Color::White
+                })
+                .bg(theme.accent)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            theme.muted_style()
+        };
+        frame.render_widget(Paragraph::new(Span::styled(label, style)), rect);
+        app.hit.tabs.push((rect, *section));
+        x = x.saturating_add(width);
+        if x < right {
+            frame.render_widget(
+                Paragraph::new(Span::styled("│", theme.border_style())),
+                Rect::new(x, area.y, 1, 1),
+            );
+            x = x.saturating_add(1);
+        }
+    }
+}
+
+fn draw_stats(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = Theme::new(app.dark);
+    let lang = app.lang;
+    let snapshot = &app.snapshot;
+    let mut spans = Vec::new();
+    spans.push(Span::styled("CPU ", theme.muted_style()));
+    spans.extend(bar_spans(snapshot.cpu.usage_percent, 10, &theme));
+    spans.push(Span::styled(
+        format!(" {:>5.1}%", util::clamp_percent(snapshot.cpu.usage_percent)),
+        Style::new().fg(theme.level(snapshot.cpu.usage_percent)),
+    ));
+    spans.push(Span::styled("   RAM ", theme.muted_style()));
+    spans.extend(bar_spans(snapshot.memory.used_percent(), 10, &theme));
+    spans.push(Span::styled(
+        format!(" {:>5.1}%", snapshot.memory.used_percent()),
+        Style::new().fg(theme.level(snapshot.memory.used_percent())),
+    ));
+    if snapshot.memory.swap_total_bytes > 0 {
+        spans.push(Span::styled("   SWAP ", theme.muted_style()));
+        spans.extend(bar_spans(snapshot.memory.swap_used_percent(), 6, &theme));
+        spans.push(Span::styled(
+            format!(" {:>4.0}%", snapshot.memory.swap_used_percent()),
+            theme.muted_style(),
+        ));
+    }
+    spans.push(Span::styled(
+        format!(
+            "   LOAD {:.2} {:.2} {:.2}",
+            snapshot.load.one, snapshot.load.five, snapshot.load.fifteen
+        ),
+        theme.muted_style(),
+    ));
+    if let Some(temperature) = snapshot.cpu.temperature_c {
+        spans.push(Span::styled(
+            format!("   {temperature:.0}°C"),
+            Style::new().fg(theme.temperature(temperature)),
+        ));
+    }
+    spans.push(Span::styled(
+        format!(
+            "   {} {}",
+            snapshot.processes.len(),
+            tr(lang, "进程", "proc")
+        ),
+        theme.muted_style(),
+    ));
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn draw_warning(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = Theme::new(app.dark);
+    let warning = app.snapshot.warnings.first().cloned().unwrap_or_default();
+    let extra = app.snapshot.warnings.len().saturating_sub(1);
+    let mut text = format!("! {warning}");
+    if extra > 0 {
+        text.push_str(&format!("  (+{extra} {})", tr(app.lang, "条", "more")));
+    }
+    frame.render_widget(
+        Paragraph::new(Span::styled(
+            util::truncate_width(&text, area.width as usize),
+            theme.warn_style(),
+        )),
+        area,
+    );
+}
+
+fn draw_body(frame: &mut Frame, area: Rect, app: &mut App) {
+    match app.section {
+        Section::Overview => overview::draw(frame, area, app),
+        Section::Processes => processes::draw(frame, area, app),
+        Section::Disks => resources::draw_disks(frame, area, app),
+        Section::Network => resources::draw_network(frame, area, app),
+        Section::Sensors => resources::draw_sensors(frame, area, app),
+        Section::Services => services::draw(frame, area, app),
+        Section::Hardware => hardware::draw(frame, area, app),
+    }
+}
+
+fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = Theme::new(app.dark);
+    let lang = app.lang;
+    let rows = Layout::vertical(if area.height >= 2 {
+        vec![Constraint::Length(1), Constraint::Length(1)]
+    } else {
+        vec![Constraint::Length(1)]
+    })
+    .split(area);
+
+    let hints = match app.mode {
+        Mode::Normal => normal_hints(app.section, lang),
+        Mode::Palette => vec![
+            ("Tab", tr(lang, "补全", "complete")),
+            ("Enter", tr(lang, "执行", "run")),
+            ("Esc", tr(lang, "关闭", "close")),
+        ],
+        Mode::Filter => vec![
+            ("Enter", tr(lang, "应用", "apply")),
+            ("Esc", tr(lang, "取消", "cancel")),
+            ("↑↓", tr(lang, "选择", "select")),
+        ],
+        Mode::Help | Mode::Text => vec![
+            ("↑↓", tr(lang, "滚动", "scroll")),
+            ("Esc", tr(lang, "关闭", "close")),
+        ],
+        Mode::ActionMenu => vec![
+            ("↑↓", tr(lang, "选择", "select")),
+            ("Enter", tr(lang, "执行", "run")),
+            ("Esc", tr(lang, "关闭", "close")),
+        ],
+        Mode::Confirm => vec![
+            ("y/Enter", tr(lang, "确认", "confirm")),
+            ("n/Esc", tr(lang, "取消", "cancel")),
+        ],
+        Mode::Export => vec![
+            ("↑↓", tr(lang, "选择格式", "choose format")),
+            ("Enter", tr(lang, "导出", "export")),
+            ("Esc", tr(lang, "取消", "cancel")),
+        ],
+    };
+    frame.render_widget(Paragraph::new(hint_line(&hints, &theme)), rows[0]);
+
+    if rows.len() > 1 {
+        let columns =
+            Layout::horizontal([Constraint::Min(20), Constraint::Length(34)]).split(rows[1]);
+        let (message, color) = if let Some(toast) = &app.toast {
+            (
+                util::truncate_width(&toast.text, columns[0].width.saturating_sub(1) as usize),
+                theme.toast_color(toast.level),
+            )
+        } else if app.mode == Mode::Normal {
+            (
+                tr(
+                    lang,
+                    "按 : 输入命令 · 按 ? 查看全部按键与命令说明",
+                    "Press : for commands · ? for all keys and command help",
+                )
+                .to_string(),
+                theme.muted,
+            )
+        } else {
+            (String::new(), theme.muted)
+        };
+        frame.render_widget(
+            Paragraph::new(Span::styled(message, Style::new().fg(color))),
+            columns[0],
+        );
+        let status = format!(
+            "{}{} · {} {} · {} {} · {}ms",
+            if app.lang == Lang::Zh { "中文" } else { "EN" },
+            if app.paused {
+                tr(lang, " · 暂停", " · paused")
+            } else {
+                ""
+            },
+            app.process_view.len(),
+            tr(lang, "进程", "proc"),
+            app.service_view.len(),
+            tr(lang, "服务", "svc"),
+            app.last_sample_ms
+        );
+        frame.render_widget(
+            Paragraph::new(Span::styled(status, theme.muted_style()))
+                .alignment(ratatui::layout::Alignment::Right),
+            columns[1],
+        );
+    }
+}
+
+fn normal_hints(section: Section, lang: Lang) -> Vec<(&'static str, &'static str)> {
+    let mut hints: Vec<(&'static str, &'static str)> = vec![
+        ("1-7", tr(lang, "分区", "sections")),
+        ("↑↓", tr(lang, "选择", "select")),
+    ];
+    match section {
+        Section::Overview => {
+            hints.push(("Enter", tr(lang, "进程", "processes")));
+            hints.push(("f", tr(lang, "跟随焦点", "follow focus")));
+            hints.push(("x", tr(lang, "操作", "actions")));
+        }
+        Section::Processes => {
+            hints.push(("Enter", tr(lang, "详情", "details")));
+            hints.push(("x", tr(lang, "操作", "actions")));
+            hints.push(("/", tr(lang, "搜索", "search")));
+            hints.push(("s", tr(lang, "排序", "sort")));
+            hints.push(("w", tr(lang, "监视", "watch")));
+        }
+        Section::Services => {
+            hints.push(("Enter", tr(lang, "详情", "details")));
+            hints.push(("x", tr(lang, "启停/自启", "actions")));
+            hints.push(("/", tr(lang, "搜索", "search")));
+        }
+        _ => {
+            hints.push(("/", tr(lang, "搜索", "search")));
+        }
+    }
+    hints.push(("e", tr(lang, "导出", "export")));
+    hints.push(("?", tr(lang, "帮助", "help")));
+    hints.push(("q", tr(lang, "退出", "quit")));
+    hints
+}
+
+fn hint_line(hints: &[(&str, &str)], theme: &Theme) -> Line<'static> {
+    let mut spans = Vec::new();
+    for (index, (key, description)) in hints.iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::styled(" · ", theme.muted_style()));
+        }
+        spans.push(Span::styled(
+            format!(" {key} "),
+            Style::new().fg(theme.accent).add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::styled(format!(" {description}"), theme.muted_style()));
+    }
+    Line::from(spans)
+}
+
+/// Coloured bar spans: filled blocks plus a dim remainder.
+pub fn bar_spans(percent: f32, width: usize, theme: &Theme) -> Vec<Span<'static>> {
+    let percent = util::clamp_percent(percent) / 100.0;
+    let filled = ((percent * width as f32).round() as usize).min(width);
+    let color = theme.level(percent * 100.0);
+    vec![
+        Span::styled("█".repeat(filled), Style::new().fg(color)),
+        Span::styled(
+            "░".repeat(width.saturating_sub(filled)),
+            theme.muted_style(),
+        ),
+    ]
+}
+
+pub fn panel<'a>(title: impl Into<String>, theme: &Theme) -> Block<'a> {
+    Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(theme.border_style())
+        .title(Line::from(vec![
+            Span::raw(" "),
+            Span::styled(title.into(), theme.title_style()),
+            Span::raw(" "),
+        ]))
+}
+
+pub fn header_row(cells: Vec<&str>, theme: &Theme) -> Row<'static> {
+    Row::new(
+        cells
+            .into_iter()
+            .map(|cell| ratatui::widgets::Cell::from(cell.to_string()))
+            .collect::<Vec<_>>(),
+    )
+    .style(Style::new().fg(theme.muted).add_modifier(Modifier::BOLD))
+}
+
+/// Clamp a manual scroll offset so the selection stays visible.
+pub fn visible_window(
+    total: usize,
+    selected: usize,
+    height: usize,
+    scroll: &mut usize,
+) -> (usize, usize) {
+    let height = height.max(1);
+    if total == 0 {
+        *scroll = 0;
+        return (0, 0);
+    }
+    let selected = selected.min(total - 1);
+    if selected < *scroll {
+        *scroll = selected;
+    }
+    if selected >= *scroll + height {
+        *scroll = selected + 1 - height;
+    }
+    *scroll = (*scroll).min(total.saturating_sub(1));
+    let end = (*scroll + height).min(total).max(*scroll);
+    (*scroll, end)
+}
+
+pub fn empty_state(lang: Lang, what: &str) -> Paragraph<'static> {
+    Paragraph::new(Span::styled(
+        format!("\n  {} {what}", tr(lang, "暂无数据：", "No data:")),
+        Style::new().fg(ratatui::style::Color::DarkGray),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_keeps_selection_visible() {
+        let mut scroll = 0;
+        assert_eq!(visible_window(100, 0, 10, &mut scroll), (0, 10));
+        assert_eq!(visible_window(100, 15, 10, &mut scroll), (6, 16));
+        assert_eq!(visible_window(100, 3, 10, &mut scroll), (3, 13));
+        assert_eq!(visible_window(100, 99, 10, &mut scroll), (90, 100));
+        assert_eq!(visible_window(0, 0, 10, &mut scroll), (0, 0));
+        assert_eq!(visible_window(3, 2, 10, &mut scroll), (0, 3));
+    }
+
+    #[test]
+    fn bars_have_requested_width() {
+        let theme = Theme::new(true);
+        let spans = bar_spans(50.0, 10, &theme);
+        let text: String = spans.iter().map(|span| span.content.as_ref()).collect();
+        assert_eq!(UnicodeWidthStr::width(text.as_str()), 10);
+    }
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+    use crate::actions::Signal;
+    use crate::app::{App, PendingKind};
+    use crate::model::{
+        BatteryInfo, BlockDevice, CoreInfo, DiskInfo, FocusInfo, GpuInfo, HardwareInfo, NetInfo,
+        ProcessInfo, Sensor, SensorKind, ServiceInfo, ServiceScope, Snapshot,
+    };
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn fixture() -> Snapshot {
+        let mut snapshot = Snapshot::new();
+        snapshot.generated_at = 1_700_000_000;
+        snapshot.uptime_secs = 90_061;
+        snapshot.host.hostname = "testhost".into();
+        snapshot.host.os_name = "Linux".into();
+        snapshot.host.os_version = "Arch Linux".into();
+        snapshot.host.kernel = "6.12.1".into();
+        snapshot.host.arch = "x86_64".into();
+        snapshot.host.user = "alice".into();
+        snapshot.host.shell = "/bin/zsh".into();
+        snapshot.host.desktop = "Hyprland".into();
+        snapshot.host.timezone = "UTC+08:00".into();
+        snapshot.host.boot_time = 1_699_909_939;
+        snapshot.cpu.model = "AMD Ryzen 9 7950X".into();
+        snapshot.cpu.vendor = "AMD".into();
+        snapshot.cpu.physical_cores = 16;
+        snapshot.cpu.logical_cores = 4;
+        snapshot.cpu.usage_percent = 42.5;
+        snapshot.cpu.frequency_mhz = 4_200;
+        snapshot.cpu.governor = Some("performance".into());
+        snapshot.cpu.temperature_c = Some(52.0);
+        snapshot.cpu.per_core = (0..4)
+            .map(|id| CoreInfo {
+                id,
+                usage_percent: 10.0 * id as f32,
+                frequency_mhz: 4_200,
+            })
+            .collect();
+        snapshot.memory.total_bytes = 16 * 1024 * 1024 * 1024;
+        snapshot.memory.used_bytes = 8 * 1024 * 1024 * 1024;
+        snapshot.memory.available_bytes = 8 * 1024 * 1024 * 1024;
+        snapshot.memory.cached_bytes = Some(2 * 1024 * 1024 * 1024);
+        snapshot.memory.buffers_bytes = Some(512 * 1024 * 1024);
+        snapshot.memory.swap_total_bytes = 4 * 1024 * 1024 * 1024;
+        snapshot.memory.swap_used_bytes = 512 * 1024 * 1024;
+        snapshot.load.one = 1.2;
+        snapshot.load.five = 1.0;
+        snapshot.load.fifteen = 0.9;
+        snapshot.load.runnable = 3;
+        snapshot.load.total_threads = 1_234;
+        snapshot.disks.push(DiskInfo {
+            name: "nvme0n1p2".into(),
+            mount_point: "/".into(),
+            fs: "ext4".into(),
+            kind: "SSD".into(),
+            total_bytes: 500 * 1024 * 1024 * 1024,
+            used_bytes: 200 * 1024 * 1024 * 1024,
+            available_bytes: 300 * 1024 * 1024 * 1024,
+            ..Default::default()
+        });
+        snapshot.networks.push(NetInfo {
+            name: "wlan0".into(),
+            mac: "aa:bb:cc:dd:ee:ff".into(),
+            addresses: vec!["192.168.1.10/24".into()],
+            received_bytes: 1_000_000,
+            transmitted_bytes: 500_000,
+            received_per_sec: 2048.0,
+            transmitted_per_sec: 1024.0,
+            mtu: 1500,
+            speed_mbps: Some(866),
+            state: "up".into(),
+            ..Default::default()
+        });
+        for (index, kind) in [SensorKind::Temperature, SensorKind::Fan]
+            .into_iter()
+            .enumerate()
+        {
+            snapshot.sensors.push(Sensor {
+                id: format!("sensor{index}"),
+                label: format!("Package id {index}"),
+                kind,
+                value: if kind == SensorKind::Temperature {
+                    52.0
+                } else {
+                    1200.0
+                },
+                unit: kind.default_unit().into(),
+                max: Some(100.0),
+                critical: Some(105.0),
+                source: "hwmon:coretemp".into(),
+                ..Default::default()
+            });
+        }
+        for (pid, name, cpu) in [(1, "alpha", 10.0), (2, "beta", 30.0), (3, "gamma", 20.0)] {
+            snapshot.processes.push(ProcessInfo {
+                pid,
+                parent_pid: Some(1),
+                name: name.into(),
+                user: Some("alice".into()),
+                cmd: format!("/usr/bin/{name} --flag"),
+                exe: Some(format!("/usr/bin/{name}")),
+                cwd: Some("/home/alice".into()),
+                status: "sleep".into(),
+                cpu_percent: cpu,
+                memory_bytes: pid as u64 * 256 * 1024 * 1024,
+                virtual_memory_bytes: 1024 * 1024 * 1024,
+                start_time: 1_699_999_000,
+                run_time_secs: 3_600,
+                nice: Some(0),
+                threads: Some(8),
+                ..Default::default()
+            });
+        }
+        snapshot.services.push(ServiceInfo {
+            name: "sshd".into(),
+            description: "OpenSSH Daemon".into(),
+            active_state: "active".into(),
+            sub_state: "running".into(),
+            unit_file_state: Some("enabled".into()),
+            scope: ServiceScope::System,
+            ..Default::default()
+        });
+        snapshot.services.push(ServiceInfo {
+            name: "broken".into(),
+            description: "Broken unit".into(),
+            active_state: "failed".into(),
+            sub_state: "failed".into(),
+            unit_file_state: Some("disabled".into()),
+            scope: ServiceScope::System,
+            ..Default::default()
+        });
+        snapshot.hardware = HardwareInfo {
+            product: Some("ThinkPad X1".into()),
+            vendor: Some("LENOVO".into()),
+            board: Some("21HM".into()),
+            board_vendor: Some("LENOVO".into()),
+            bios_vendor: Some("LENOVO".into()),
+            bios_version: Some("N3WET21W".into()),
+            bios_date: Some("2024-01-01".into()),
+            chassis: Some("Notebook (10)".into()),
+            gpus: vec![GpuInfo {
+                name: "Intel Iris Xe".into(),
+                driver: Some("i915".into()),
+                pci_address: Some("0000:00:02.0".into()),
+                ..Default::default()
+            }],
+            batteries: vec![BatteryInfo {
+                name: "BAT0".into(),
+                status: "Discharging".into(),
+                capacity_percent: Some(73),
+                power_now_w: Some(12.5),
+                energy_now_wh: Some(45.0),
+                energy_full_wh: Some(60.0),
+                ..Default::default()
+            }],
+            block_devices: vec![BlockDevice {
+                name: "nvme0n1".into(),
+                size_bytes: 1_024_000_000_000,
+                model: Some("Samsung SSD".into()),
+                rotational: Some(false),
+                kind: "NVMe".into(),
+                ..Default::default()
+            }],
+        };
+        snapshot.focus = Some(FocusInfo {
+            pid: Some(2),
+            app: "kitty".into(),
+            title: "~/src".into(),
+            class: "kitty".into(),
+            source: "hyprland".into(),
+        });
+        snapshot
+    }
+
+    fn render(app: &mut App, width: u16, height: u16) -> String {
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).expect("terminal");
+        terminal
+            .draw(|frame| super::draw(frame, app))
+            .expect("draw");
+        let buffer = terminal.backend().buffer();
+        let mut out = String::new();
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                out.push_str(buffer[(x, y)].symbol());
+            }
+            out.push('\n');
+        }
+        // Wide CJK glyphs occupy a second cell that shows up as a space in the
+        // test buffer; strip whitespace so substring assertions are stable.
+        out.chars().filter(|ch| !ch.is_whitespace()).collect()
+    }
+
+    #[test]
+    fn renders_every_section_in_both_languages() {
+        for lang in [crate::i18n::Lang::Zh, crate::i18n::Lang::En] {
+            for (section, marker) in [
+                (Section::Overview, "Ryzen"),
+                (Section::Processes, "TIME+"),
+                (Section::Disks, "ext4"),
+                (Section::Network, "wlan0"),
+                (Section::Sensors, "coretemp"),
+                (Section::Services, "sshd"),
+                (Section::Hardware, "nvme0n1"),
+            ] {
+                let mut app = App::demo(fixture(), lang);
+                app.set_section(section);
+                let text = render(&mut app, 120, 40);
+                assert!(
+                    text.contains(marker),
+                    "section {:?} lang {:?} missing {marker:?}:\n{text}",
+                    section,
+                    lang
+                );
+                assert!(!text.contains("panicked"));
+            }
+        }
+    }
+
+    #[test]
+    fn renders_overlays() {
+        let mut app = App::demo(fixture(), crate::i18n::Lang::Zh);
+        app.open_help();
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("帮助"));
+        assert!(text.contains("命令面板"));
+
+        app.mode = Mode::Normal;
+        app.set_section(Section::Processes);
+        app.open_palette();
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("命令"));
+        assert!(text.contains("section"));
+
+        app.mode = Mode::Normal;
+        app.open_filter();
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("搜索"));
+
+        app.mode = Mode::Normal;
+        app.open_action_menu();
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("TERM"));
+        assert!(text.contains("优雅退出"));
+
+        app.mode = Mode::Normal;
+        app.request_action(PendingKind::Signal {
+            pid: 2,
+            signal: Signal::Term,
+            process_name: "beta".into(),
+        });
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("确认发送信号"));
+        assert!(text.contains("beta"));
+    }
+
+    #[test]
+    fn renders_export_and_text_modals() {
+        let mut app = App::demo(fixture(), crate::i18n::Lang::En);
+        app.open_export();
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("Exportsnapshot"));
+        assert!(text.contains("JSON"));
+
+        app.mode = Mode::Normal;
+        app.open_text_modal("sysctl", vec!["vm.swappiness = 60".into()]);
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("sysctl"));
+        assert!(text.contains("vm.swappiness"));
+    }
+
+    #[test]
+    fn records_click_targets() {
+        let mut app = App::demo(fixture(), crate::i18n::Lang::Zh);
+        app.set_section(Section::Processes);
+        let _ = render(&mut app, 120, 40);
+        assert_eq!(app.hit.tabs.len(), 7);
+        assert!(app.hit.rows.is_some());
+        assert!(app.hit.row_count >= 1);
+    }
+
+    #[test]
+    fn small_terminals_do_not_panic() {
+        let mut app = App::demo(fixture(), crate::i18n::Lang::Zh);
+        let text = render(&mut app, 30, 5);
+        assert!(text.contains("终端太小"));
+        let _ = render(&mut app, 70, 12);
+        let _ = render(&mut app, 100, 24);
+    }
+}

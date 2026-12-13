@@ -1,0 +1,28 @@
+# Convenience targets for local development.
+.PHONY: build release test check fmt clippy install uninstall run
+
+build:
+	cargo build
+
+release:
+	cargo build --release
+
+test:
+	cargo test
+
+fmt:
+	cargo fmt --all
+
+clippy:
+	cargo clippy --all-targets -- -D warnings
+
+check: fmt clippy test
+
+install:
+	cargo install --path . --locked
+
+uninstall:
+	cargo uninstall rtop
+
+run:
+	cargo run --

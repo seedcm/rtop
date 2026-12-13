@@ -1,0 +1,327 @@
+# rtop — 系统信息查看、监视与修改工具
+
+> 以 top 为基准、用 Rust 重写的、面向人的系统面板。
+> A human-friendly, top-style system monitor and modifier written in Rust.
+
+**中文** | [English](#english)
+
+~~~text
+ rtop 0.1.0 HUNTER-OMARCHY  ·  Omarchy 7.3.6-11-omarchy  ·  已运行 2天16小时            11:26:48  中文
+ 1 概览 │ 2 进程 │ 3 磁盘 │ 4 网络 │ 5 传感器 │ 6 服务 │ 7 硬件
+CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  32.9%   SWAP ░░░░░░  6%   LOAD 0.58 0.66 0.67   52°C   488 进程
+╭ CPU ─────────────────────────────╮╭ 内存 ──────────────────────────╮╭ 系统 ────────────────────────╮
+│Intel(R) Core(TM) Ultra 7 155H    ││10.1 GiB / 30.8 GiB              ││HUNTER-OMARCHY                │
+│16 物理 / 22 逻辑 · 739 MHz        ││RAM ████░░░░░░░░  32.9%          ││Linux Omarchy (7.3.6)         │
+│CPU ██░░░░░░░░░░░░  18.4%         ││可用 20.7 GiB                    ││x86_64 · 2天16小时            │
+│ 0 1%  1 19%  2 0%  3 2%  4 6%    ││缓存 17.5 GiB                    ││seedcm · /usr/bin/bash        │
+│governor powersave · 400–4500 MHz ││SWP █░░░░░░░ 2.50/38.8 GiB       ││Hyprland · UTC+08:00          │
+╰──────────────────────────────────╯╰─────────────────────────────────╯╰──────────────────────────────╯
+ 1-7 分区 · ↑↓ 选择 · Enter 详情 · x 操作 · / 搜索 · e 导出 · ? 帮助 · q 退出
+进程：↑↓ 选择 · Enter 详情 · x 操作 · / 搜索 · s 排序 · w 监视 · e 导出            中文 · 488 进程 · 212 服务 · 33ms
+~~~
+
+## 特性
+
+- **七个分区**：概览、进程、磁盘、网络、传感器、服务、硬件，全部按人类阅读习惯排版。
+- **引导式操作**：顶部分区是主入口；底部始终显示当前分区可用的下一步命令和一句说明；进入分区会弹出该区提示；操作菜单和命令面板每一项都带解释。
+- **顶层快捷键 + 命令面板 + 鼠标**：常用操作一键完成，复杂操作通过 <code>:</code> 命令面板完成，鼠标可切换分区/选择行/滚动。
+- **进程监视与焦点跟随**：<code>w</code> 固定监视进程，<code>f</code> 跟随焦点窗口（Hyprland / X11），概览中实时显示并提供操作入口。
+- **真实可用的修改能力**：信号、nice、CPU 亲和性、systemd 启停/自启、sysctl 读写；默认全部二次确认。
+- **四类导出**：JSON、CSV、Markdown、纯文本，可导出当前完整快照。
+- **HTTP API + 网页面板 + 守护进程 + systemd 用户服务**：<code>rtop gui</code> 一条命令打开面板。
+- **中英双语**：界面、帮助、命令说明、报告、操作结果均可切换；<code>L</code> 或 <code>--lang en</code>。
+- **零运行时依赖**：单二进制，不依赖外部 shell 工具；Linux 直接读取 /proc 与 /sys，跨平台基础信息由 sysinfo 提供。
+
+## 安装
+
+### 从源码
+
+需要 Rust 1.85+（edition 2024）。Linux 为优先平台；macOS/Windows 可构建。
+
+~~~bash
+cd /DATA/GIT/repos/rtop
+cargo build --release
+install -Dm755 target/release/rtop ~/.local/bin/rtop
+# 或安装到 Cargo 的 bin 目录
+cargo install --path . --locked
+~~~
+
+make release、make install、make test、make check 也提供了快捷入口。
+
+### 平台依赖
+
+- **Linux**：无强制额外依赖。systemd 服务、hwmon 传感器、DMI、lspci、sysctl 为可选增强；焦点跟随需要 Hyprland 的 <code>hyprctl</code> 或 X11 的 <code>xdotool</code>。
+- **macOS / Windows**：CPU、内存、进程、磁盘、网络、温度等基础信息通过 sysinfo 回退；systemd 服务、hwmon、sysctl、焦点跟随为 Linux 专属，界面会显示不支持提示。
+- 终端建议至少 **80x24**；TUI 支持鼠标和大部分 xterm 兼容终端。
+
+## 快速开始
+
+~~~bash
+rtop                       # 启动 TUI
+rtop --lang en             # 英文界面
+rtop -s processes          # 直接进入进程分区
+rtop info                  # 一次性文本报告（管道/脚本友好）
+rtop info -f json | jq     # JSON 快照
+rtop processes -s mem -l 20
+rtop export -f md -o ~/rtop.md
+rtop gui                   # 启动守护进程并打开网页面板
+rtop service install       # 安装 systemd 用户服务
+rtop doctor                # 环境自检
+~~~
+
+当标准输出不是终端时，直接执行 <code>rtop</code> 会自动输出文本报告，方便 <code>rtop | less</code> 或脚本调用；显式 <code>rtop tui</code> 在非交互终端会报错。
+
+## TUI 使用
+
+### 全局
+
+| 键 | 作用 |
+| --- | --- |
+| <code>1</code>–<code>7</code> | 直达分区 |
+| <code>Tab</code> / <code>Shift+Tab</code> | 下一 / 上一分区 |
+| <code>:</code> | 命令面板（带说明、补全、示例） |
+| <code>?</code> / <code>F1</code> | 完整帮助（按键 + 全部命令说明） |
+| <code>L</code> | 中英文切换 |
+| <code>T</code> | 深色/浅色主题切换 |
+| <code>p</code> / <code>r</code> | 暂停 / 立即刷新 |
+| <code>+</code> / <code>-</code> | 加快 / 放慢刷新（200–60000 ms） |
+| <code>e</code> | 导出对话框（JSON/CSV/Markdown/文本） |
+| <code>q</code> / <code>Ctrl+C</code> | 退出 |
+
+### 列表与分区
+
+| 键 | 作用 |
+| --- | --- |
+| <code>↑↓</code> / <code>j k</code> | 移动选择 |
+| <code>g</code> / <code>G</code> | 跳到开头 / 结尾 |
+| <code>PgUp</code> / <code>PgDn</code> | 翻页 |
+| <code>/</code> | 搜索（进程、服务） |
+| <code>c</code> / <code>Esc</code> | 清除搜索 / 关闭详情 |
+| <code>s</code> / <code>v</code> | 切换排序字段 / 方向（进程） |
+| <code>Enter</code> | 打开/关闭详情 |
+| <code>x</code> | 打开带说明的操作菜单 |
+| <code>w</code> | 监视选中进程（概览中固定显示） |
+| <code>f</code> | 跟随焦点窗口 |
+| <code>e</code> | 导出当前快照 |
+
+鼠标：单击顶部分区切换；单击表格行选择，再次单击同一行打开详情；滚轮移动选择。
+
+### 命令面板
+
+输入 <code>:</code> 后，面板会列出匹配命令的用法与中英文说明，<code>Tab</code> 补全命令名，<code>Enter</code> 执行，<code>Esc</code> 关闭。常用：
+
+~~~text
+:section services        切换分区（也接受 6 或服务）
+:sort mem desc           进程按内存降序
+:filter firefox          过滤进程（服务分区过滤服务）
+:clear                   清除过滤
+:export md ~/rtop.md     导出 Markdown
+:signal 1234 TERM        发送信号（等同 :kill 1234 TERM）
+:nice 1234 5             调整 nice
+:affinity 1234 0-3,6     绑定 CPU（Linux）
+:service nginx restart --user   管理 user 级服务
+:watch 1234              监视进程；:watch off 取消
+:follow on               跟随焦点窗口
+:sysctl get vm.swappiness
+:sysctl set vm.swappiness 10
+:lang en / :theme light / :refresh 1000 / :pause / :save
+~~~
+
+### 引导设计
+
+- 顶部分区栏是主要命令入口。
+- 底部提示栏随分区变化，只显示当前真正可用的下一层命令。
+- 切换分区会短暂显示该分区说明（例如“进程：Enter 详情 · x 操作 · / 搜索 · s 排序”）。
+- <code>x</code> 操作菜单中每一项都有作用说明；<code>?</code> 帮助列出全部按键/命令及说明。
+- 所有修改都先展示目标与后果，再要求确认。
+
+## CLI 参考
+
+~~~text
+rtop [--lang auto|zh|en] [COMMAND]
+~~~
+
+| 命令 | 说明 |
+| --- | --- |
+| <code>rtop</code> / <code>rtop tui</code> | 启动 TUI（<code>-s</code> 分区、<code>--refresh</code> 毫秒、<code>-w</code> 监视 PID） |
+| <code>rtop info</code> | 文本/JSON/Markdown/CSV 快照（<code>-f</code>、<code>-n</code>、<code>--no-services</code>、<code>--no-hardware</code>） |
+| <code>rtop processes</code> | 进程表（<code>-s</code> 排序、<code>-l</code> 条数、<code>-f</code> 过滤、<code>-o table/json/csv</code>） |
+| <code>rtop export</code> | 导出快照（<code>-f json/csv/md/text</code>、<code>-o PATH</code>，<code>-</code> 表示 stdout） |
+| <code>rtop daemon</code> | 后台采样 + HTTP API（<code>-b ADDR</code>、<code>--token</code>、<code>--open</code>） |
+| <code>rtop gui</code> | 守护进程 + 打开网页面板 |
+| <code>rtop service</code> | systemd 用户服务：<code>install [--print] [--bind]</code> / <code>uninstall</code> / <code>status</code> |
+| <code>rtop doctor</code> | 环境/数据源/API/导出目录自检 |
+| <code>rtop config</code> | <code>path</code> / <code>show</code> / <code>init [--force]</code> / <code>check</code> |
+
+所有子命令的帮助都是中英文并列，例如 <code>rtop info --help</code>、<code>rtop --help</code>。
+
+## 配置
+
+配置路径按顺序解析：<code>RTOP_CONFIG</code> → <code>$XDG_CONFIG_HOME/rtop/rtop.toml</code> → <code>~/.config/rtop/rtop.toml</code>（Windows 使用 <code>%APPDATA%</code>）。
+
+~~~toml
+refresh_ms = 1500          # 200–60000
+theme = "auto"             # auto / dark / light
+language = "auto"          # auto / zh / en
+api_bind = "127.0.0.1:8642"
+api_token = ""             # 远程访问时务必设置
+confirm_actions = true
+show_kernel_threads = true
+history_points = 60
+process_limit = 2000
+export_dir = "/home/you/rtop-exports"   # 支持 ~/ 前缀
+watch_pid = 1234
+follow_focus = false
+~~~
+
+<code>rtop config init</code> 写入默认配置；<code>rtop config check</code> 校验；TUI 中 <code>:save</code> 保存当前会话设置。
+
+## HTTP API
+
+默认只监听 <code>127.0.0.1:8642</code>。
+
+~~~bash
+rtop daemon                       # 无令牌（仅回环）
+rtop daemon --bind 0.0.0.0:8642   # 自动生成令牌并打印
+rtop daemon --token my-secret     # 显式令牌
+~~~
+
+认证：只要配置了 <code>api_token</code>，或绑定非回环地址（自动生成令牌），所有 API 请求都需要：
+
+~~~http
+Authorization: Bearer <token>
+~~~
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | <code>/</code> | 内置网页面板（公开） |
+| GET | <code>/api/v1/health</code> | 健康检查/版本/主机名 |
+| GET | <code>/api/v1/snapshot</code> | 完整快照（schema_version=1） |
+| GET | <code>/api/v1/processes?sort=cpu&amp;order=desc&amp;limit=100&amp;filter=fire</code> | 过滤/排序后的进程 |
+| GET | <code>/api/v1/process/PID</code> | 单进程 |
+| GET | <code>/api/v1/services?scope=all&amp;filter=ssh</code> | 服务列表 |
+| GET | <code>/api/v1/sysctl?prefix=vm.</code> | 内核参数（Linux） |
+| GET | <code>/api/v1/focus</code> | 焦点窗口 |
+| GET | <code>/metrics</code> | Prometheus 文本指标（受令牌保护） |
+| POST | <code>/api/v1/process/PID/signal</code> | body <code>{"signal":"TERM"}</code> |
+| POST | <code>/api/v1/process/PID/nice</code> | body <code>{"nice":5}</code> |
+| POST | <code>/api/v1/service/NAME/ACTION?scope=system</code> | start/stop/restart/enable/disable；scope 可为 system 或 user |
+| POST | <code>/api/v1/sysctl</code> | body <code>{"key":"vm.swappiness","value":"10"}</code> |
+
+示例：
+
+~~~bash
+curl -s localhost:8642/api/v1/snapshot | jq '.cpu.usage_percent'
+curl -s 'localhost:8642/api/v1/processes?sort=mem&limit=5'
+curl -s -X POST localhost:8642/api/v1/process/1234/signal -H 'Content-Type: application/json' -d '{"signal":"TERM"}'
+curl -s -X POST 'localhost:8642/api/v1/service/sshd/restart?scope=system'
+curl -s localhost:8642/metrics | grep rtop_cpu
+~~~
+
+网页面板：<code>rtop gui</code> 或在浏览器打开 <code>http://127.0.0.1:8642/</code>。面板支持中英切换、深浅主题、实时图表、进程/服务操作、令牌设置与 JSON 导出。
+
+## 修改能力与安全
+
+- **进程**：SIGTERM/SIGKILL/SIGINT/SIGHUP/SIGQUIT/SIGUSR1/SIGUSR2/SIGSTOP/SIGCONT；nice（-20..19）；CPU 亲和性（仅 Linux）。
+- **服务**：systemd system/user 服务的 start/stop/restart/enable/disable。
+- **系统**：sysctl 读取/写入（写入通常需要 root）。
+- **确认**：默认所有修改都弹出确认框；<code>confirm_actions = false</code> 可关闭（不建议）。
+- **拒绝危险目标**：PID 0、PID 1（init/systemd）、rtop 自身。
+- **权限边界**：只做调用者权限允许的事，不主动提权；失败会显示权限提示，不会静默。
+- **API 暴露**：绑定非回环地址会自动生成令牌；请勿在无令牌情况下把守护进程暴露到网络。
+- **不做的事**：不直接写硬件寄存器、不改内核模块、不执行任意 shell 字符串；服务名与 sysctl key 都经过白名单校验。
+
+## 平台支持
+
+| 能力 | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| CPU/内存/进程/磁盘/网络 | 支持 | sysinfo | sysinfo |
+| hwmon 传感器/温度 | 支持 | 部分 | 部分 |
+| systemd 服务 | 支持 | — | — |
+| DMI/GPU/电池/块设备 | 支持 | 部分 | 部分 |
+| sysctl | 支持 | — | — |
+| 信号/nice | 支持 | 支持 | 终止进程 |
+| CPU 亲和性 | 支持 | — | — |
+| 焦点窗口跟随 | Hyprland/X11 | — | — |
+
+macOS/Windows 代码路径与 Linux 专属功能通过条件编译隔离；模块通过 sysinfo 提供跨平台回退。Linux 是当前主要测试平台。
+
+## 设计
+
+~~~text
+src/
+  model.rs        快照数据模型（可 serde 序列化）
+  collect/        sysinfo + Linux /proc、/sys、DMI、hwmon、systemd、sysctl
+  focus.rs        Hyprland / X11 焦点窗口检测
+  actions.rs      信号、nice、亲和性、systemd、sysctl（双语结果，可测试命令构造）
+  commands.rs     命令面板解析 + 双语命令说明
+  app.rs          TUI 状态机、键鼠、确认、导出、监视/跟随
+  ui/             ratatui 界面：概览、进程、资源、服务、硬件、弹窗
+  report.rs       中英文文本/Markdown 报告
+  export.rs       JSON/CSV/Markdown/文本导出
+  api/            无依赖 HTTP/JSON 服务、路由、令牌、Prometheus
+  daemon.rs       采样线程 + API 守护
+  service.rs      systemd 用户服务 unit 生成与安装
+  cli.rs          clap 命令行（中英帮助）
+  tui.rs          终端初始化/事件循环/恢复
+~~~
+
+数据流：收集器按配置间隔生成 Snapshot，TUI/CLI/API/面板只读快照；修改动作独立于采集，执行后强制刷新。HTTP 服务使用手写 HTTP/1.1 解析与线程，不引入异步运行时；TUI 使用 ratatui/crossterm；系统信息使用 sysinfo 与 Linux 官方文件接口。
+
+## 测试与验证
+
+~~~bash
+cargo test
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo build --release
+~~~
+
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、TUI 状态与渲染）均覆盖单元测试；本轮在 Omarchy/Hyprland 实机验证了 TUI（130x42，真实 489 进程/212 服务）、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API 与网页面板。
+
+## 已知限制 / Roadmap
+
+- 托盘图标尚未实现（README 形态清单中列为后续工作）；当前用网页面板 + systemd 守护覆盖常驻形态。
+- 没有原生 GUI 窗口；<code>rtop gui</code> 打开的是内置网页面板。
+- 焦点跟随目前支持 Hyprland（hyprctl）与 X11（xdotool）；其他 Wayland 合成器可用 <code>RTOP_FOCUS_PID</code> 指定。
+- macOS/Windows 的传感器、服务、焦点检测为部分支持；欢迎按平台补充。
+- 只保留内存中的短历史（Sparkline），不做持久化历史数据库。
+- 修改系统参数需要相应权限，未集成 polkit 提权。
+
+## License
+
+MIT。见 [LICENSE](LICENSE)。
+
+## English
+
+rtop is a top-style, human-friendly system monitor and modifier written in Rust. It runs as a TUI, a one-shot CLI, a JSON HTTP API with a built-in web dashboard, and a systemd user service.
+
+### Build and run
+
+~~~bash
+cargo build --release
+./target/release/rtop            # TUI (interactive terminal)
+./target/release/rtop --lang en  # English UI
+./target/release/rtop info -f json
+./target/release/rtop processes -s mem -l 20
+./target/release/rtop gui        # daemon + web dashboard
+./target/release/rtop doctor
+~~~
+
+### Keys
+
+<code>1</code>–<code>7</code> sections · <code>Tab</code> next · <code>↑↓/jk</code> move · <code>Enter</code> details · <code>x</code> action menu · <code>/</code> search · <code>s/v</code> sort · <code>w</code> watch · <code>f</code> follow focus · <code>e</code> export · <code>:</code> command palette · <code>?</code> help · <code>p</code> pause · <code>L</code> language · <code>T</code> theme · <code>q</code> quit. Mouse: click tabs/rows, wheel to scroll.
+
+### CLI
+
+Command help is bilingual: <code>rtop --help</code>. Main commands: <code>tui</code>, <code>info</code>, <code>processes</code>, <code>export</code>, <code>daemon</code>, <code>gui</code>, <code>service</code>, <code>doctor</code>, <code>config</code>. Global <code>--lang auto|zh|en</code>.
+
+### API
+
+Run <code>rtop daemon</code> on <code>127.0.0.1:8642</code>. When <code>api_token</code> is configured, or the bind address is not loopback (a token is generated automatically), send <code>Authorization: Bearer TOKEN</code>. Read <code>/api/v1/snapshot</code>, <code>/api/v1/processes</code>, <code>/api/v1/services</code>, <code>/metrics</code>; mutate with <code>POST /api/v1/process/PID/signal</code>, <code>/nice</code>, <code>/api/v1/service/NAME/ACTION</code>, <code>/api/v1/sysctl</code>. The dashboard is served at <code>/</code>.
+
+### Safety
+
+All mutations are confirmed by default. PID 0, PID 1 and rtop itself are refused. Operations never escalate privileges; run as a user with the required rights (mostly root for service/sysctl changes). Never expose the daemon off loopback without a token. Linux is the primary platform; macOS/Windows provide a sysinfo-based subset (no systemd/sysctl/hwmon-specific services/focus detection).
+
+MIT licensed.

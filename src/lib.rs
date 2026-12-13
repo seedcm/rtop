@@ -1,0 +1,35 @@
+//! rtop — a human-friendly system information viewer, monitor and modifier.
+//!
+//! Layers:
+//! * [`model`] — plain data shared by the TUI, CLI and HTTP API.
+//! * [`collect`] — platform collectors producing a [`model::Snapshot`].
+//! * [`focus`] — best-effort focused-window detection (Hyprland/X11).
+//! * [`actions`] — explicit, auditable mutations.
+//! * [`app`]/[`ui`] — the ratatui TUI and its guided command interface.
+//! * [`api`] — dependency-free HTTP/JSON server and bilingual web dashboard.
+//! * [`export`]/[`report`] — snapshots as JSON/CSV/Markdown/text.
+
+pub mod actions;
+pub mod api;
+pub mod app;
+pub mod cli;
+pub mod collect;
+pub mod commands;
+pub mod config;
+pub mod daemon;
+pub mod error;
+pub mod export;
+pub mod focus;
+pub mod i18n;
+pub mod model;
+pub mod report;
+pub mod service;
+pub mod timefmt;
+pub mod tui;
+pub mod ui;
+pub mod util;
+
+/// Crate version.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Program name.
+pub const APP_NAME: &str = "rtop";

@@ -1,0 +1,272 @@
+//! Hardware inventory: DMI, GPUs, batteries and block devices.
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Cell, Paragraph, Row, Table};
+
+use crate::app::App;
+use crate::i18n::tr;
+use crate::model::{BatteryInfo, BlockDevice, HardwareInfo};
+use crate::util;
+
+use super::theme::Theme;
+use super::{bar_spans, header_row, panel, visible_window};
+
+pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
+    let theme = Theme::new(app.dark);
+    if area.width >= 100 {
+        let rows = Layout::vertical([Constraint::Length(10), Constraint::Min(4)]).split(area);
+        let top = Layout::horizontal([
+            Constraint::Percentage(52),
+            Constraint::Percentage(28),
+            Constraint::Percentage(20),
+        ])
+        .split(rows[0]);
+        system_card(frame, top[0], &app.snapshot.hardware, app, &theme);
+        gpu_card(frame, top[1], &app.snapshot.hardware, app, &theme);
+        battery_card(frame, top[2], &app.snapshot.hardware, app, &theme);
+        block_table(frame, rows[1], app, &theme);
+    } else {
+        let rows = Layout::vertical([
+            Constraint::Length(7),
+            Constraint::Length(5),
+            Constraint::Length(4),
+            Constraint::Min(4),
+        ])
+        .split(area);
+        system_card(frame, rows[0], &app.snapshot.hardware, app, &theme);
+        gpu_card(frame, rows[1], &app.snapshot.hardware, app, &theme);
+        battery_card(frame, rows[2], &app.snapshot.hardware, app, &theme);
+        block_table(frame, rows[3], app, &theme);
+    }
+}
+
+fn system_card(frame: &mut Frame, area: Rect, hardware: &HardwareInfo, app: &App, theme: &Theme) {
+    let lang = app.lang;
+    let width = area.width.saturating_sub(4) as usize;
+    let mut lines = Vec::new();
+    let entries = [
+        (tr(lang, "产品", "Product"), hardware.product.clone()),
+        (tr(lang, "厂商", "Vendor"), hardware.vendor.clone()),
+        (tr(lang, "主板", "Board"), hardware.board.clone()),
+        (
+            tr(lang, "板厂", "Board vendor"),
+            hardware.board_vendor.clone(),
+        ),
+        (
+            tr(lang, "BIOS", "BIOS"),
+            match (&hardware.bios_vendor, &hardware.bios_version) {
+                (Some(vendor), Some(version)) => Some(format!("{vendor} {version}")),
+                (None, Some(version)) => Some(version.clone()),
+                (Some(vendor), None) => Some(vendor.clone()),
+                _ => None,
+            },
+        ),
+        (
+            tr(lang, "BIOS 日期", "BIOS date"),
+            hardware.bios_date.clone(),
+        ),
+        (tr(lang, "机箱", "Chassis"), hardware.chassis.clone()),
+    ];
+    for (label, value) in entries {
+        if let Some(value) = value {
+            lines.push(Line::from(vec![
+                Span::styled(util::fit_width(label, 10), theme.muted_style()),
+                Span::styled(
+                    util::truncate_width(&value, width.saturating_sub(10)),
+                    theme.text_style(),
+                ),
+            ]));
+        }
+    }
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            tr(
+                lang,
+                "没有硬件信息（可能需要权限）",
+                "No hardware information (permissions?)",
+            ),
+            theme.muted_style(),
+        )));
+    }
+    frame.render_widget(
+        Paragraph::new(lines).block(panel(tr(lang, "硬件", "Hardware"), theme)),
+        area,
+    );
+}
+
+fn gpu_card(frame: &mut Frame, area: Rect, hardware: &HardwareInfo, app: &App, theme: &Theme) {
+    let lang = app.lang;
+    let width = area.width.saturating_sub(4) as usize;
+    let mut lines = Vec::new();
+    for gpu in &hardware.gpus {
+        lines.push(Line::from(Span::styled(
+            util::truncate_width(&gpu.name, width),
+            theme.text_style(),
+        )));
+        let mut meta = Vec::new();
+        if let Some(driver) = &gpu.driver {
+            meta.push(driver.clone());
+        }
+        if let Some(address) = &gpu.pci_address {
+            meta.push(address.clone());
+        }
+        if !meta.is_empty() {
+            lines.push(Line::from(Span::styled(
+                util::truncate_width(&meta.join(" · "), width),
+                theme.muted_style(),
+            )));
+        }
+        lines.push(Line::from(""));
+    }
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            tr(lang, "没有检测到 GPU", "No GPU detected"),
+            theme.muted_style(),
+        )));
+    }
+    frame.render_widget(
+        Paragraph::new(lines).block(panel(tr(lang, "GPU", "GPU"), theme)),
+        area,
+    );
+}
+
+fn battery_card(frame: &mut Frame, area: Rect, hardware: &HardwareInfo, app: &App, theme: &Theme) {
+    let lang = app.lang;
+    let mut lines = Vec::new();
+    if hardware.batteries.is_empty() {
+        lines.push(Line::from(Span::styled(
+            tr(lang, "没有电池（台式机？）", "No battery (desktop?)"),
+            theme.muted_style(),
+        )));
+    } else {
+        for battery in &hardware.batteries {
+            lines.extend(battery_lines(battery, theme));
+        }
+    }
+    frame.render_widget(
+        Paragraph::new(lines).block(panel(tr(lang, "电池", "Battery"), theme)),
+        area,
+    );
+}
+
+fn battery_lines(battery: &BatteryInfo, theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let percent = battery.capacity_percent.unwrap_or(0) as f32;
+    let mut gauge = bar_spans(percent, 8, theme);
+    gauge.push(Span::styled(
+        format!(" {:.0}%", percent),
+        Style::new().fg(theme.level(percent)),
+    ));
+    lines.push(Line::from(Span::styled(
+        battery.name.clone(),
+        theme.text_style().add_modifier(Modifier::BOLD),
+    )));
+    lines.push(Line::from(gauge));
+    lines.push(Line::from(Span::styled(
+        format!(
+            "{} · {:.1} W",
+            battery.status,
+            battery.power_now_w.unwrap_or(0.0)
+        ),
+        theme.muted_style(),
+    )));
+    if let Some(full) = battery.energy_full_wh {
+        lines.push(Line::from(Span::styled(
+            format!("{:.1}/{:.1} Wh", battery.energy_now_wh.unwrap_or(0.0), full),
+            theme.muted_style(),
+        )));
+    }
+    lines
+}
+
+fn block_table(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    let lang = app.lang;
+    let visible_height = area.height.saturating_sub(3) as usize;
+    app.list_height = visible_height.max(1);
+    let (start, end) = visible_window(
+        app.snapshot.hardware.block_devices.len(),
+        app.selected,
+        visible_height.max(1),
+        &mut app.scroll,
+    );
+    let mut rows = Vec::new();
+    for (index, device) in app.snapshot.hardware.block_devices[start..end]
+        .iter()
+        .enumerate()
+    {
+        let selected = start + index == app.selected;
+        rows.push(block_row(device, selected, theme));
+    }
+    let widths = [
+        Constraint::Length(12),
+        Constraint::Length(10),
+        Constraint::Min(16),
+        Constraint::Length(9),
+        Constraint::Length(8),
+    ];
+    let header = header_row(
+        vec![
+            tr(lang, "设备", "Device"),
+            tr(lang, "容量", "Size"),
+            tr(lang, "型号", "Model"),
+            tr(lang, "类型", "Type"),
+            tr(lang, "介质", "Media"),
+        ],
+        theme,
+    );
+    let table = Table::new(rows, widths)
+        .header(header)
+        .block(panel(
+            format!(
+                "{} · {}",
+                tr(lang, "块设备", "Block devices"),
+                app.snapshot.hardware.block_devices.len()
+            ),
+            theme,
+        ))
+        .column_spacing(1);
+    frame.render_widget(table, area);
+    app.hit.rows = Some(Rect::new(
+        area.x + 1,
+        area.y + 2,
+        area.width.saturating_sub(2),
+        visible_height as u16,
+    ));
+    app.hit.row_offset = start;
+    app.hit.row_count = end.saturating_sub(start);
+    if app.snapshot.hardware.block_devices.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                tr(lang, "没有块设备数据", "No block device data"),
+                theme.muted_style(),
+            )),
+            Rect::new(area.x + 2, area.y + 3, area.width.saturating_sub(4), 1),
+        );
+    }
+}
+
+fn block_row(device: &BlockDevice, selected: bool, theme: &Theme) -> Row<'static> {
+    let media = match device.rotational {
+        Some(true) => "HDD",
+        Some(false) => "SSD",
+        None => "—",
+    };
+    Row::new(vec![
+        Cell::from(device.name.clone()),
+        Cell::from(util::human_bytes(device.size_bytes)),
+        Cell::from(util::truncate_width(
+            device.model.as_deref().unwrap_or("—"),
+            32,
+        )),
+        Cell::from(device.kind.clone()),
+        Cell::from(media),
+    ])
+    .style(if selected {
+        theme.selected_style()
+    } else {
+        Style::new()
+    })
+}
