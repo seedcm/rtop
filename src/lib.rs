@@ -13,6 +13,7 @@ pub mod actions;
 pub mod activity;
 pub mod api;
 pub mod app;
+pub mod apps;
 pub mod cli;
 pub mod collect;
 pub mod commands;

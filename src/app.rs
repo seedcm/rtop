@@ -232,6 +232,9 @@ pub enum MenuAction {
     ViewPath(PathBuf),
     OpenPath(PathBuf),
     EditPath(PathBuf),
+    OpenDefault(PathBuf),
+    OpenWith(PathBuf, String),
+    ChooseApp(PathBuf, crate::apps::AppPurpose),
 }
 
 #[derive(Debug, Clone)]
@@ -429,9 +432,11 @@ pub struct App {
     filter_backup: String,
 
     pub menu: Option<MenuState>,
+    pub menu_return_mode: Option<Mode>,
     pub confirm: Option<ConfirmState>,
     pub export_index: usize,
     pub text_modal: Option<TextModal>,
+    pub text_return_mode: Option<Mode>,
     pub help_scroll: usize,
 
     pub toast: Option<Toast>,
@@ -530,9 +535,11 @@ impl App {
             filter_input: TextInput::default(),
             filter_backup: String::new(),
             menu: None,
+            menu_return_mode: None,
             confirm: None,
             export_index: 0,
             text_modal: None,
+            text_return_mode: None,
             help_scroll: 0,
             toast: None,
             paused: false,
@@ -1175,7 +1182,7 @@ impl App {
                     "View text; directories list entries",
                 )
                 .into(),
-                action: MenuAction::ViewPath(path.clone()),
+                action: MenuAction::ChooseApp(path.clone(), crate::apps::AppPurpose::View),
             },
             MenuChoice {
                 label: tr(self.lang, "新窗口打开", "Open in new window").into(),
@@ -1185,7 +1192,7 @@ impl App {
                     "Open this path in a file browser window",
                 )
                 .into(),
-                action: MenuAction::OpenPath(path.clone()),
+                action: MenuAction::ChooseApp(path.clone(), crate::apps::AppPurpose::Open),
             },
             MenuChoice {
                 label: tr(self.lang, "编辑", "Edit").into(),
@@ -1195,7 +1202,7 @@ impl App {
                     "Open in terminal editor; sudo when needed",
                 )
                 .into(),
-                action: MenuAction::EditPath(path.clone()),
+                action: MenuAction::ChooseApp(path.clone(), crate::apps::AppPurpose::Edit),
             },
             MenuChoice {
                 label: tr(self.lang, "删除", "Delete").into(),
@@ -1234,6 +1241,7 @@ impl App {
                 }),
             });
         }
+        self.menu_return_mode = Some(Mode::Normal);
         self.menu = Some(MenuState {
             title: format!(
                 "{} · {} · PID {} · {} · {}",
@@ -1802,6 +1810,7 @@ impl App {
     }
 
     pub fn open_text_modal(&mut self, title: impl Into<String>, lines: Vec<String>) {
+        self.text_return_mode = Some(self.mode);
         self.text_modal = Some(TextModal {
             title: title.into(),
             lines,
@@ -2491,6 +2500,7 @@ impl App {
         match menu {
             Some(menu) => {
                 self.menu = Some(menu);
+                self.menu_return_mode = Some(Mode::Normal);
                 self.mode = Mode::ActionMenu;
             }
             None => self.toast_warn(tr(
@@ -2512,7 +2522,7 @@ impl App {
         }
         let index = menu.index.min(menu.choices.len() - 1);
         let action = menu.choices[index].action.clone();
-        self.mode = Mode::Normal;
+        self.mode = self.menu_return_mode.take().unwrap_or(Mode::Normal);
         self.execute_menu_action(action);
     }
 
@@ -2535,7 +2545,110 @@ impl App {
             MenuAction::ViewPath(path) => self.view_path(&path),
             MenuAction::OpenPath(path) => self.open_path_window(&path),
             MenuAction::EditPath(path) => self.edit_path(&path),
+            MenuAction::OpenDefault(path) => match crate::apps::open_default(&path) {
+                Ok(()) => {
+                    self.toast_info(tr(self.lang, "已用默认应用打开", "Opened with default app"))
+                }
+                Err(error) => self.toast_error(format!(
+                    "{}: {error}",
+                    tr(self.lang, "打开失败", "open failed")
+                )),
+            },
+            MenuAction::OpenWith(path, app) => match crate::apps::open_with(&path, &app) {
+                Ok(()) => self.toast_info(tr(
+                    self.lang,
+                    "已用选定应用打开",
+                    "Opened with selected app",
+                )),
+                Err(error) => self.toast_error(format!(
+                    "{}: {error}",
+                    tr(self.lang, "打开失败", "open failed")
+                )),
+            },
+            MenuAction::ChooseApp(path, purpose) => {
+                self.open_app_chooser(&path, purpose, Mode::Normal);
+            }
         }
+    }
+
+    pub fn open_app_chooser(
+        &mut self,
+        path: &std::path::Path,
+        purpose: crate::apps::AppPurpose,
+        return_mode: Mode,
+    ) {
+        let entries = crate::apps::available_apps(path);
+        let default = entries.iter().find(|entry| entry.is_default).cloned();
+        let mut choices = Vec::new();
+        if let Some(default) = &default {
+            choices.push(MenuChoice {
+                label: format!("{}: {}", tr(self.lang, "系统默认", "default"), default.name),
+                description: tr(
+                    self.lang,
+                    "使用当前 MIME 类型的默认应用",
+                    "use the default app for this MIME type",
+                )
+                .to_string(),
+                action: MenuAction::OpenWith(path.to_path_buf(), default.id.clone()),
+            });
+        }
+        for entry in entries.iter().filter(|entry| !entry.is_default) {
+            choices.push(MenuChoice {
+                label: entry.name.clone(),
+                description: entry.id.clone(),
+                action: MenuAction::OpenWith(path.to_path_buf(), entry.id.clone()),
+            });
+        }
+        match purpose {
+            crate::apps::AppPurpose::View => choices.push(MenuChoice {
+                label: tr(self.lang, "内置查看器", "built-in viewer").into(),
+                description: tr(
+                    self.lang,
+                    "在 rtop 内查看文本；二进制显示提示",
+                    "view text inside rtop; binaries are indicated",
+                )
+                .into(),
+                action: MenuAction::ViewPath(path.to_path_buf()),
+            }),
+            crate::apps::AppPurpose::Edit => choices.push(MenuChoice {
+                label: tr(self.lang, "终端编辑器", "terminal editor").into(),
+                description: tr(
+                    self.lang,
+                    "使用 $EDITOR；无写权限时 sudoedit",
+                    "use $EDITOR; sudoedit when not writable",
+                )
+                .into(),
+                action: MenuAction::EditPath(path.to_path_buf()),
+            }),
+            crate::apps::AppPurpose::Open => choices.push(MenuChoice {
+                label: tr(self.lang, "rtop 文件浏览器", "rtop file browser").into(),
+                description: tr(
+                    self.lang,
+                    "在独立 rtop 窗口打开路径",
+                    "open the path in a separate rtop window",
+                )
+                .into(),
+                action: MenuAction::OpenPath(path.to_path_buf()),
+            }),
+        }
+        if choices.is_empty() {
+            self.toast_warn(tr(self.lang, "没有找到可用应用", "No applications found"));
+            return;
+        }
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        self.menu = Some(MenuState {
+            title: format!(
+                "{} · {name}",
+                tr(self.lang, "选择应用", "Choose application")
+            ),
+            choices,
+            index: 0,
+        });
+        self.menu_return_mode = Some(return_mode);
+        self.mode = Mode::ActionMenu;
     }
 
     fn build_detail_actions(&mut self) {
@@ -3931,33 +4044,48 @@ impl App {
     }
 
     fn handle_files_key(&mut self, key: KeyEvent) -> bool {
-        let Some(files) = self.files.as_mut() else {
-            self.mode = Mode::Normal;
-            return false;
+        let (close, root_request, view_request, editor_request) = {
+            let Some(files) = self.files.as_mut() else {
+                self.mode = Mode::Normal;
+                return false;
+            };
+            files.handle_key(key);
+            (
+                files.should_close,
+                files.take_root_request(),
+                files.take_view_request(),
+                files.take_editor_request(),
+            )
         };
-        files.handle_key(key);
-        if files.should_close {
+        if close {
             self.close_files();
             return false;
         }
-        if let Some(args) = files.take_root_request() {
+        if let Some(args) = root_request {
             self.request_action(PendingKind::RootRtop {
                 args,
                 description: "文件操作（sudo）".to_string(),
             });
             return false;
         }
-        if let Some((path, root)) = files.take_editor_request() {
-            match crate::desktop::spawn_editor(&self.config, &path, root, self.lang) {
-                Ok(_) => self.toast_info(tr(
-                    self.lang,
-                    "已在新终端打开编辑器；保存后文件浏览器会自动刷新",
-                    "Opened the editor in a new terminal; the browser refreshes after saving",
-                )),
-                Err(error) => self.toast_error(format!(
-                    "{}: {error}",
-                    tr(self.lang, "无法打开编辑器", "Cannot open editor")
-                )),
+        if let Some(path) = view_request {
+            self.open_app_chooser(&path, crate::apps::AppPurpose::View, Mode::Files);
+        }
+        if let Some((path, root)) = editor_request {
+            if root {
+                match crate::desktop::spawn_editor(&self.config, &path, true, self.lang) {
+                    Ok(_) => self.toast_info(tr(
+                        self.lang,
+                        "已在新终端打开 sudo 编辑器；保存后文件浏览器会自动刷新",
+                        "Opened the sudo editor; the browser refreshes after saving",
+                    )),
+                    Err(error) => self.toast_error(format!(
+                        "{}: {error}",
+                        tr(self.lang, "无法打开编辑器", "Cannot open editor")
+                    )),
+                }
+            } else {
+                self.open_app_chooser(&path, crate::apps::AppPurpose::Edit, Mode::Files);
             }
         }
         false
@@ -4836,7 +4964,7 @@ impl App {
                         }
                     }
                     KeyCode::Esc | KeyCode::Char('q') | KeyCode::Enter => {
-                        self.mode = Mode::Normal;
+                        self.mode = self.text_return_mode.take().unwrap_or(Mode::Normal);
                         self.text_modal = None;
                     }
                     _ => {}
@@ -4932,7 +5060,7 @@ impl App {
                     .unwrap_or(0);
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('q') => {
-                        self.mode = Mode::Normal;
+                        self.mode = self.menu_return_mode.take().unwrap_or(Mode::Normal);
                         self.menu = None;
                     }
                     KeyCode::Enter => self.execute_menu_choice(),
@@ -5448,12 +5576,6 @@ exit 0
         assert_eq!(app.file_changes_selected, 1);
         app.handle_key(key(KeyCode::Up));
         assert_eq!(app.file_changes_selected, 0);
-        app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.mode, Mode::ActionMenu);
-        app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.mode, Mode::Text);
-        app.handle_key(key(KeyCode::Esc));
-        assert_eq!(app.mode, Mode::Normal);
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.mode, Mode::ActionMenu);
         app.menu.as_mut().unwrap().index = 3;

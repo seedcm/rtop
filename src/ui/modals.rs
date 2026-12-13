@@ -490,7 +490,9 @@ pub fn action_menu(frame: &mut Frame, app: &App) {
     frame.render_widget(block, area);
     let mut lines: Vec<Line<'static>> = Vec::new();
     let width = inner.width.saturating_sub(2) as usize;
-    for (index, choice) in menu.choices.iter().enumerate() {
+    let visible = inner.height.saturating_sub(3).max(1) as usize;
+    let start = menu.index.saturating_sub(visible.saturating_sub(1));
+    for (index, choice) in menu.choices.iter().enumerate().skip(start).take(visible) {
         let style = if index == menu.index {
             theme.selected_style()
         } else {

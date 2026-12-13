@@ -203,6 +203,7 @@ pub struct FileBrowser {
     last_reload: Instant,
     pending_root: Option<Vec<String>>,
     pending_editor: Option<(PathBuf, bool)>,
+    pending_view: Option<PathBuf>,
     scope_roots: Vec<PathBuf>,
     dir_sizes: HashMap<PathBuf, (u64, bool, Instant)>,
     pub should_close: bool,
@@ -251,6 +252,7 @@ impl FileBrowser {
             last_reload: Instant::now(),
             pending_root: None,
             pending_editor: None,
+            pending_view: None,
             scope_roots: scopes,
             dir_sizes: HashMap::new(),
             should_close: false,
@@ -277,6 +279,10 @@ impl FileBrowser {
 
     pub fn take_editor_request(&mut self) -> Option<(PathBuf, bool)> {
         self.pending_editor.take()
+    }
+
+    pub fn take_view_request(&mut self) -> Option<PathBuf> {
+        self.pending_view.take()
     }
 
     pub fn visible(&self) -> &[FileEntry] {
@@ -824,7 +830,7 @@ impl FileBrowser {
             self.selected = 0;
             self.reload();
         } else {
-            self.set_status(format!("{} · {} 字节", entry.name, entry.size));
+            self.pending_view = Some(entry.path);
         }
     }
 
