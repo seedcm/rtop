@@ -75,7 +75,7 @@ fn system_card(frame: &mut Frame, area: Rect, hardware: &HardwareInfo, app: &App
             lines.push(Line::from(vec![
                 Span::styled(util::fit_width(label, 10), theme.muted_style()),
                 Span::styled(
-                    util::truncate_width(&value, width.saturating_sub(10)),
+                    util::marquee_width(&value, width.saturating_sub(10)),
                     theme.text_style(),
                 ),
             ]));
@@ -103,7 +103,7 @@ fn gpu_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let mut lines = Vec::new();
     for gpu in app.visible_gpus() {
         lines.push(Line::from(Span::styled(
-            util::truncate_width(&gpu.name, width),
+            util::marquee_width(&gpu.name, width),
             theme.text_style(),
         )));
         let mut meta = Vec::new();
@@ -115,7 +115,7 @@ fn gpu_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         }
         if !meta.is_empty() {
             lines.push(Line::from(Span::styled(
-                util::truncate_width(meta.join(" · "), width),
+                util::marquee_width(meta.join(" · "), width),
                 theme.muted_style(),
             )));
         }
@@ -247,7 +247,7 @@ fn block_detail(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let width = inner.width as usize;
     let mut lines = vec![
         Line::from(Span::styled(
-            util::truncate_width(&device.path, width),
+            util::marquee_width(&device.path, width),
             theme.accent_style(),
         )),
         block_line(tr(lang, "名称", "Name"), &device.name, width, theme),
@@ -379,7 +379,7 @@ fn block_detail(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         format!(":disk repair-windows {}", device.path),
     ] {
         lines.push(Line::from(Span::styled(
-            util::truncate_width(command, width),
+            util::marquee_width(command, width),
             theme.accent_style(),
         )));
     }
@@ -393,7 +393,7 @@ fn block_line(label: &str, value: impl Into<String>, width: usize, theme: &Theme
     Line::from(vec![
         Span::styled(util::fit_width(label, 12), theme.muted_style()),
         Span::styled(
-            util::truncate_width(value.into(), width.saturating_sub(12)),
+            util::marquee_width(value.into(), width.saturating_sub(12)),
             theme.text_style(),
         ),
     ])
@@ -446,7 +446,7 @@ fn block_table(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
                 tr(lang, "块设备", "Block devices"),
                 app.snapshot.hardware.block_devices.len(),
                 app.locked_label()
-                    .map(|label| format!(" · 🔒 {}", util::truncate_width(&label, 34)))
+                    .map(|label| format!(" · 🔒 {}", util::marquee_width(&label, 34)))
                     .unwrap_or_default()
             ),
             theme,
@@ -501,14 +501,14 @@ fn block_row(
     Row::new(vec![
         Cell::from(device.path.clone()),
         Cell::from(util::human_bytes(device.size_bytes)),
-        Cell::from(util::truncate_width(
+        Cell::from(util::marquee_width(
             device.model.as_deref().unwrap_or("—"),
             32,
         )),
-        Cell::from(util::truncate_width(&mount, 18)),
+        Cell::from(util::marquee_width(&mount, 18)),
         Cell::from(device.kind.clone()),
         Cell::from(device.fstype.clone().unwrap_or_else(|| "—".into())),
-        Cell::from(util::truncate_width(flags.join(" "), 9)),
+        Cell::from(util::marquee_width(flags.join(" "), 9)),
     ])
     .style(if selected {
         theme.selected_style()

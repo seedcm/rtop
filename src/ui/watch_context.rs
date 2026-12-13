@@ -26,25 +26,25 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, section: Section) {
             "{} · PID {} {}",
             tr(lang, "监视文件活动", "watched file activity"),
             activity.target_pid,
-            util::truncate_width(&activity.target_name, 24)
+            util::marquee_width(&activity.target_name, 24)
         ),
         Section::Network => format!(
             "{} · PID {} {}",
             tr(lang, "监视网络连接", "watched network"),
             activity.target_pid,
-            util::truncate_width(&activity.target_name, 24)
+            util::marquee_width(&activity.target_name, 24)
         ),
         Section::Services => format!(
             "{} · PID {} {}",
             tr(lang, "监视服务上下文", "watched services"),
             activity.target_pid,
-            util::truncate_width(&activity.target_name, 24)
+            util::marquee_width(&activity.target_name, 24)
         ),
         Section::Hardware => format!(
             "{} · PID {} {}",
             tr(lang, "进程硬件上下文", "watched hardware context"),
             activity.target_pid,
-            util::truncate_width(&activity.target_name, 24)
+            util::marquee_width(&activity.target_name, 24)
         ),
         _ => tr(lang, "监视上下文", "watch context").to_string(),
     };
@@ -83,7 +83,7 @@ fn disk_lines(
         lines.push(Line::from(vec![
             Span::styled(format!("{op:<2} "), theme.warn_style()),
             Span::styled(
-                util::truncate_width(path, width.saturating_sub(4)),
+                util::marquee_width(path, width.saturating_sub(4)),
                 theme.text_style(),
             ),
         ]));
@@ -108,7 +108,7 @@ fn disk_lines(
                 theme.muted_style(),
             ),
             Span::styled(
-                util::truncate_width(&event.detail, width.saturating_sub(10)),
+                util::marquee_width(&event.detail, width.saturating_sub(10)),
                 match event.kind {
                     ActivityKind::FileWrite => theme.warn_style(),
                     ActivityKind::FileClose => theme.muted_style(),
@@ -152,7 +152,7 @@ fn network_lines(
                 theme.info_style(),
             ),
             Span::styled(
-                util::truncate_width(
+                util::marquee_width(
                     format!(
                         "{} → {} [{}]",
                         connection.local, connection.remote, connection.state
@@ -174,7 +174,7 @@ fn network_lines(
             .take(max)
         {
             lines.push(Line::from(Span::styled(
-                util::truncate_width(&event.detail, width),
+                util::marquee_width(&event.detail, width),
                 theme.muted_style(),
             )));
         }
@@ -197,7 +197,7 @@ fn service_lines(
         lines.push(Line::from(vec![
             Span::styled("unit ", theme.info_style()),
             Span::styled(
-                util::truncate_width(unit, width.saturating_sub(5)),
+                util::marquee_width(unit, width.saturating_sub(5)),
                 theme.text_style(),
             ),
         ]));
@@ -209,7 +209,7 @@ fn service_lines(
         .take(max.saturating_sub(lines.len()))
     {
         lines.push(Line::from(Span::styled(
-            util::truncate_width(&event.detail, width),
+            util::marquee_width(&event.detail, width),
             theme.warn_style(),
         )));
     }
@@ -230,7 +230,7 @@ fn hardware_lines(
     let process = app.snapshot.process(activity.target_pid);
     if let Some(process) = process {
         lines.push(Line::from(Span::styled(
-            util::truncate_width(
+            util::marquee_width(
                 format!(
                     "CPU {:.1}% · RSS {} · threads {}",
                     process.cpu_percent,
@@ -263,7 +263,7 @@ fn hardware_lines(
             .map(|gpu| gpu.name.clone())
             .collect();
         lines.push(Line::from(Span::styled(
-            util::truncate_width(format!("GPU {}", names.join(", ")), width),
+            util::marquee_width(format!("GPU {}", names.join(", ")), width),
             theme.info_style(),
         )));
     }
@@ -282,7 +282,7 @@ fn hardware_lines(
     }
     if !mounts.is_empty() {
         lines.push(Line::from(Span::styled(
-            util::truncate_width(
+            util::marquee_width(
                 format!(
                     "mounts {}",
                     mounts.into_iter().collect::<Vec<_>>().join(", ")
@@ -304,7 +304,7 @@ fn hardware_lines(
         .collect();
     if !interfaces.is_empty() {
         lines.push(Line::from(Span::styled(
-            util::truncate_width(
+            util::marquee_width(
                 format!(
                     "net {}",
                     interfaces.into_iter().collect::<Vec<_>>().join(", ")

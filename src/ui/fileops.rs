@@ -81,7 +81,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 Row::new(vec![
                     Cell::from(timefmt::format_clock(entry.at)),
                     Cell::from(entry.operation(lang)),
-                    Cell::from(util::truncate_width(
+                    Cell::from(util::marquee_width(
                         entry.path.display().to_string(),
                         rows[1].width.saturating_sub(42) as usize,
                     )),
@@ -150,7 +150,7 @@ fn draw_metadata(frame: &mut Frame, area: Rect, state: &FileOpsState, app: &App,
         return;
     };
     lines.push(Line::from(Span::styled(
-        util::truncate_width(
+        util::marquee_width(
             entry.path.display().to_string(),
             area.width.saturating_sub(4) as usize,
         ),
@@ -219,7 +219,7 @@ fn draw_content(
         lines.push(Line::from(vec![
             Span::styled(prefix, color),
             Span::styled(
-                util::truncate_width(&line.text, area.width.saturating_sub(4) as usize),
+                util::marquee_width(&line.text, area.width.saturating_sub(4) as usize),
                 color,
             ),
         ]));

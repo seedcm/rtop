@@ -430,7 +430,7 @@ pub fn palette(frame: &mut Frame, app: &App) {
             tr(app.lang, help.summary_zh, help.summary_en)
         );
         lines.push(Line::from(Span::styled(
-            format!("{:<width$}", util::truncate_width(&text, width)),
+            format!("{:<width$}", util::marquee_width(&text, width)),
             style,
         )));
     }
@@ -496,7 +496,7 @@ pub fn action_menu(frame: &mut Frame, app: &App) {
             format!(
                 " {:<12} {}",
                 choice.label,
-                util::truncate_width(&choice.description, width.saturating_sub(13))
+                util::marquee_width(&choice.description, width.saturating_sub(13))
             ),
             style,
         )));
@@ -580,7 +580,7 @@ pub fn export(frame: &mut Frame, app: &App) {
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        util::truncate_width(
+        util::marquee_width(
             format!(
                 " {}: {}",
                 tr(app.lang, "目录", "directory"),
@@ -656,7 +656,7 @@ pub fn text_modal(frame: &mut Frame, app: &App) {
         .iter()
         .map(|line| {
             Line::from(Span::styled(
-                util::truncate_width(line, inner.width.saturating_sub(2) as usize),
+                util::marquee_width(line, inner.width.saturating_sub(2) as usize),
                 theme.text_style(),
             ))
         })

@@ -49,7 +49,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     };
     let lock = app
         .locked_label()
-        .map(|label| format!("🔒 {}  ·  ", util::truncate_width(&label, 34)))
+        .map(|label| format!("🔒 {}  ·  ", util::marquee_width(&label, 34)))
         .unwrap_or_default();
     let app_info = app
         .app_scope
@@ -58,7 +58,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
             format!(
                 "{} {} · {} {} · Esc {}  ·  ",
                 tr(lang, "应用", "app"),
-                util::truncate_width(&scope.app, 24),
+                util::marquee_width(&scope.app, 24),
                 app.process_view.len(),
                 tr(lang, "个", "total"),
                 tr(lang, "返回", "back")
@@ -73,14 +73,14 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
             tr(lang, "关联", "related"),
             app.process_view.len(),
             tr(lang, "筛选", "filter"),
-            util::truncate_width(&filter, 18),
+            util::marquee_width(&filter, 18),
             tr(lang, "Enter 详情 · x 操作", "Enter details · x actions")
         )
     } else {
         format!(
             "{lock}{app_info}{}: {}  ·  {}: {} {}  ·  {} {}/{}  ·  {}",
             tr(lang, "筛选", "filter"),
-            util::truncate_width(&filter, 24),
+            util::marquee_width(&filter, 24),
             tr(lang, "排序", "sort"),
             app.sort.label(lang),
             if app.sort_desc { "↓" } else { "↑" },
@@ -96,7 +96,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     };
     frame.render_widget(
         Paragraph::new(Span::styled(
-            util::truncate_width(&info, area.width as usize),
+            util::marquee_width(&info, area.width as usize),
             theme.muted_style(),
         )),
         rows_area[0],
@@ -115,7 +115,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         );
         frame.render_widget(
             Paragraph::new(Span::styled(
-                util::truncate_width(&banner, area.width as usize),
+                util::marquee_width(&banner, area.width as usize),
                 theme.watched_style(),
             )),
             rows_area[1],
@@ -152,7 +152,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         let mem = process.mem_percent(app.snapshot.total_memory());
         let mut cells = vec![
             Cell::from(process.pid.to_string()),
-            Cell::from(util::truncate_width(
+            Cell::from(util::marquee_width(
                 process.user.as_deref().unwrap_or("—"),
                 10,
             )),
@@ -223,7 +223,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         format!(
             "{} {} · {} {} · Esc {}",
             tr(lang, "应用", "app"),
-            util::truncate_width(&scope.app, 34),
+            util::marquee_width(&scope.app, 34),
             app.process_view.len(),
             tr(lang, "个进程", "processes"),
             tr(lang, "返回", "back")
@@ -232,7 +232,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         format!(
             "{} · {} · {} {}{watch_note}",
             tr(lang, "关联进程", "Related processes"),
-            util::truncate_width(locked.short_title(), 34),
+            util::marquee_width(locked.short_title(), 34),
             app.process_view.len(),
             tr(lang, "个", "total")
         )
@@ -308,7 +308,7 @@ fn window_cell(
             } else {
                 format!("{} · {}", window.class, window.title)
             };
-            util::truncate_width(&label, 16)
+            util::marquee_width(&label, 16)
         })
         .unwrap_or_else(|| "—".into())
 }
@@ -333,7 +333,7 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
     let mut lines: Vec<Line> = Vec::new();
     lines.push(Line::from(vec![
         Span::styled(
-            util::truncate_width(&process.name, width),
+            util::marquee_width(&process.name, width),
             theme.text_style().add_modifier(Modifier::BOLD),
         ),
         Span::styled(
@@ -362,7 +362,7 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
                 theme.muted_style(),
             ),
             Span::styled(
-                util::truncate_width(window.label(), width),
+                util::marquee_width(window.label(), width),
                 theme.text_style(),
             ),
         ]));
@@ -418,13 +418,13 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
     )));
     if let Some(exe) = &process.exe {
         lines.push(Line::from(Span::styled(
-            util::truncate_width(format!("EXE {exe}"), width),
+            util::marquee_width(format!("EXE {exe}"), width),
             theme.muted_style(),
         )));
     }
     if let Some(cwd) = &process.cwd {
         lines.push(Line::from(Span::styled(
-            util::truncate_width(format!("CWD {cwd}"), width),
+            util::marquee_width(format!("CWD {cwd}"), width),
             theme.muted_style(),
         )));
     }
@@ -457,11 +457,11 @@ fn wrap_text(text: &str, width: usize) -> Vec<String> {
         } else {
             format!("{current} {word}")
         };
-        if util::truncate_width(&candidate, width) != candidate {
+        if util::marquee_width(&candidate, width) != candidate {
             if !current.is_empty() {
                 lines.push(std::mem::take(&mut current));
             }
-            current = util::truncate_width(word, width);
+            current = util::marquee_width(word, width);
         } else {
             current = candidate;
         }

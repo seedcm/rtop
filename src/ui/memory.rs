@@ -86,7 +86,7 @@ fn draw_header(frame: &mut Frame, area: Rect, memory: &MemoryState, theme: &Them
             format!(
                 "PID {} · {} ",
                 memory.pid,
-                util::truncate_width(&memory.name, 28)
+                util::marquee_width(&memory.name, 28)
             ),
             theme.text_style(),
         ),
@@ -219,7 +219,7 @@ fn map_row(map: &MemoryMap, selected: bool, theme: &Theme) -> Row<'static> {
         Cell::from(format!("{:012x}-{:012x}", map.start, map.end)),
         Cell::from(map.perms.clone()),
         Cell::from(util::human_bytes(map.size())),
-        Cell::from(util::truncate_width(map.name(), 80)),
+        Cell::from(util::marquee_width(map.name(), 80)),
     ])
     .style(style)
 }
@@ -300,7 +300,7 @@ fn draw_scan(frame: &mut Frame, area: Rect, memory: &MemoryState, theme: &Theme,
     if let Some(error) = &memory.access_error {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
-            util::truncate_width(
+            util::marquee_width(
                 format!(
                     "{}: {error}",
                     tr(lang, "内存权限不可用", "Memory access unavailable")
@@ -417,8 +417,8 @@ fn draw_table(frame: &mut Frame, area: Rect, memory: &MemoryState, theme: &Theme
                 Cell::from(if entry.frozen { "❄" } else { " " }),
                 Cell::from(format!("{:#012x}", entry.address)),
                 Cell::from(entry.value_type.label()),
-                Cell::from(util::truncate_width(&entry.value, 24)),
-                Cell::from(util::truncate_width(&entry.description, 32)),
+                Cell::from(util::marquee_width(&entry.value, 24)),
+                Cell::from(util::marquee_width(&entry.description, 32)),
             ])
             .style(if selected {
                 theme.selected_style()
@@ -555,7 +555,7 @@ fn draw_status(frame: &mut Frame, area: Rect, memory: &MemoryState, theme: &Them
         ])
     } else {
         let mut spans = vec![Span::styled(
-            util::truncate_width(&memory.status, area.width.saturating_sub(2) as usize),
+            util::marquee_width(&memory.status, area.width.saturating_sub(2) as usize),
             theme.muted_style(),
         )];
         if memory.scanning {
