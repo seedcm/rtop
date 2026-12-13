@@ -128,6 +128,13 @@ rtop disk list             # 查看磁盘与分区
 - TUI 中按 <code>f</code> 开启焦点跟随时，会自动打开一个独立的 <code>rtop watch</code> 浮动窗口；再次按 <code>f</code> 关闭。小窗口只显示 <code>[watch] fields</code> 中列出的字段。
 - <code>rtop watch --list-fields</code> 列出全部字段；<code>rtop watch --fields process.cpu,gpu,battery</code> 可临时覆盖；窗口内 <code>p</code> 暂停、<code>r</code> 刷新、<code>f</code> 切换跟随/固定、<code>L</code> 语言、<code>T</code> 主题、<code>q</code> 退出。
 
+### 硬件与磁盘操作
+
+- 进入硬件分区，选中设备后按 <code>x</code>：可挂载/卸载；可移动、未挂载、非系统盘还可以格式化为 ext4/exFAT/FAT32/Btrfs，或输入 ISO/IMG 用 dd 写入 U 盘。
+- 格式化和 dd 会在新的终端窗口中通过 sudo 执行，便于输入密码、查看 dd 进度；完成后回到 rtop 按 <code>r</code> 刷新挂载状态。
+- 已挂载设备、系统盘、以及仍有分区挂载的整盘都会被拒绝；非可移动设备只能通过 CLI 的 <code>--force</code> 显式放行。
+- 建议先把 rtop 安装到固定路径（如 <code>~/.local/bin/rtop</code>）再执行 <code>rtop hotkey install</code>，因为绑定记录的是当前可执行文件路径。
+
 ### 命令面板
 
 输入 <code>:</code> 后，面板会列出匹配命令的用法与中英文说明，<code>Tab</code> 补全命令名，<code>Enter</code> 执行，<code>Esc</code> 关闭。常用：
