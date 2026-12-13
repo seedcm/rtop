@@ -158,7 +158,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     }
     if let Some(locked) = &app.locked {
         spans.push(Span::styled(
-            format!("  🔒 {}", util::truncate_width(locked.short_title(), 40)),
+            format!("  🔒 {}", util::marquee_width(locked.short_title(), 40)),
             theme.accent_style(),
         ));
     } else if let Some(pid) = app.watched_pid {
@@ -296,7 +296,7 @@ fn draw_warning(frame: &mut Frame, area: Rect, app: &App) {
     }
     frame.render_widget(
         Paragraph::new(Span::styled(
-            util::truncate_width(&text, area.width as usize),
+            util::marquee_width(&text, area.width as usize),
             theme.warn_style(),
         )),
         area,
@@ -384,6 +384,10 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
                 },
             ));
             hints.push(("F", tr(lang, "文件", "files")));
+            if app.watched_pid.is_none() && !app.is_locked() {
+                hints.push(("s", tr(lang, "保存变化", "save changes")));
+                hints.push(("S", tr(lang, "另存", "save as")));
+            }
             hints.push(("r", tr(lang, "刷新", "refresh")));
         }
         Section::Network => {
@@ -540,7 +544,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         Layout::horizontal([Constraint::Min(20), Constraint::Length(34)]).split(rows[status_index]);
     let (message, color) = if let Some(toast) = &app.toast {
         (
-            util::truncate_width(&toast.text, columns[0].width.saturating_sub(1) as usize),
+            util::marquee_width(&toast.text, columns[0].width.saturating_sub(1) as usize),
             theme.toast_color(toast.level),
         )
     } else if app.mode == Mode::Normal {

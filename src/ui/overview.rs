@@ -79,7 +79,7 @@ fn gpu_strip(
         let width = columns[index].width.saturating_sub(2) as usize;
         let mut lines = Vec::new();
         lines.push(Line::from(Span::styled(
-            util::truncate_width(&gpu.name, width.max(8)),
+            util::marquee_width(&gpu.name, width.max(8)),
             theme.accent_style(),
         )));
         let mut meta = Vec::new();
@@ -91,7 +91,7 @@ fn gpu_strip(
         }
         if !meta.is_empty() {
             lines.push(Line::from(Span::styled(
-                util::truncate_width(meta.join(" · "), width.max(8)),
+                util::marquee_width(meta.join(" · "), width.max(8)),
                 theme.muted_style(),
             )));
         }
@@ -125,7 +125,7 @@ fn gpu_strip(
             _ => format!("{} —", tr(lang, "显存", "VRAM")),
         };
         lines.push(Line::from(Span::styled(
-            util::truncate_width(vram, width.max(8)),
+            util::marquee_width(vram, width.max(8)),
             theme.muted_style(),
         )));
         frame.render_widget(Paragraph::new(lines), columns[index]);
@@ -147,7 +147,7 @@ fn cpu_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, theme
     let cpu = &snapshot.cpu;
     let mut lines: Vec<Line> = Vec::new();
     lines.push(Line::from(Span::styled(
-        util::truncate_width(&cpu.model, area.width.saturating_sub(4) as usize),
+        util::marquee_width(&cpu.model, area.width.saturating_sub(4) as usize),
         theme.text_style().add_modifier(Modifier::BOLD),
     )));
     let cores = format!(
@@ -298,19 +298,19 @@ fn system_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, th
     let width = area.width.saturating_sub(4) as usize;
     let mut lines = Vec::new();
     lines.push(Line::from(Span::styled(
-        util::truncate_width(&host.hostname, width),
+        util::marquee_width(&host.hostname, width),
         theme.text_style().add_modifier(Modifier::BOLD),
     )));
     lines.push(Line::from(Span::styled(
-        util::truncate_width(format!("{} {}", host.os_name, host.os_version), width),
+        util::marquee_width(format!("{} {}", host.os_name, host.os_version), width),
         theme.muted_style(),
     )));
     lines.push(Line::from(Span::styled(
-        util::truncate_width(format!("kernel {}", host.kernel), width),
+        util::marquee_width(format!("kernel {}", host.kernel), width),
         theme.muted_style(),
     )));
     lines.push(Line::from(Span::styled(
-        util::truncate_width(
+        util::marquee_width(
             format!(
                 "{} · {}",
                 host.arch,
@@ -329,18 +329,18 @@ fn system_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, th
         user_line.push_str(&format!(" · {}", host.desktop));
     }
     lines.push(Line::from(Span::styled(
-        util::truncate_width(user_line, width),
+        util::marquee_width(user_line, width),
         theme.muted_style(),
     )));
     lines.push(Line::from(Span::styled(
-        util::truncate_width(
+        util::marquee_width(
             format!("{} {}", tr(lang, "时区", "tz"), host.timezone),
             width,
         ),
         theme.muted_style(),
     )));
     lines.push(Line::from(Span::styled(
-        util::truncate_width(
+        util::marquee_width(
             format!(
                 "{} {}",
                 tr(lang, "启动", "boot"),
@@ -376,7 +376,7 @@ fn system_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, th
             .cloned()
             .unwrap_or_default();
         lines.push(Line::from(Span::styled(
-            util::truncate_width(
+            util::marquee_width(
                 format!(
                     "{} {} {}",
                     tr(lang, "网络", "net"),
@@ -388,7 +388,7 @@ fn system_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, th
             theme.accent_style(),
         )));
         lines.push(Line::from(Span::styled(
-            util::truncate_width(
+            util::marquee_width(
                 format!(
                     "↓ {}  ↑ {}",
                     util::human_rate(network.received_per_sec),
@@ -412,14 +412,14 @@ fn top_processes(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         format!(
             "{} · {} · {} {}",
             tr(lang, "关联进程", "Related processes"),
-            util::truncate_width(locked.short_title(), 30),
+            util::marquee_width(locked.short_title(), 30),
             app.process_view.len(),
             tr(lang, "个", "total")
         )
     } else {
         format!("{} · Top 8", tr(lang, "进程", "Processes"))
     };
-    let block = panel(util::truncate_width(&title, area.width as usize), theme);
+    let block = panel(util::marquee_width(&title, area.width as usize), theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let mut lines: Vec<Line> = Vec::new();
@@ -455,7 +455,7 @@ fn top_processes(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             Span::styled(
                 format!(
                     "{:<width$} ",
-                    util::truncate_width(&name, name_width.max(4)),
+                    util::marquee_width(&name, name_width.max(4)),
                     width = name_width.max(4)
                 ),
                 if is_main {
@@ -505,11 +505,11 @@ fn focus_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let mut lines = Vec::new();
     if let Some(locked) = &app.locked {
         lines.push(Line::from(Span::styled(
-            util::truncate_width(format!("🔒 {}", locked.short_title()), width),
+            util::marquee_width(format!("🔒 {}", locked.short_title()), width),
             theme.accent_style().add_modifier(Modifier::BOLD),
         )));
         lines.push(Line::from(Span::styled(
-            util::truncate_width(
+            util::marquee_width(
                 format!(
                     "PID {} · {} {}",
                     locked.pid,
@@ -540,13 +540,13 @@ fn focus_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             ]));
             if let Some(cwd) = &process.cwd {
                 lines.push(Line::from(Span::styled(
-                    util::truncate_width(format!("cwd {cwd}"), width),
+                    util::marquee_width(format!("cwd {cwd}"), width),
                     theme.muted_style(),
                 )));
             }
             if let Some(exe) = &process.exe {
                 lines.push(Line::from(Span::styled(
-                    util::truncate_width(format!("exe {exe}"), width),
+                    util::marquee_width(format!("exe {exe}"), width),
                     theme.muted_style(),
                 )));
             }
@@ -584,7 +584,7 @@ fn focus_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         .map(|focus| focus.label())
         .unwrap_or_else(|| tr(lang, "未检测到焦点窗口", "no focused window detected").to_string());
     lines.push(Line::from(Span::styled(
-        util::truncate_width(&focus_label, width),
+        util::marquee_width(&focus_label, width),
         theme.text_style(),
     )));
     if let Some(focus) = &app.snapshot.focus {
@@ -593,7 +593,7 @@ fn focus_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             .map(|pid| format!("PID {pid}"))
             .unwrap_or_else(|| "PID ?".into());
         lines.push(Line::from(Span::styled(
-            util::truncate_width(
+            util::marquee_width(
                 format!("{pid} · {} {}", tr(lang, "来源", "source"), focus.source),
                 width,
             ),
@@ -607,7 +607,7 @@ fn focus_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
                 theme.info_style(),
             ),
             Span::styled(
-                util::truncate_width(
+                util::marquee_width(
                     format!("PID {} {}", process.pid, process.name),
                     width.saturating_sub(6),
                 ),
@@ -656,7 +656,7 @@ fn load_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let width = area.width.saturating_sub(4) as usize;
     let mut lines = Vec::new();
     lines.push(Line::from(Span::styled(
-        util::truncate_width(
+        util::marquee_width(
             format!(
                 "{} {:.2} {:.2} {:.2}",
                 tr(lang, "负载", "load"),
@@ -669,7 +669,7 @@ fn load_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         theme.text_style(),
     )));
     lines.push(Line::from(Span::styled(
-        util::truncate_width(
+        util::marquee_width(
             format!(
                 "{} {}/{} · {} {}",
                 tr(lang, "可运行/线程", "runnable/threads"),
@@ -695,7 +695,7 @@ fn load_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             .take(3);
         for sensor in sensors {
             let mut spans = vec![Span::styled(
-                format!("{} ", util::truncate_width(&sensor.label, 16)),
+                format!("{} ", util::marquee_width(&sensor.label, 16)),
                 theme.muted_style(),
             )];
             spans.extend(bar_spans((sensor.value as f32).clamp(0.0, 100.0), 6, theme));

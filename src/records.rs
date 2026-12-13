@@ -11,6 +11,7 @@ use crate::timefmt;
 pub enum RecordKind {
     Activity,
     FileOps,
+    FileChanges,
 }
 
 impl RecordKind {
@@ -18,6 +19,7 @@ impl RecordKind {
         match self {
             Self::Activity => "activity",
             Self::FileOps => "fileops",
+            Self::FileChanges => "filechanges",
         }
     }
 }
@@ -88,6 +90,37 @@ pub fn save_activity(activity: &ActivityMonitor, path: &Path) -> Result<()> {
     Ok(())
 }
 
+pub fn save_file_changes(monitor: &crate::filemon::GlobalFileMonitor, path: &Path) -> Result<()> {
+    let events: Vec<_> = monitor
+        .events
+        .iter()
+        .map(|event| {
+            serde_json::json!({
+                "at": event.at,
+                "time": timefmt::format_ts(event.at),
+                "kind": format!("{:?}", event.kind),
+                "operation": event.kind.label(crate::i18n::Lang::Zh),
+                "pid": event.pid,
+                "app": event.app,
+                "process": event.process,
+                "path": event.path,
+                "name": event.name,
+                "size": event.size,
+                "is_dir": event.is_dir,
+            })
+        })
+        .collect();
+    let value = serde_json::json!({
+        "schema": 1,
+        "kind": "filechanges",
+        "generated_at": timefmt::now(),
+        "generated": timefmt::format_ts(timefmt::now()),
+        "events": events,
+    });
+    std::fs::write(path, serde_json::to_string_pretty(&value)?)?;
+    Ok(())
+}
+
 pub fn save_fileops(state: &FileOpsState, activity: &ActivityMonitor, path: &Path) -> Result<()> {
     let entries: Vec<_> = state
         .entries
@@ -153,12 +186,36 @@ pub fn save(
             let state = fileops.ok_or_else(|| Error::invalid("no file operation records"))?;
             save_fileops(state, activity, path)
         }
+        RecordKind::FileChanges => Err(Error::invalid("file changes require the global monitor")),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_changes_record_is_written_as_json() {
+        let path =
+            std::env::temp_dir().join(format!("rtop-filechanges-{}.json", std::process::id()));
+        let mut monitor = crate::filemon::GlobalFileMonitor::new();
+        monitor.events.push(crate::filemon::GlobalFileEvent {
+            at: timefmt::now(),
+            kind: crate::filemon::GlobalFileKind::Create,
+            pid: 7,
+            app: "demo".into(),
+            process: "demo-proc".into(),
+            path: "/tmp/demo.txt".into(),
+            name: "demo.txt".into(),
+            size: 12,
+            is_dir: false,
+        });
+        save_file_changes(&monitor, &path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"process\": \"demo-proc\""));
+        assert!(text.contains("demo.txt"));
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn activity_record_is_written_as_json() {

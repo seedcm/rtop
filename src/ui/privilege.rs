@@ -52,8 +52,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
         rows.push(Row::new(vec![
             Cell::from(Span::styled(item.status.label(lang), color)),
             Cell::from(item.label.clone()),
-            Cell::from(util::truncate_width(&item.detail, 70)),
-            Cell::from(util::truncate_width(&item.action, 55)),
+            Cell::from(util::marquee_width(&item.detail, 70)),
+            Cell::from(util::marquee_width(&item.action, 55)),
         ]));
     }
     let table = Table::new(

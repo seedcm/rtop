@@ -3032,6 +3032,7 @@ impl App {
                 .as_ref()
                 .map(|activity| activity.target_pid)
                 .or(self.watched_pid),
+            crate::records::RecordKind::FileChanges => Some(0),
         }
     }
 
@@ -3054,9 +3055,24 @@ impl App {
                 return;
             }
         };
+        if kind == crate::records::RecordKind::FileChanges {
+            match crate::records::save_file_changes(&self.file_changes, &path) {
+                Ok(()) => self.toast_info(format!(
+                    "{}: {}",
+                    tr(self.lang, "记录已保存", "Records saved"),
+                    path.display()
+                )),
+                Err(error) => self.toast_error(format!(
+                    "{}: {error}",
+                    tr(self.lang, "记录保存失败", "Could not save records")
+                )),
+            }
+            return;
+        }
         let activity = match kind {
             crate::records::RecordKind::Activity => self.activity.as_ref(),
             crate::records::RecordKind::FileOps => self.watch_activity.as_ref(),
+            crate::records::RecordKind::FileChanges => None,
         };
         let Some(activity) = activity else {
             self.toast_warn(tr(self.lang, "没有可保存的记录", "No records to save"));
@@ -4434,7 +4450,20 @@ impl App {
             KeyCode::Char('7') => self.set_section(Section::Hardware),
             KeyCode::Char('/') => self.open_filter(),
             KeyCode::Char('c') => self.clear_filter(),
-            KeyCode::Char('s') => self.cycle_sort(),
+            KeyCode::Char('s') => {
+                if self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked()
+                {
+                    self.save_default_records(crate::records::RecordKind::FileChanges);
+                } else {
+                    self.cycle_sort();
+                }
+            }
+            KeyCode::Char('S') => {
+                if self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked()
+                {
+                    self.prompt_save_records(crate::records::RecordKind::FileChanges, Mode::Normal);
+                }
+            }
             KeyCode::Char('v') => self.toggle_sort_direction(),
             KeyCode::Char('x') => self.open_action_menu(),
             KeyCode::Char('m') => self.open_memory(),
