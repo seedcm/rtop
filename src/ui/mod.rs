@@ -65,7 +65,16 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     let show_stats = area.height >= 14;
     let show_warning = !app.snapshot.warnings.is_empty() && area.height >= 17;
-    let footer_height = if area.height >= 12 { 2 } else { 1 };
+    let hints = hints_for(app);
+    let hint_rows = if area.height >= 12 {
+        hint_chunks(&hints, area.width.saturating_sub(2) as usize)
+            .len()
+            .min(area.height.saturating_sub(9).clamp(1, 4) as usize)
+            .max(1)
+    } else {
+        1
+    };
+    let footer_height = hint_rows as u16 + u16::from(area.height >= 12);
 
     let mut constraints = vec![Constraint::Length(1), Constraint::Length(1)];
     if show_stats {
@@ -321,109 +330,6 @@ fn draw_section(frame: &mut Frame, area: Rect, app: &mut App) {
     }
 }
 
-fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
-    let theme = Theme::new(app.dark);
-    let lang = app.lang;
-    let rows = Layout::vertical(if area.height >= 2 {
-        vec![Constraint::Length(1), Constraint::Length(1)]
-    } else {
-        vec![Constraint::Length(1)]
-    })
-    .split(area);
-
-    let hints = match app.mode {
-        Mode::Normal => normal_hints(app),
-        Mode::Palette => vec![
-            ("Tab", tr(lang, "补全", "complete")),
-            ("Enter", tr(lang, "执行", "run")),
-            ("Esc", tr(lang, "关闭", "close")),
-        ],
-        Mode::Filter => vec![
-            ("Enter", tr(lang, "应用", "apply")),
-            ("Esc", tr(lang, "取消", "cancel")),
-            ("↑↓", tr(lang, "选择", "select")),
-        ],
-        Mode::Help | Mode::Text => vec![
-            ("↑↓", tr(lang, "滚动", "scroll")),
-            ("Esc", tr(lang, "关闭", "close")),
-        ],
-        Mode::ActionMenu => vec![
-            ("↑↓", tr(lang, "选择", "select")),
-            ("Enter", tr(lang, "执行", "run")),
-            ("Esc", tr(lang, "关闭", "close")),
-        ],
-        Mode::Confirm => vec![
-            ("y/Enter", tr(lang, "确认", "confirm")),
-            ("n/Esc", tr(lang, "取消", "cancel")),
-        ],
-        Mode::Export => vec![
-            ("↑↓", tr(lang, "选择格式", "choose format")),
-            ("Enter", tr(lang, "导出", "export")),
-            ("Esc", tr(lang, "取消", "cancel")),
-        ],
-        Mode::Input => vec![
-            ("Enter", tr(lang, "确认", "confirm")),
-            ("Esc", tr(lang, "取消", "cancel")),
-        ],
-        Mode::Instances => vec![
-            ("↑↓", tr(lang, "选择", "select")),
-            ("p", tr(lang, "暂停/恢复", "pause/resume")),
-            ("m", tr(lang, "最小化/恢复", "minimize/restore")),
-            ("x", tr(lang, "关闭", "close")),
-            ("r", tr(lang, "刷新", "refresh")),
-            ("Esc", tr(lang, "关闭", "close")),
-        ],
-        Mode::Memory | Mode::Files | Mode::Activity | Mode::Privilege | Mode::FileOps => vec![],
-    };
-    frame.render_widget(Paragraph::new(hint_line(&hints, &theme)), rows[0]);
-
-    if rows.len() > 1 {
-        let columns =
-            Layout::horizontal([Constraint::Min(20), Constraint::Length(34)]).split(rows[1]);
-        let (message, color) = if let Some(toast) = &app.toast {
-            (
-                util::truncate_width(&toast.text, columns[0].width.saturating_sub(1) as usize),
-                theme.toast_color(toast.level),
-            )
-        } else if app.mode == Mode::Normal {
-            (
-                tr(
-                    lang,
-                    "按 : 输入命令 · 按 ? 查看全部按键与命令说明",
-                    "Press : for commands · ? for all keys and command help",
-                )
-                .to_string(),
-                theme.muted,
-            )
-        } else {
-            (String::new(), theme.muted)
-        };
-        frame.render_widget(
-            Paragraph::new(Span::styled(message, Style::new().fg(color))),
-            columns[0],
-        );
-        let status = format!(
-            "{}{} · {} {} · {} {} · {}ms",
-            if app.lang == Lang::Zh { "中文" } else { "EN" },
-            if app.paused {
-                tr(lang, " · 暂停", " · paused")
-            } else {
-                ""
-            },
-            app.process_view.len(),
-            tr(lang, "进程", "proc"),
-            app.service_view.len(),
-            tr(lang, "服务", "svc"),
-            app.last_sample_ms
-        );
-        frame.render_widget(
-            Paragraph::new(Span::styled(status, theme.muted_style()))
-                .alignment(ratatui::layout::Alignment::Right),
-            columns[1],
-        );
-    }
-}
-
 fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     let section = app.section;
     let lang = app.lang;
@@ -518,6 +424,182 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     hints.push(("?", tr(lang, "帮助", "help")));
     hints.push(("q", tr(lang, "退出", "quit")));
     hints
+}
+
+fn hints_for(app: &App) -> Vec<(&'static str, &'static str)> {
+    let lang = app.lang;
+    match app.mode {
+        Mode::Normal => normal_hints(app),
+        Mode::Palette => vec![
+            ("Tab", tr(lang, "补全", "complete")),
+            ("Enter", tr(lang, "执行", "run")),
+            ("Esc", tr(lang, "关闭", "close")),
+        ],
+        Mode::Filter => vec![
+            ("Enter", tr(lang, "应用", "apply")),
+            ("Esc", tr(lang, "取消", "cancel")),
+            ("↑↓", tr(lang, "选择", "select")),
+        ],
+        Mode::Help | Mode::Text => vec![
+            ("↑↓", tr(lang, "滚动", "scroll")),
+            ("Esc", tr(lang, "关闭", "close")),
+        ],
+        Mode::ActionMenu => vec![
+            ("↑↓", tr(lang, "选择", "select")),
+            ("Enter", tr(lang, "执行", "run")),
+            ("Esc", tr(lang, "关闭", "close")),
+        ],
+        Mode::Confirm => vec![
+            ("y/Enter", tr(lang, "确认", "confirm")),
+            ("n/Esc", tr(lang, "取消", "cancel")),
+        ],
+        Mode::Export => vec![
+            ("↑↓", tr(lang, "选择格式", "choose format")),
+            ("Enter", tr(lang, "导出", "export")),
+            ("Esc", tr(lang, "取消", "cancel")),
+        ],
+        Mode::Input => vec![
+            ("Enter", tr(lang, "确认", "confirm")),
+            ("Esc", tr(lang, "取消", "cancel")),
+        ],
+        Mode::Instances => vec![
+            ("↑↓", tr(lang, "选择", "select")),
+            ("p", tr(lang, "暂停/恢复", "pause/resume")),
+            ("m", tr(lang, "最小化/恢复", "minimize/restore")),
+            ("x", tr(lang, "关闭", "close")),
+            ("r", tr(lang, "刷新", "refresh")),
+            ("Esc", tr(lang, "关闭", "close")),
+        ],
+        Mode::Memory | Mode::Files | Mode::Activity | Mode::Privilege | Mode::FileOps => vec![],
+    }
+}
+
+fn hint_item_width(key: &str, description: &str) -> usize {
+    UnicodeWidthStr::width(key)
+        .saturating_add(UnicodeWidthStr::width(description))
+        .saturating_add(3)
+}
+
+fn hint_chunks(
+    hints: &[(&'static str, &'static str)],
+    width: usize,
+) -> Vec<Vec<(&'static str, &'static str)>> {
+    let width = width.max(1);
+    let mut chunks: Vec<Vec<(&'static str, &'static str)>> = Vec::new();
+    let mut current: Vec<(&'static str, &'static str)> = Vec::new();
+    let mut used = 0usize;
+    for &(key, description) in hints {
+        let item = hint_item_width(key, description);
+        let separator = usize::from(!current.is_empty()) * 3;
+        if !current.is_empty() && used.saturating_add(separator).saturating_add(item) > width {
+            chunks.push(std::mem::take(&mut current));
+            used = 0;
+        }
+        if !current.is_empty() {
+            used = used.saturating_add(3);
+        }
+        current.push((key, description));
+        used = used.saturating_add(item);
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = Theme::new(app.dark);
+    let lang = app.lang;
+    let hints = hints_for(app);
+    let chunks = hint_chunks(&hints, area.width.saturating_sub(2) as usize);
+    let status_row = area.height > 1;
+    let max_hint_rows = area.height.saturating_sub(u16::from(status_row)) as usize;
+    let hint_rows = chunks.len().min(max_hint_rows.max(1));
+    let mut constraints: Vec<Constraint> = (0..hint_rows).map(|_| Constraint::Length(1)).collect();
+    if status_row {
+        constraints.push(Constraint::Length(1));
+    }
+    let rows = Layout::vertical(constraints).split(area);
+    for (index, chunk) in chunks.iter().take(hint_rows).enumerate() {
+        frame.render_widget(Paragraph::new(hint_line(chunk, &theme)), rows[index]);
+    }
+    if !status_row {
+        return;
+    }
+    let status_index = rows.len().saturating_sub(1);
+    let columns =
+        Layout::horizontal([Constraint::Min(20), Constraint::Length(34)]).split(rows[status_index]);
+    let (message, color) = if let Some(toast) = &app.toast {
+        (
+            util::truncate_width(&toast.text, columns[0].width.saturating_sub(1) as usize),
+            theme.toast_color(toast.level),
+        )
+    } else if app.mode == Mode::Normal {
+        (
+            tr(
+                lang,
+                "按 : 输入命令 · 按 ? 查看全部按键与命令说明",
+                "Press : for commands · ? for all keys and command help",
+            )
+            .to_string(),
+            theme.muted,
+        )
+    } else {
+        (String::new(), theme.muted)
+    };
+    frame.render_widget(
+        Paragraph::new(Span::styled(message, Style::new().fg(color))),
+        columns[0],
+    );
+    let status = format!(
+        "{}{} · {} {} · {} {} · {}ms",
+        if app.lang == Lang::Zh { "中文" } else { "EN" },
+        if app.paused {
+            tr(lang, " · 暂停", " · paused")
+        } else {
+            ""
+        },
+        app.process_view.len(),
+        tr(lang, "进程", "proc"),
+        app.service_view.len(),
+        tr(lang, "服务", "svc"),
+        app.last_sample_ms
+    );
+    frame.render_widget(
+        Paragraph::new(Span::styled(status, theme.muted_style()))
+            .alignment(ratatui::layout::Alignment::Right),
+        columns[1],
+    );
+}
+
+/// Wrap an already-joined shortcut string on " · " boundaries.
+pub fn wrap_hint_text(width: usize, text: &str) -> Vec<String> {
+    let width = width.max(1);
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for item in text.split(" · ") {
+        let separator = if current.is_empty() { 0 } else { 3 };
+        let item_width = UnicodeWidthStr::width(item);
+        if !current.is_empty()
+            && UnicodeWidthStr::width(current.as_str()) + separator + item_width > width
+        {
+            lines.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push_str(" · ");
+        }
+        current.push_str(item);
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    for line in &mut lines {
+        *line = util::truncate_width(line.as_str(), width);
+    }
+    lines
 }
 
 fn hint_line(hints: &[(&str, &str)], theme: &Theme) -> Line<'static> {
@@ -1066,6 +1148,20 @@ mod render_tests {
         assert_eq!(app.hit.tabs.len(), 7);
         assert!(app.hit.rows.is_some());
         assert!(app.hit.row_count >= 1);
+    }
+
+    #[test]
+    fn hint_chunks_wrap_to_narrow_width() {
+        let hints = vec![
+            ("Enter", "open details"),
+            ("w", "watch toggle"),
+            ("W", "lock popup"),
+            ("i", "file operations"),
+            ("q", "quit"),
+        ];
+        let chunks = hint_chunks(&hints, 24);
+        assert!(chunks.len() > 1);
+        assert!(chunks.iter().all(|chunk| !chunk.is_empty()));
     }
 
     #[test]

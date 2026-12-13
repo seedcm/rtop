@@ -13,7 +13,7 @@ use crate::i18n::tr;
 use crate::{timefmt, util};
 
 use super::theme::Theme;
-use super::{header_row, panel};
+use super::{header_row, panel, wrap_hint_text};
 
 pub fn draw(frame: &mut Frame, app: &App) {
     let Some(state) = app.fileops.as_ref() else {
@@ -25,12 +25,19 @@ pub fn draw(frame: &mut Frame, app: &App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
     let area = frame.area();
+    let hint_text = tr(
+        lang,
+        "↑↓ 选择 · PgUp/PgDn 内容 · Enter 内容差异 · s 保存 · S 另存 · O 新窗口 · R 刷新 · Esc 关闭",
+        "↑↓ select · PgUp/PgDn content · Enter content diff · s save · S save as · O new window · R refresh · Esc close",
+    );
+    let hint_lines = wrap_hint_text(area.width.saturating_sub(2) as usize, hint_text);
+    let footer_height = (hint_lines.len() as u16 + 1).min(4).max(2);
     let rows = Layout::vertical([
         Constraint::Length(1),
         Constraint::Percentage(38),
         Constraint::Length(5),
         Constraint::Min(5),
-        Constraint::Length(2),
+        Constraint::Length(footer_height),
     ])
     .split(area);
     frame.render_widget(
@@ -117,14 +124,12 @@ pub fn draw(frame: &mut Frame, app: &App) {
     draw_metadata(frame, rows[2], state, app, &theme);
     draw_content(frame, rows[3], state, &theme, lang);
     frame.render_widget(
-        Paragraph::new(vec![Line::from(Span::styled(
-            tr(
-                lang,
-                "↑↓ 选择 · PgUp/PgDn 内容 · Enter 内容差异 · O 新窗口打开路径 · R 刷新 · Esc 关闭",
-                "↑↓ select · PgUp/PgDn content · Enter content diff · O open path in new window · R refresh · Esc close",
-            ),
-            theme.info_style(),
-        ))]),
+        Paragraph::new(
+            hint_lines
+                .iter()
+                .map(|line| Line::from(Span::styled(line.clone(), theme.info_style())))
+                .collect::<Vec<_>>(),
+        ),
         rows[4],
     );
 }

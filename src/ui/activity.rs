@@ -11,7 +11,7 @@ use crate::i18n::tr;
 use crate::util;
 
 use super::theme::Theme;
-use super::{header_row, panel};
+use super::{header_row, panel, wrap_hint_text};
 
 pub fn draw(frame: &mut Frame, app: &App) {
     let Some(activity) = app.activity.as_ref() else {
@@ -20,10 +20,19 @@ pub fn draw(frame: &mut Frame, app: &App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
     let area = frame.area();
+    let hint_text = tr(
+        lang,
+        "p 暂停/继续 · c 清空 · s 保存 · S 另存 · D 深度文件审计 · N 网络抓包 · E eBPF · ↑↓ 滚动 · r 采样 · Esc/A 关闭",
+        "p pause/resume · c clear · s save · S save as · D deep file audit · N network capture · E eBPF · ↑↓ scroll · r sample · Esc/A close",
+    );
+    let hint_lines = wrap_hint_text(area.width.saturating_sub(2) as usize, hint_text);
+    let footer_height = (hint_lines.len() as u16 + 1)
+        .min(area.height.saturating_sub(6))
+        .max(2);
     let chunks = Layout::vertical([
         Constraint::Length(2),
         Constraint::Min(4),
-        Constraint::Length(2),
+        Constraint::Length(footer_height),
     ])
     .split(area);
     let state = if activity.paused {
@@ -100,24 +109,18 @@ pub fn draw(frame: &mut Frame, app: &App) {
     ));
     frame.render_widget(table, chunks[1]);
 
-    let footer = vec![
-        Line::from(Span::styled(
-            tr(
-                lang,
-                "p 暂停/继续 · c 清空 · D 深度文件审计 · N 网络抓包 · E eBPF syscall · ↑↓ 滚动 · r 采样 · Esc/A 关闭",
-                "p pause/resume · c clear · D deep file audit · N network capture · E eBPF syscall (sudo) · ↑↓ scroll · r sample · Esc/A close",
-            ),
-            theme.info_style(),
-        )),
-        Line::from(Span::styled(
-            tr(
-                lang,
-                "局限：轮询只能看到采样时仍打开的文件；瞬时 open/read/write、完整 HTTPS URL 需深度审计。",
-                "Limits: polling sees files open at sample time; transient open/read/write and full HTTPS URLs need deep audit.",
-            ),
-            theme.muted_style(),
-        )),
-    ];
+    let mut footer: Vec<Line> = hint_lines
+        .iter()
+        .map(|line| Line::from(Span::styled(line.clone(), theme.info_style())))
+        .collect();
+    footer.push(Line::from(Span::styled(
+        tr(
+            lang,
+            "局限：轮询只能看到采样时仍打开的文件；瞬时 open/read/write、完整 HTTPS URL 需深度审计。",
+            "Limits: polling sees files open at sample time; transient open/read/write and full HTTPS URLs need deep audit.",
+        ),
+        theme.muted_style(),
+    )));
     frame.render_widget(Paragraph::new(footer), chunks[2]);
 }
 

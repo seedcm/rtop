@@ -295,7 +295,14 @@ pub enum PendingKind {
 
 #[derive(Debug, Clone)]
 pub enum InputPurpose {
-    DiskImage { device: String, label: String },
+    DiskImage {
+        device: String,
+        label: String,
+    },
+    SaveRecords {
+        kind: crate::records::RecordKind,
+        return_mode: Mode,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -2857,10 +2864,26 @@ impl App {
         };
         match key.code {
             KeyCode::Esc | KeyCode::Char('A') | KeyCode::Char('q') => {
+                let stopped = activity.stop_helpers();
                 self.activity = None;
                 self.mode = Mode::Normal;
+                if stopped {
+                    self.toast_info(tr(
+                        self.lang,
+                        "已关闭审计窗口并停止 helper",
+                        "Closed audit windows and stopped helpers",
+                    ));
+                }
             }
             KeyCode::Char('p') => activity.toggle_pause(),
+            KeyCode::Char('s') => {
+                let kind = crate::records::RecordKind::Activity;
+                self.save_default_records(kind);
+            }
+            KeyCode::Char('S') => {
+                let kind = crate::records::RecordKind::Activity;
+                self.prompt_save_records(kind, Mode::Activity);
+            }
             KeyCode::Char('N') => {
                 if activity.netcap_active() {
                     self.toast_info(tr(
@@ -2883,7 +2906,8 @@ impl App {
                         &output,
                         self.lang,
                     ) {
-                        Ok(_) => {
+                        Ok(terminal) => {
+                            activity.set_net_terminal(terminal);
                             activity.attach_netcap(output);
                             self.toast_info(tr(
                                 self.lang,
@@ -2920,7 +2944,8 @@ impl App {
                         &output,
                         self.lang,
                     ) {
-                        Ok(_) => {
+                        Ok(terminal) => {
+                            activity.set_ebpf_terminal(terminal);
                             activity.attach_ebpf(output);
                             self.toast_info(tr(
                                 self.lang,
@@ -2957,7 +2982,8 @@ impl App {
                         &output,
                         self.lang,
                     ) {
-                        Ok(_) => {
+                        Ok(terminal) => {
+                            activity.set_deep_terminal(terminal);
                             activity.attach_deep(output);
                             self.toast_info(tr(
                                 self.lang,
@@ -2990,6 +3016,84 @@ impl App {
             _ => {}
         }
         false
+    }
+
+    fn record_pid(&self, kind: crate::records::RecordKind) -> Option<u32> {
+        match kind {
+            crate::records::RecordKind::Activity => self
+                .activity
+                .as_ref()
+                .map(|activity| activity.target_pid)
+                .or(self.watched_pid),
+            crate::records::RecordKind::FileOps => self
+                .watch_activity
+                .as_ref()
+                .map(|activity| activity.target_pid)
+                .or(self.watched_pid),
+        }
+    }
+
+    fn save_records_to(
+        &mut self,
+        kind: crate::records::RecordKind,
+        requested: Option<&std::path::Path>,
+    ) {
+        let Some(pid) = self.record_pid(kind) else {
+            self.toast_warn(tr(self.lang, "没有可保存的记录", "No records to save"));
+            return;
+        };
+        let path = match crate::records::resolve_path(kind, pid, requested) {
+            Ok(path) => path,
+            Err(error) => {
+                self.toast_error(format!(
+                    "{}: {error}",
+                    tr(self.lang, "无法创建保存路径", "Cannot create save path")
+                ));
+                return;
+            }
+        };
+        let activity = match kind {
+            crate::records::RecordKind::Activity => self.activity.as_ref(),
+            crate::records::RecordKind::FileOps => self.watch_activity.as_ref(),
+        };
+        let Some(activity) = activity else {
+            self.toast_warn(tr(self.lang, "没有可保存的记录", "No records to save"));
+            return;
+        };
+        match crate::records::save(kind, activity, self.fileops.as_ref(), &path) {
+            Ok(()) => self.toast_info(format!(
+                "{}: {}",
+                tr(self.lang, "记录已保存", "Records saved"),
+                path.display()
+            )),
+            Err(error) => self.toast_error(format!(
+                "{}: {error}",
+                tr(self.lang, "记录保存失败", "Could not save records")
+            )),
+        }
+    }
+
+    fn save_default_records(&mut self, kind: crate::records::RecordKind) {
+        self.save_records_to(kind, None);
+    }
+
+    fn prompt_save_records(&mut self, kind: crate::records::RecordKind, return_mode: Mode) {
+        let Some(pid) = self.record_pid(kind) else {
+            self.toast_warn(tr(self.lang, "没有可保存的记录", "No records to save"));
+            return;
+        };
+        let Ok(path) = crate::records::default_path(kind, pid) else {
+            self.toast_error(tr(
+                self.lang,
+                "无法创建默认保存目录",
+                "Cannot create default save directory",
+            ));
+            return;
+        };
+        self.input = TextInput::new(&path.display().to_string());
+        self.input_title = tr(self.lang, "保存记录路径", "Save records to").to_string();
+        self.input_purpose = Some(InputPurpose::SaveRecords { kind, return_mode });
+        self.mode = Mode::Input;
     }
 
     pub fn open_fileops(&mut self) {
@@ -3060,6 +3164,14 @@ impl App {
                 state.content = None;
             }
             KeyCode::Enter => state.toggle_content(),
+            KeyCode::Char('s') => {
+                let kind = crate::records::RecordKind::FileOps;
+                self.save_default_records(kind);
+            }
+            KeyCode::Char('S') => {
+                let kind = crate::records::RecordKind::FileOps;
+                self.prompt_save_records(kind, Mode::FileOps);
+            }
             KeyCode::Char('r') | KeyCode::Char('R') => {
                 self.ensure_watch_activity();
                 if let Some(activity) = self.watch_activity.as_ref() {
@@ -4223,12 +4335,31 @@ impl App {
             Mode::Input => {
                 match key.code {
                     KeyCode::Esc => {
-                        self.mode = Mode::Normal;
-                        self.input_purpose = None;
+                        if let Some(InputPurpose::SaveRecords { return_mode, .. }) =
+                            self.input_purpose.take()
+                        {
+                            self.mode = return_mode;
+                        } else {
+                            self.mode = Mode::Normal;
+                        }
                     }
                     KeyCode::Enter => {
                         let value = self.input.value.trim().to_string();
-                        if value.is_empty() {
+                        if let Some(InputPurpose::SaveRecords { kind, return_mode }) =
+                            self.input_purpose.take()
+                        {
+                            self.mode = return_mode;
+                            if value.is_empty() {
+                                self.toast_warn(tr(
+                                    self.lang,
+                                    "保存路径不能为空",
+                                    "Save path cannot be empty",
+                                ));
+                            } else {
+                                let path = std::path::PathBuf::from(value);
+                                self.save_records_to(kind, Some(&path));
+                            }
+                        } else if value.is_empty() {
                             self.toast_warn(tr(
                                 self.lang,
                                 "请输入 ISO/IMG 镜像路径",

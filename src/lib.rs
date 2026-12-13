@@ -38,6 +38,7 @@ pub mod nm_dbus;
 pub mod nvml;
 pub mod partops;
 pub mod privilege;
+pub mod records;
 pub mod report;
 pub mod service;
 pub mod systemd;

@@ -96,6 +96,9 @@ pub struct ActivityMonitor {
     net_offset: u64,
     pub ebpf_output: Option<PathBuf>,
     ebpf_offset: u64,
+    deep_terminal: Option<u32>,
+    net_terminal: Option<u32>,
+    ebpf_terminal: Option<u32>,
 }
 
 impl ActivityMonitor {
@@ -123,6 +126,9 @@ impl ActivityMonitor {
             net_offset: 0,
             ebpf_output: None,
             ebpf_offset: 0,
+            deep_terminal: None,
+            net_terminal: None,
+            ebpf_terminal: None,
         }
     }
 
@@ -162,6 +168,65 @@ impl ActivityMonitor {
             Some(self.target_pid),
             format!("深度文件审计已请求（sudo）：{}", path.display()),
         );
+    }
+
+    pub fn set_deep_terminal(&mut self, pid: u32) {
+        self.deep_terminal = Some(pid);
+    }
+
+    pub fn set_net_terminal(&mut self, pid: u32) {
+        self.net_terminal = Some(pid);
+    }
+
+    pub fn set_ebpf_terminal(&mut self, pid: u32) {
+        self.ebpf_terminal = Some(pid);
+    }
+
+    pub fn stop_helpers(&mut self) -> bool {
+        let outputs: Vec<String> = [
+            self.deep_output.clone(),
+            self.net_output.clone(),
+            self.ebpf_output.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|path| path.display().to_string())
+        .collect();
+        let mut stopped = false;
+        for pid in [self.deep_terminal, self.net_terminal, self.ebpf_terminal]
+            .into_iter()
+            .flatten()
+        {
+            #[cfg(unix)]
+            {
+                let rc = unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+                if rc == 0 {
+                    stopped = true;
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = pid;
+            }
+        }
+        self.deep_terminal = None;
+        self.net_terminal = None;
+        self.ebpf_terminal = None;
+        self.deep_output = None;
+        self.net_output = None;
+        self.ebpf_output = None;
+        #[cfg(target_os = "linux")]
+        for output in outputs {
+            // The terminal is normally enough (PTY SIGHUP), but a root helper
+            // can survive if the emulator detaches. The sudo timestamp is warm
+            // from the authorization window; -n never prompts unexpectedly.
+            let _ = std::process::Command::new("sudo")
+                .args(["-n", "pkill", "-TERM", "-f", &output])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+        stopped
     }
 
     pub fn deep_active(&self) -> bool {
@@ -775,6 +840,12 @@ fn stat_path(path: &std::path::Path) -> Option<(u64, u64)> {
     Some((metadata.len(), modified))
 }
 
+impl Drop for ActivityMonitor {
+    fn drop(&mut self) {
+        self.stop_helpers();
+    }
+}
+
 fn is_service_command(command: &str) -> bool {
     (command.contains("systemctl") || command.contains("service "))
         && (command.contains(" stop ")
@@ -787,6 +858,20 @@ fn is_service_command(command: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_helpers_terminates_terminal_process() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let mut monitor = ActivityMonitor::new(1, "test".into());
+        monitor.set_deep_terminal(child.id());
+        assert!(monitor.stop_helpers());
+        let status = child.wait().unwrap();
+        assert!(!status.success());
+    }
 
     #[test]
     fn service_command_detection_requires_an_action() {
