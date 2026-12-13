@@ -208,6 +208,9 @@ rtop disk repair-windows /dev/nvme0n1 --esp 1 --windows 2 --yes
 - <code>S</code> 打开 sudo 授权终端，<code>P</code> 查看 polkit 通道，<code>M</code> 为内存 helper 执行 setcap，<code>I</code> 查看安装 helper/依赖的命令，<code>R</code> 刷新。
 - 遇到权限不足时，磁盘/网络/文件/审计等功能都会打开授权终端或保留可重试操作；sysctl 写入在非 root 时自动回退到 sudo 终端。权限中心不会让功能静默失败。
 - 深度文件审计/网络抓包/eBPF 的 sudo 窗口会明确显示“请求权限 → 获取成功/密码错误 → 重试”，helper 就绪后写入 ready 状态；审计运行期间窗口保持打开是必要的，关闭会停止审计。密码错误/取消时按 Enter 重试，Ctrl+C 退出。
+- 活动记录/文件操作页按 <code>s</code> 保存到默认目录 <code>$XDG_DATA_HOME/rtop/records</code>（通常 <code>~/.local/share/rtop/records</code>），按 <code>S</code> 编辑保存路径；JSON 包含事件、路径、连接和文件元数据/当前文本。
+- 退出活动记录（Esc/A/q）会自动向审计 helper 终端发送终止，并用非交互 sudo pkill 兜底结束残留的 audit/netcap/eBPF helper。
+- 底部快捷键会按窗口宽度自动换成多行；活动/文件操作页的 footer 也使用同一换行策略。
 
 ### 进程活动记录
 
@@ -437,7 +440,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 186 个库单元测试 + 2 个 helper 单元测试 + 2 个端到端 CLI 冒烟测试；systemd 与 NetworkManager 只读 D-Bus 已实测；权限中心、Rust netlink、Hyprland IPC、sysfs+pci.ids 已做界面/命令验证；eBPF helper 已构建，实际加载需要 sudo/root 验证。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 189 个库单元测试 + 2 个 helper 单元测试 + 2 个端到端 CLI 冒烟测试；systemd 与 NetworkManager 只读 D-Bus 已实测；权限中心、Rust netlink、Hyprland IPC、sysfs+pci.ids 已做界面/命令验证；eBPF helper 已构建，实际加载需要 sudo/root 验证。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 

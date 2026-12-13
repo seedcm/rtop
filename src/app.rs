@@ -3090,7 +3090,7 @@ impl App {
             ));
             return;
         };
-        self.input = TextInput::new(&path.display().to_string());
+        self.input = TextInput::new(path.display().to_string());
         self.input_title = tr(self.lang, "保存记录路径", "Save records to").to_string();
         self.input_purpose = Some(InputPurpose::SaveRecords { kind, return_mode });
         self.mode = Mode::Input;
@@ -4345,19 +4345,21 @@ impl App {
                     }
                     KeyCode::Enter => {
                         let value = self.input.value.trim().to_string();
-                        if let Some(InputPurpose::SaveRecords { kind, return_mode }) =
-                            self.input_purpose.take()
-                        {
-                            self.mode = return_mode;
-                            if value.is_empty() {
-                                self.toast_warn(tr(
-                                    self.lang,
-                                    "保存路径不能为空",
-                                    "Save path cannot be empty",
-                                ));
-                            } else {
-                                let path = std::path::PathBuf::from(value);
-                                self.save_records_to(kind, Some(&path));
+                        if matches!(self.input_purpose, Some(InputPurpose::SaveRecords { .. })) {
+                            if let Some(InputPurpose::SaveRecords { kind, return_mode }) =
+                                self.input_purpose.take()
+                            {
+                                self.mode = return_mode;
+                                if value.is_empty() {
+                                    self.toast_warn(tr(
+                                        self.lang,
+                                        "保存路径不能为空",
+                                        "Save path cannot be empty",
+                                    ));
+                                } else {
+                                    let path = std::path::PathBuf::from(value);
+                                    self.save_records_to(kind, Some(&path));
+                                }
                             }
                         } else if value.is_empty() {
                             self.toast_warn(tr(

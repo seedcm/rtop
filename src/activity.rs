@@ -183,6 +183,7 @@ impl ActivityMonitor {
     }
 
     pub fn stop_helpers(&mut self) -> bool {
+        #[cfg(target_os = "linux")]
         let outputs: Vec<String> = [
             self.deep_output.clone(),
             self.net_output.clone(),
@@ -192,7 +193,10 @@ impl ActivityMonitor {
         .flatten()
         .map(|path| path.display().to_string())
         .collect();
+        #[cfg(target_os = "linux")]
         let mut stopped = false;
+        #[cfg(not(target_os = "linux"))]
+        let stopped = false;
         for pid in [self.deep_terminal, self.net_terminal, self.ebpf_terminal]
             .into_iter()
             .flatten()

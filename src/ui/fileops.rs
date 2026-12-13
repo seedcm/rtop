@@ -31,7 +31,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         "↑↓ select · PgUp/PgDn content · Enter content diff · s save · S save as · O new window · R refresh · Esc close",
     );
     let hint_lines = wrap_hint_text(area.width.saturating_sub(2) as usize, hint_text);
-    let footer_height = (hint_lines.len() as u16 + 1).min(4).max(2);
+    let footer_height = (hint_lines.len() as u16 + 1).clamp(2, 4);
     let rows = Layout::vertical([
         Constraint::Length(1),
         Constraint::Percentage(38),
