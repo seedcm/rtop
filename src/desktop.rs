@@ -489,9 +489,14 @@ pub fn spawn_editor(
     let argv = if sudo {
         vec!["sudoedit".to_string(), path.clone()]
     } else {
-        let editor = std::env::var("EDITOR")
+        let editor = std::env::var("VISUAL")
             .ok()
             .filter(|value| !value.trim().is_empty())
+            .or_else(|| {
+                std::env::var("EDITOR")
+                    .ok()
+                    .filter(|value| !value.trim().is_empty())
+            })
             .unwrap_or_else(|| "vi".to_string());
         vec![editor, path.clone()]
     };
