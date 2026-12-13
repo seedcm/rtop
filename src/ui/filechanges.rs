@@ -8,6 +8,7 @@ use ratatui::widgets::{Cell, Paragraph, Row, Table, Wrap};
 use crate::app::{App, PaneFocus};
 use crate::i18n::tr;
 use crate::{timefmt, util};
+use unicode_width::UnicodeWidthStr;
 
 use super::theme::Theme;
 use super::{detail_action_lines, header_row, pane_title, panel};
@@ -57,9 +58,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             Cell::from(timefmt::format_clock(event.at)),
             Cell::from(Span::styled(event.kind.label(lang), color)),
         ];
-        if compact {
-            cells.push(Cell::from(event.pid.to_string()));
-        } else {
+        if !compact {
             cells.push(Cell::from(event.app.clone()));
             cells.push(Cell::from(event.pid.to_string()));
             cells.push(Cell::from(event.process.clone()));
@@ -75,13 +74,33 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         cells.push(Cell::from(event.path.clone()));
         rows.push(Row::new(cells).style(style));
     }
+    let natural_file = app
+        .file_changes
+        .events
+        .iter()
+        .map(|event| UnicodeWidthStr::width(event.name.as_str()) + if event.is_dir { 2 } else { 0 })
+        .chain(std::iter::once(UnicodeWidthStr::width(tr(
+            lang,
+            "文件/文件夹",
+            "FILE",
+        ))))
+        .max()
+        .unwrap_or(12);
+    let inner = area.width.saturating_sub(2) as usize;
+    let (fixed, path_min) = if compact {
+        (8 + 7 + 3, 4)
+    } else {
+        (8 + 7 + 14 + 7 + 14 + 9 + 7, 8)
+    };
+    let max_file = inner.saturating_sub(fixed + path_min).max(12);
+    let file_width = natural_file.max(18).min(max_file) as u16;
+    let path_width = inner.saturating_sub(fixed + file_width as usize).max(1) as u16;
     let widths = if compact {
         vec![
             Constraint::Length(8),
             Constraint::Length(7),
-            Constraint::Length(7),
-            Constraint::Min(18),
-            Constraint::Min(20),
+            Constraint::Length(file_width),
+            Constraint::Length(path_width),
         ]
     } else {
         vec![
@@ -90,16 +109,15 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             Constraint::Length(14),
             Constraint::Length(7),
             Constraint::Length(14),
-            Constraint::Length(18),
+            Constraint::Length(file_width),
             Constraint::Length(9),
-            Constraint::Min(14),
+            Constraint::Length(path_width),
         ]
     };
     let headers = if compact {
         vec![
             tr(lang, "时间", "TIME"),
             tr(lang, "操作", "OP"),
-            "PID",
             tr(lang, "文件/文件夹", "FILE"),
             tr(lang, "路径", "PATH"),
         ]
