@@ -1248,6 +1248,11 @@ pub fn parse_systemctl_unit_files(text: &str) -> HashMap<String, String> {
 }
 
 fn list_scope(scope: ServiceScope) -> std::result::Result<Vec<ServiceInfo>, String> {
+    if let Ok(services) = crate::systemd::list_units(scope)
+        && !services.is_empty()
+    {
+        return Ok(services);
+    }
     let units = systemctl(
         scope,
         &[
