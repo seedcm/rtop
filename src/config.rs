@@ -110,6 +110,25 @@ impl Default for DesktopConfig {
     }
 }
 
+/// TUI information panel height settings.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiConfig {
+    /// Rows reserved for the watched-process context strip.
+    pub context_rows: u16,
+    /// Rows reserved for the global realtime file-change strip.
+    pub file_changes_rows: u16,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            context_rows: 10,
+            file_changes_rows: 12,
+        }
+    }
+}
+
 /// Persistent settings. Unknown keys are ignored.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -133,6 +152,7 @@ pub struct Config {
     pub hotkeys: HotkeyConfig,
     pub watch: WatchConfig,
     pub desktop: DesktopConfig,
+    pub ui: UiConfig,
 }
 
 impl Default for Config {
@@ -153,6 +173,7 @@ impl Default for Config {
             hotkeys: HotkeyConfig::default(),
             watch: WatchConfig::default(),
             desktop: DesktopConfig::default(),
+            ui: UiConfig::default(),
         }
     }
 }
@@ -203,6 +224,8 @@ impl Config {
         self.desktop.popup_height = self.desktop.popup_height.clamp(320, 3_000);
         self.desktop.watch_width = self.desktop.watch_width.clamp(360, 4_000);
         self.desktop.watch_height = self.desktop.watch_height.clamp(300, 3_000);
+        self.ui.context_rows = self.ui.context_rows.clamp(4, 30);
+        self.ui.file_changes_rows = self.ui.file_changes_rows.clamp(4, 30);
         self
     }
 
@@ -375,6 +398,19 @@ api_token = "  secret  "
         let config = Config::from_toml("theme = \"neon\"\nlanguage = \"klingon\"").unwrap();
         assert_eq!(config.theme, "auto");
         assert_eq!(config.language, "auto");
+    }
+
+    #[test]
+    fn ui_panel_rows_are_clamped() {
+        let config = Config::from_toml(
+            "[ui]
+context_rows = 99
+file_changes_rows = 1
+",
+        )
+        .unwrap();
+        assert_eq!(config.ui.context_rows, 30);
+        assert_eq!(config.ui.file_changes_rows, 4);
     }
 
     #[test]
