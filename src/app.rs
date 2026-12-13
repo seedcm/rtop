@@ -25,6 +25,8 @@ use crate::model::{
     DiskInfo, FocusInfo, GpuInfo, LockedFocus, ProcessConnection, ProcessInfo, Section,
     ServiceInfo, ServiceScope, Snapshot,
 };
+use crate::netops;
+use crate::partops;
 use crate::util::{self, ProcessSort};
 
 /// Active modal layer.
@@ -275,6 +277,10 @@ pub enum PendingKind {
         image: String,
         device_label: String,
     },
+    RootRtop {
+        args: Vec<String>,
+        description: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -403,6 +409,9 @@ pub struct App {
     pub sampler: Option<SamplerHandle>,
     pub collecting: bool,
     pub memory: Option<MemoryState>,
+    pub network_details: Option<netops::NetworkDetails>,
+    /// Keep asking the background sampler for fresh data after a root action.
+    pub refresh_burst_until: Option<Instant>,
 }
 
 impl std::fmt::Debug for App {
@@ -474,6 +483,8 @@ impl App {
             sampler: None,
             collecting: false,
             memory: None,
+            network_details: None,
+            refresh_burst_until: None,
         };
         app.rebuild_views();
         app.push_history();
@@ -826,6 +837,36 @@ impl App {
         self.snapshot.hardware.block_devices.get(self.selected)
     }
 
+    pub fn selected_disk(&self) -> Option<&DiskInfo> {
+        self.visible_disks().get(self.selected).copied()
+    }
+
+    pub fn selected_network(&self) -> Option<&crate::model::NetInfo> {
+        if self.is_locked() {
+            None
+        } else {
+            self.snapshot.networks.get(self.selected)
+        }
+    }
+
+    pub fn selected_connection(&self) -> Option<&ProcessConnection> {
+        if self.is_locked() {
+            self.connections.get(self.selected)
+        } else {
+            None
+        }
+    }
+
+    fn refresh_network_details(&mut self) {
+        self.network_details = self
+            .selected_network()
+            .and_then(|network| netops::inspect(&network.name).ok());
+    }
+
+    pub fn selected_sensor(&self) -> Option<&crate::model::Sensor> {
+        self.snapshot.sensors.get(self.selected)
+    }
+
     pub fn watched_process(&self) -> Option<&ProcessInfo> {
         self.watched_pid.and_then(|pid| self.snapshot.process(pid))
     }
@@ -869,16 +910,16 @@ impl App {
             (Section::Overview, Lang::En) => "Overview: 1-7 sections · w watch · f follow focus · x actions · ? help".into(),
             (Section::Processes, Lang::Zh) => "进程：↑↓ 选择 · Enter 详情 · x 操作 · / 搜索 · s 排序 · w 监视 · e 导出".into(),
             (Section::Processes, Lang::En) => "Processes: ↑↓ select · Enter details · x actions · / search · s sort · w watch · e export".into(),
-            (Section::Disks, Lang::Zh) => "磁盘：↑↓ 选择 · r 刷新 · e 导出 · ? 帮助".into(),
-            (Section::Disks, Lang::En) => "Disks: ↑↓ select · r refresh · e export · ? help".into(),
-            (Section::Network, Lang::Zh) => "网络：↑↓ 选择 · r 刷新 · e 导出 · ? 帮助".into(),
-            (Section::Network, Lang::En) => "Network: ↑↓ select · r refresh · e export · ? help".into(),
-            (Section::Sensors, Lang::Zh) => "传感器：↑↓ 选择 · r 刷新 · e 导出 · ? 帮助".into(),
-            (Section::Sensors, Lang::En) => "Sensors: ↑↓ select · r refresh · e export · ? help".into(),
+            (Section::Disks, Lang::Zh) => "磁盘：↑↓ 选择 · Enter 详情 · x 磁盘/分区操作 · r 刷新".into(),
+            (Section::Disks, Lang::En) => "Disks: ↑↓ select · Enter details · x disk/partition actions · r refresh".into(),
+            (Section::Network, Lang::Zh) => "网络：↑↓ 选择 · Enter 详情 · x 网络/VPN/代理 · r 刷新".into(),
+            (Section::Network, Lang::En) => "Network: ↑↓ select · Enter details · x network/VPN/proxy · r refresh".into(),
+            (Section::Sensors, Lang::Zh) => "传感器：↑↓ 选择 · Enter 详情 · r 刷新".into(),
+            (Section::Sensors, Lang::En) => "Sensors: ↑↓ select · Enter details · r refresh".into(),
             (Section::Services, Lang::Zh) => "服务：↑↓ 选择 · Enter 详情 · x 启停/自启 · / 搜索 · r 刷新".into(),
             (Section::Services, Lang::En) => "Services: ↑↓ select · Enter details · x start/stop/enable · / search · r refresh".into(),
-            (Section::Hardware, Lang::Zh) => "硬件：↑↓ 选择 · x 磁盘操作（挂载/格式化/dd）· e 导出".into(),
-            (Section::Hardware, Lang::En) => "Hardware: ↑↓ select · x disk actions (mount/format/dd) · e export".into(),
+            (Section::Hardware, Lang::Zh) => "硬件：↑↓ 选择 · Enter 详情 · x 磁盘/分区操作 · r 刷新".into(),
+            (Section::Hardware, Lang::En) => "Hardware: ↑↓ select · Enter details · x disk/partition actions · r refresh".into(),
         }
     }
 
@@ -892,6 +933,8 @@ impl App {
         self.detail = false;
         if section == Section::Processes {
             self.reveal_watched(false);
+        } else if section == Section::Network {
+            self.refresh_network_details();
         }
         self.toast_info(self.section_guide(section));
     }
@@ -957,12 +1000,16 @@ impl App {
     pub fn move_selection(&mut self, delta: isize) {
         self.pin_watch_selection = false;
         let len = self.list_len();
+        let network_before = self.selected;
         if len == 0 {
             self.selected = 0;
             return;
         }
         let target = (self.selected as isize + delta).clamp(0, len as isize - 1);
         self.selected = target as usize;
+        if self.section == Section::Network && self.selected != network_before {
+            self.refresh_network_details();
+        }
     }
 
     pub fn move_page(&mut self, direction: isize) {
@@ -973,11 +1020,17 @@ impl App {
     pub fn select_first(&mut self) {
         self.pin_watch_selection = false;
         self.selected = 0;
+        if self.section == Section::Network {
+            self.refresh_network_details();
+        }
     }
 
     pub fn select_last(&mut self) {
         self.pin_watch_selection = false;
         self.selected = self.list_len().saturating_sub(1);
+        if self.section == Section::Network {
+            self.refresh_network_details();
+        }
     }
 
     pub fn cycle_sort(&mut self) {
@@ -1169,6 +1222,301 @@ impl App {
         }
     }
 
+    fn partition_choices(&self, path: &str) -> Vec<MenuChoice> {
+        let lang = self.lang;
+        let mut choices = Vec::new();
+        let mut add = |label: &str, description: &str, command: String| {
+            choices.push(MenuChoice {
+                label: label.to_string(),
+                description: description.to_string(),
+                action: MenuAction::Palette(command),
+            });
+        };
+        add(
+            tr(lang, "查看分区表…", "view partition table…"),
+            tr(
+                lang,
+                "只读；分区、类型、文件系统与挂载点",
+                "read-only table, types, filesystems and mounts",
+            ),
+            format!("disk table {path}"),
+        );
+        add(
+            tr(lang, "创建分区…", "create partition…"),
+            tr(
+                lang,
+                "从空闲空间创建；需填写起点/终点（如 50% 100%）",
+                "create from free space; enter start/end (e.g. 50% 100%)",
+            ),
+            format!("disk add {path} "),
+        );
+        add(
+            tr(lang, "删除分区…", "delete partition…"),
+            tr(
+                lang,
+                "危险：删除前先备份分区表",
+                "danger: back up the table first",
+            ),
+            format!("disk delete {path} "),
+        );
+        add(
+            tr(lang, "调整分区大小…", "resize partition…"),
+            tr(
+                lang,
+                "填写分区号与新终点；文件系统需另行扩展",
+                "enter partition and new end; filesystem resize is separate",
+            ),
+            format!("disk resize {path} "),
+        );
+        add(
+            tr(lang, "设置分区标志…", "set partition flag…"),
+            tr(
+                lang,
+                "esp / boot / msftdata / legacy_boot 等",
+                "esp / boot / msftdata / legacy_boot",
+            ),
+            format!("disk flag {path} "),
+        );
+        add(
+            tr(lang, "设置分区类型…", "set partition type…"),
+            tr(
+                lang,
+                "parted 类型代码；用于修复 Windows/ESP 识别",
+                "parted type code; fixes Windows/ESP recognition",
+            ),
+            format!("disk type {path} "),
+        );
+        add(
+            tr(lang, "修复 Windows 分区/ESP…", "repair Windows/ESP…"),
+            tr(
+                lang,
+                "自动识别 NTFS 与 ESP，修正类型和 ESP 标志",
+                "detect NTFS + ESP and repair type/ESP flags",
+            ),
+            format!("disk repair-windows {path}"),
+        );
+        add(
+            tr(lang, "合并相邻分区…", "merge adjacent partitions…"),
+            tr(
+                lang,
+                "危险：删除后一个分区并扩展前一个",
+                "danger: remove the next partition and grow the previous",
+            ),
+            format!("disk merge {path} "),
+        );
+        add(
+            tr(lang, "备份分区表", "back up partition table"),
+            tr(
+                lang,
+                "使用 sfdisk 保存到 ~/.local/state",
+                "save with sfdisk under ~/.local/state",
+            ),
+            format!("disk backup {path}"),
+        );
+        add(
+            tr(lang, "重读分区表", "reload partition table"),
+            tr(
+                lang,
+                "partprobe / 刷新内核分区视图",
+                "partprobe / refresh the kernel partition view",
+            ),
+            format!("disk probe {path}"),
+        );
+        add(
+            tr(
+                lang,
+                "新建分区表（危险）…",
+                "new partition table (dangerous)…",
+            ),
+            tr(
+                lang,
+                "gpt/msdos；会擦除现有分区表",
+                "gpt/msdos; erases the existing table",
+            ),
+            format!("disk new-table {path} gpt"),
+        );
+        choices
+    }
+
+    pub fn build_network_menu(&self, interface: &str) -> MenuState {
+        let lang = self.lang;
+        let mut choices = Vec::new();
+        let mut add = |label: &str, description: &str, command: String| {
+            choices.push(MenuChoice {
+                label: label.to_string(),
+                description: description.to_string(),
+                action: MenuAction::Palette(command),
+            });
+        };
+        add(
+            tr(lang, "查看配置详情…", "view configuration…"),
+            tr(
+                lang,
+                "连接、地址、网关、DNS、VPN、代理",
+                "connection, addresses, gateway, DNS, VPN, proxy",
+            ),
+            format!("net show {interface}"),
+        );
+        add(
+            tr(lang, "重启接口", "restart interface"),
+            tr(
+                lang,
+                "断开再连接；可能短暂断网",
+                "disconnect and reconnect; may briefly drop the link",
+            ),
+            format!("net restart {interface}"),
+        );
+        add(
+            tr(lang, "启用接口", "bring interface up"),
+            tr(lang, "nmcli device connect", "nmcli device connect"),
+            format!("net up {interface}"),
+        );
+        add(
+            tr(lang, "关闭接口", "take interface down"),
+            tr(lang, "nmcli device disconnect", "nmcli device disconnect"),
+            format!("net down {interface}"),
+        );
+        add(
+            tr(lang, "修改 DNS…", "change DNS…"),
+            tr(lang, "例如 1.1.1.1,8.8.8.8", "e.g. 1.1.1.1,8.8.8.8"),
+            format!("net dns {interface} "),
+        );
+        add(
+            tr(lang, "修改 MTU…", "change MTU…"),
+            tr(lang, "576–9000；需要 root", "576–9000; needs root"),
+            format!("net mtu {interface} "),
+        );
+        add(
+            tr(lang, "切回 DHCP", "switch to DHCP"),
+            tr(lang, "清空静态 IPv4 配置", "clear static IPv4 settings"),
+            format!("net dhcp {interface}"),
+        );
+        add(
+            tr(lang, "设置静态 IPv4…", "set static IPv4…"),
+            tr(lang, "地址/前缀 与 网关", "address/prefix and gateway"),
+            format!("net static {interface} "),
+        );
+        add(
+            tr(lang, "VPN 列表", "list VPNs"),
+            tr(
+                lang,
+                "查看已配置的 VPN/WireGuard",
+                "list configured VPN/WireGuard profiles",
+            ),
+            "net vpn list".to_string(),
+        );
+        add(
+            tr(lang, "启动 VPN…", "bring VPN up…"),
+            tr(lang, "填写连接名", "enter the connection name"),
+            "net vpn up ".to_string(),
+        );
+        add(
+            tr(lang, "停止 VPN…", "bring VPN down…"),
+            tr(lang, "填写连接名", "enter the connection name"),
+            "net vpn down ".to_string(),
+        );
+        add(
+            tr(lang, "编辑 VPN 连接…", "edit VPN connection…"),
+            tr(
+                lang,
+                "用 nmcli connection edit 修改连接",
+                "edit a connection with nmcli connection edit",
+            ),
+            "net vpn edit ".to_string(),
+        );
+        add(
+            tr(lang, "代理设置…", "proxy settings…"),
+            tr(
+                lang,
+                "查看/设置/关闭连接代理",
+                "show/set/disable a connection proxy",
+            ),
+            "net proxy show".to_string(),
+        );
+        add(
+            tr(lang, "设置代理…", "set proxy…"),
+            tr(
+                lang,
+                "http://host:port 或 socks5://host:port",
+                "http://host:port or socks5://host:port",
+            ),
+            format!("net proxy set {interface} "),
+        );
+        add(
+            tr(lang, "关闭连接代理", "disable connection proxy"),
+            tr(
+                lang,
+                "将该连接的代理恢复为 none",
+                "reset the connection proxy to none",
+            ),
+            format!("net proxy off {interface}"),
+        );
+        add(
+            tr(lang, "关闭 NetworkManager", "disable networking"),
+            tr(
+                lang,
+                "会断开所有连接，请谨慎",
+                "drops all connections; use carefully",
+            ),
+            "net networking off".to_string(),
+        );
+        add(
+            tr(lang, "启用 NetworkManager", "enable networking"),
+            "nmcli networking on",
+            "net networking on".to_string(),
+        );
+        add(
+            tr(lang, "软件源镜像提示", "mirror source hint"),
+            tr(
+                lang,
+                "显示 mirrorlist 编辑命令",
+                "show mirrorlist editing commands",
+            ),
+            "net mirror".to_string(),
+        );
+        add(
+            tr(lang, "编辑软件源镜像…", "edit mirror list…"),
+            tr(
+                lang,
+                "用 vi 编辑 /etc/pacman.d/mirrorlist",
+                "edit /etc/pacman.d/mirrorlist with vi",
+            ),
+            "net mirror-edit".to_string(),
+        );
+        MenuState {
+            title: format!("{} {interface}", tr(lang, "网络操作", "Network actions")),
+            choices,
+            index: 0,
+        }
+    }
+
+    pub fn build_fs_disk_menu(&self, disk: &DiskInfo) -> MenuState {
+        let lang = self.lang;
+        let mut choices = self.partition_choices(&disk.name);
+        choices.push(MenuChoice {
+            label: tr(lang, "磁盘命令…", "disk commands…").to_string(),
+            description: format!(
+                "{} / rtop disk --help",
+                tr(lang, "挂载/格式化/dd/分区", "mount/format/dd/partitions")
+            ),
+            action: MenuAction::Palette("disk list".to_string()),
+        });
+        choices.push(MenuChoice {
+            label: tr(lang, "硬件块设备/格式化…", "block devices / format…").to_string(),
+            description: tr(
+                lang,
+                "转到硬件分区查看整盘块设备，进行挂载/格式化/dd",
+                "open hardware block devices for mount/format/dd",
+            )
+            .to_string(),
+            action: MenuAction::SetSection(Section::Hardware),
+        });
+        MenuState {
+            title: format!("{} {}", tr(lang, "磁盘操作", "Disk actions"), disk.name),
+            choices,
+            index: 0,
+        }
+    }
     pub fn build_disk_menu(&self, device: &crate::model::BlockDevice) -> MenuState {
         let lang = self.lang;
         let mut choices = Vec::new();
@@ -1263,6 +1611,7 @@ impl App {
                 action: MenuAction::Palette("disk list".to_string()),
             });
         }
+        choices.extend(self.partition_choices(&device.path));
         choices.push(MenuChoice {
             label: tr(lang, "磁盘命令…", "disk commands…").to_string(),
             description: format!(
@@ -1365,6 +1714,13 @@ impl App {
                 .selected_block_device()
                 .cloned()
                 .map(|device| self.build_disk_menu(&device)),
+            Section::Disks => self
+                .selected_disk()
+                .cloned()
+                .map(|disk| self.build_fs_disk_menu(&disk)),
+            Section::Network => self
+                .selected_network()
+                .map(|network| self.build_network_menu(&network.name)),
             Section::Overview => self.build_overview_menu(),
             _ => None,
         };
@@ -1639,6 +1995,19 @@ impl App {
                 ));
                 (tr(lang, "确认格式化", "Confirm format").to_string(), body)
             }
+            PendingKind::RootRtop { args, description } => (
+                tr(lang, "确认执行 root 操作", "Confirm root operation").to_string(),
+                format!(
+                    "{description}\n\n{}\nsudo rtop {}\n\n{}",
+                    tr(lang, "命令：", "Command:"),
+                    args.join(" "),
+                    tr(
+                        lang,
+                        "将在新终端中请求 sudo 密码；完成后会自动刷新状态。",
+                        "sudo will be requested in a new terminal; the view refreshes afterwards."
+                    )
+                ),
+            ),
             PendingKind::DiskDd {
                 device,
                 image,
@@ -1711,6 +2080,7 @@ impl App {
                     args.push("--label".to_string());
                     args.push(label.clone());
                 }
+                self.after_root_action();
                 desktop::spawn_root_rtop_command(&self.config, lang, &args).map(|_| {
                     ActionMessage::new(
                         "已在新终端中执行格式化；请查看终端输出。",
@@ -1728,10 +2098,20 @@ impl App {
                     "--lang".to_string(),
                     lang.code().to_string(),
                 ];
+                self.after_root_action();
                 desktop::spawn_root_rtop_command(&self.config, lang, &args).map(|_| {
                     ActionMessage::new(
                         "已在新终端中执行 dd；请查看终端进度。",
                         "dd was started in a new terminal; watch its progress there.",
+                    )
+                })
+            }
+            PendingKind::RootRtop { args, .. } => {
+                self.after_root_action();
+                desktop::spawn_root_rtop_command(&self.config, lang, args).map(|_| {
+                    ActionMessage::new(
+                        "root 命令已在新终端中启动；完成后视图会自动刷新。",
+                        "Root command started in a new terminal; the view will refresh automatically.",
                     )
                 })
             }
@@ -2136,6 +2516,185 @@ impl App {
                     device_label,
                 });
             }
+            PaletteCommand::DiskTable(device) => {
+                let lines = match partops::rows(&device) {
+                    Ok(rows) => rows
+                        .into_iter()
+                        .map(|row| {
+                            format!(
+                                "{:<18} {:>10} {:<10} {:<12} {:<18} {}",
+                                row.path,
+                                util::human_bytes(row.size_bytes),
+                                row.kind,
+                                row.fstype.as_deref().unwrap_or("—"),
+                                row.type_name.as_deref().unwrap_or("—"),
+                                if row.mountpoints.is_empty() {
+                                    "—".into()
+                                } else {
+                                    row.mountpoints.join(",")
+                                }
+                            )
+                        })
+                        .collect(),
+                    Err(error) => vec![error.to_string()],
+                };
+                self.open_text_modal(
+                    format!("{} · {device}", tr(self.lang, "分区表", "Partition table")),
+                    lines,
+                );
+            }
+            PaletteCommand::DiskBackup(device) => {
+                self.request_action(PendingKind::RootRtop {
+                    args: vec!["disk".into(), "backup".into(), device.clone()],
+                    description: format!(
+                        "{} {device}",
+                        tr(self.lang, "备份分区表", "Back up partition table")
+                    ),
+                });
+            }
+            PaletteCommand::DiskPartition(action) => {
+                let args = partops::cli_args(&action);
+                let description = partops::PartitionAction::describe(&action);
+                self.request_action(PendingKind::RootRtop { args, description });
+            }
+            PaletteCommand::DiskRepairWindows {
+                device,
+                esp,
+                windows,
+                table,
+            } => {
+                let rows = partops::rows(&device);
+                let (auto_windows, auto_esp) = rows
+                    .as_ref()
+                    .map(|rows| partops::detect_windows(rows))
+                    .unwrap_or((None, None));
+                let windows = windows.or(auto_windows);
+                let esp = esp.or(auto_esp);
+                let table = table.or_else(|| partops::detect_table(&device));
+                let Some(table) = table else {
+                    self.toast_warn(tr(
+                        self.lang,
+                        "无法识别分区表类型，请用 :disk repair-windows <盘> --table gpt|msdos",
+                        "Cannot detect the partition table; pass --table gpt|msdos",
+                    ));
+                    return;
+                };
+                match (windows, esp) {
+                    (Some(windows), Some(esp)) => {
+                        let action = partops::PartitionAction::RepairWindows {
+                            device,
+                            esp,
+                            windows,
+                            table,
+                        };
+                        self.request_action(PendingKind::RootRtop {
+                            args: partops::cli_args(&action),
+                            description: format!("{action:?}"),
+                        });
+                    }
+                    _ => self.toast_warn(tr(
+                        self.lang,
+                        "无法自动识别 ESP/Windows 分区，请用 :disk repair-windows <盘> --esp N --windows N",
+                        "Cannot detect ESP/Windows partitions; use :disk repair-windows DEVICE --esp N --windows N",
+                    )),
+                }
+            }
+            PaletteCommand::NetShow(interface) => {
+                let names = interface
+                    .map(|name| vec![name])
+                    .unwrap_or_else(netops::interfaces);
+                let mut lines = Vec::new();
+                for name in names {
+                    match netops::inspect(&name) {
+                        Ok(details) => {
+                            lines.push(format!(
+                                "{}: {} · {}{}",
+                                details.interface,
+                                details.state,
+                                details.connection.unwrap_or_else(|| tr(
+                                    self.lang,
+                                    "未连接",
+                                    "no connection"
+                                )
+                                .into()),
+                                details
+                                    .gateway
+                                    .map(|gateway| format!(" · gw {gateway}"))
+                                    .unwrap_or_default()
+                            ));
+                            if !details.dns.is_empty() {
+                                lines.push(format!("  DNS: {}", details.dns.join(", ")));
+                            }
+                            if !details.addresses.is_empty() {
+                                lines.push(format!("  {}", details.addresses.join(", ")));
+                            }
+                            for vpn in details.vpns {
+                                lines.push(format!(
+                                    "  VPN: {} ({}{})",
+                                    vpn.name,
+                                    vpn.kind,
+                                    vpn.device
+                                        .map(|device| format!(" · {device}"))
+                                        .unwrap_or_default()
+                                ));
+                            }
+                            if let Some(proxy) = details.proxy.http.or(details.proxy.https) {
+                                lines.push(format!("  proxy: {proxy}"));
+                            }
+                        }
+                        Err(error) => lines.push(format!("{name}: {error}")),
+                    }
+                }
+                self.open_text_modal(
+                    tr(self.lang, "网络配置", "Network configuration").to_string(),
+                    lines,
+                );
+            }
+            PaletteCommand::NetVpnList => {
+                let lines = netops::vpns()
+                    .into_iter()
+                    .map(|vpn| {
+                        format!(
+                            "{} · {} {}",
+                            vpn.name,
+                            vpn.kind,
+                            vpn.device.unwrap_or_else(|| "—".into())
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                self.open_text_modal(
+                    tr(self.lang, "VPN / WireGuard", "VPN / WireGuard").to_string(),
+                    lines,
+                );
+            }
+            PaletteCommand::NetProxyShow => {
+                let proxy = netops::proxy();
+                let lines = serde_json::to_string_pretty(&proxy)
+                    .unwrap_or_else(|_| "{}".into())
+                    .lines()
+                    .map(str::to_string)
+                    .collect();
+                self.open_text_modal(
+                    tr(self.lang, "代理设置", "Proxy settings").to_string(),
+                    lines,
+                );
+            }
+            PaletteCommand::NetAction(action) => {
+                if matches!(action, netops::NetAction::Mirror) {
+                    let message = netops::execute(&action, false)
+                        .map(|message| message.text(self.lang).to_string())
+                        .unwrap_or_else(|error| error.to_string());
+                    self.open_text_modal(
+                        tr(self.lang, "软件源镜像", "Package mirrors").to_string(),
+                        message.lines().map(str::to_string).collect(),
+                    );
+                } else {
+                    self.request_action(PendingKind::RootRtop {
+                        args: netops::cli_args(&action),
+                        description: netops::NetAction::describe(&action),
+                    });
+                }
+            }
             PaletteCommand::Refresh(ms) => {
                 let next = ms.clamp(crate::config::MIN_REFRESH_MS, crate::config::MAX_REFRESH_MS);
                 self.interval_ms = next;
@@ -2238,8 +2797,16 @@ impl App {
             self.config.watch_pid = Some(pid);
         }
         self.rebuild_views();
+        if self.section == Section::Network && self.detail {
+            self.refresh_network_details();
+        }
         self.push_history();
         self.last_refresh = Instant::now();
+    }
+
+    fn after_root_action(&mut self) {
+        self.refresh_burst_until = Some(Instant::now() + Duration::from_secs(15));
+        self.force_next_refresh();
     }
 
     pub fn force_next_refresh(&mut self) {
@@ -2289,6 +2856,15 @@ impl App {
             .unwrap_or_default();
         for result in results {
             self.apply_snapshot(result.snapshot, result.elapsed);
+        }
+        if let Some(until) = self.refresh_burst_until {
+            if Instant::now() < until {
+                if self.last_refresh.elapsed() >= Duration::from_secs(2) {
+                    self.force_next_refresh();
+                }
+            } else {
+                self.refresh_burst_until = None;
+            }
         }
         if self.paused || self.last_refresh.elapsed() < Duration::from_millis(self.interval_ms) {
             return;
@@ -2608,7 +3184,11 @@ impl App {
             }
             KeyCode::Char('p') => self.toggle_pause(),
             KeyCode::Char('r') => {
-                self.refresh();
+                if self.collector.is_some() {
+                    self.refresh();
+                } else {
+                    self.force_next_refresh();
+                }
                 self.toast_info(format!(
                     "{}: {} ms",
                     tr(self.lang, "已刷新", "Refreshed"),
@@ -2619,8 +3199,17 @@ impl App {
             KeyCode::Char('-') | KeyCode::Char('_') => self.adjust_interval(250),
             KeyCode::Enter => match self.section {
                 Section::Overview => self.set_section(Section::Processes),
-                Section::Processes | Section::Services => self.detail = !self.detail,
-                _ => {}
+                Section::Processes
+                | Section::Services
+                | Section::Disks
+                | Section::Network
+                | Section::Sensors
+                | Section::Hardware => {
+                    if self.section == Section::Network {
+                        self.refresh_network_details();
+                    }
+                    self.detail = !self.detail;
+                }
             },
             KeyCode::Esc => {
                 self.detail = false;
@@ -2662,13 +3251,24 @@ impl App {
                     let index = self.hit.row_offset + (y - rows.y) as usize;
                     if index < self.hit.row_count {
                         if index == self.selected
-                            && matches!(self.section, Section::Processes | Section::Services)
+                            && matches!(
+                                self.section,
+                                Section::Processes
+                                    | Section::Services
+                                    | Section::Disks
+                                    | Section::Network
+                                    | Section::Sensors
+                                    | Section::Hardware
+                            )
                         {
                             self.detail = !self.detail;
                         } else {
                             self.selected = index;
                             self.pin_watch_selection = false;
                             self.detail = false;
+                            if self.section == Section::Network {
+                                self.refresh_network_details();
+                            }
                         }
                     }
                 }

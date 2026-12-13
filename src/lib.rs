@@ -26,6 +26,8 @@ pub mod i18n;
 pub mod memory;
 pub mod memory_view;
 pub mod model;
+pub mod netops;
+pub mod partops;
 pub mod report;
 pub mod service;
 pub mod timefmt;

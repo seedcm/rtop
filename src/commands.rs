@@ -7,6 +7,8 @@ use crate::actions::{self, ServiceAction, Signal};
 use crate::export::ExportFormat;
 use crate::i18n::{Lang, tr};
 use crate::model::{Section, ServiceScope};
+use crate::netops;
+use crate::partops;
 use crate::util::ProcessSort;
 
 /// Parsed palette command.
@@ -54,6 +56,19 @@ pub enum Command {
         image: String,
         device: String,
     },
+    DiskTable(String),
+    DiskBackup(String),
+    DiskPartition(partops::PartitionAction),
+    DiskRepairWindows {
+        device: String,
+        esp: Option<u32>,
+        windows: Option<u32>,
+        table: Option<String>,
+    },
+    NetShow(Option<String>),
+    NetVpnList,
+    NetProxyShow,
+    NetAction(netops::NetAction),
     Refresh(u64),
     Pause,
     Resume,
@@ -135,10 +150,16 @@ pub const COMMANDS: &[CommandHelp] = &[
         aliases: &["svc", "unit"],
     },
     CommandHelp {
-        usage: ":disk list|mount|unmount|format|dd ...",
-        summary_zh: "磁盘列表、挂载/卸载、格式化、用 dd 写入镜像",
-        summary_en: "list, mount/unmount, format a disk, or write an image with dd",
+        usage: ":disk list|table|mount|unmount|format|add|delete|resize|flag|type|repair-windows|merge|backup|dd ...",
+        summary_zh: "磁盘/分区：列表、分区表、创建/删除/调整/标志/修复 Windows、格式化、dd",
+        summary_en: "disk/partitions: list, table, create/delete/resize/flag/repair Windows, format, dd",
         aliases: &["disks"],
+    },
+    CommandHelp {
+        usage: ":net show|up|down|restart|dns|mtu|dhcp|static|vpn|proxy|networking|mirror|mirror-edit ...",
+        summary_zh: "网络配置：启停/重启、DNS/MTU、静态地址、VPN、代理、编辑软件源",
+        summary_en: "network: up/down/restart, DNS/MTU, static IP, VPN, proxy, mirror editor",
+        aliases: &["network"],
     },
     CommandHelp {
         usage: ":watch <pid|off>",
@@ -281,6 +302,12 @@ pub fn tokenize(input: &str) -> std::result::Result<Vec<String>, String> {
         tokens.push(current);
     }
     Ok(tokens)
+}
+
+fn parse_u32(value: &str) -> std::result::Result<u32, String> {
+    value
+        .parse()
+        .map_err(|_| format!("expected a number, got {value:?}"))
 }
 
 fn parse_pid(input: &str) -> std::result::Result<u32, String> {
@@ -426,7 +453,174 @@ pub fn parse(input: &str) -> std::result::Result<Command, String> {
                 image: argument(1, "image")?.to_string(),
                 device: argument(2, "device")?.to_string(),
             }),
+            "table" => Ok(Command::DiskTable(argument(1, "device")?.to_string())),
+            "backup" => Ok(Command::DiskBackup(argument(1, "device")?.to_string())),
+            "new-table" | "mklabel" => {
+                let device = argument(1, "device")?.to_string();
+                let label = args.get(2).cloned().unwrap_or_else(|| "gpt".into());
+                Ok(Command::DiskPartition(partops::PartitionAction::NewTable {
+                    device,
+                    label,
+                }))
+            }
+            "add" | "mkpart" => {
+                let device = argument(1, "device")?.to_string();
+                let start = argument(2, "start")?.to_string();
+                let end = argument(3, "end")?.to_string();
+                let mut fs_type = None;
+                let mut index = 4;
+                while index < args.len() {
+                    match args[index].as_str() {
+                        "--fs-type" | "--fs" => {
+                            fs_type = Some(
+                                args.get(index + 1)
+                                    .ok_or_else(|| "missing filesystem type".to_string())?
+                                    .clone(),
+                            );
+                            index += 2;
+                        }
+                        other => return Err(format!("unknown disk add option: {other:?}")),
+                    }
+                }
+                Ok(Command::DiskPartition(partops::PartitionAction::Add {
+                    device,
+                    start,
+                    end,
+                    fs_type,
+                }))
+            }
+            "delete" | "rm" => Ok(Command::DiskPartition(partops::PartitionAction::Delete {
+                device: argument(1, "device")?.to_string(),
+                number: parse_u32(argument(2, "partition number")?)?,
+            })),
+            "resize" | "resizepart" => {
+                Ok(Command::DiskPartition(partops::PartitionAction::Resize {
+                    device: argument(1, "device")?.to_string(),
+                    number: parse_u32(argument(2, "partition number")?)?,
+                    end: argument(3, "end")?.to_string(),
+                }))
+            }
+            "flag" | "set" => Ok(Command::DiskPartition(partops::PartitionAction::SetFlag {
+                device: argument(1, "device")?.to_string(),
+                number: parse_u32(argument(2, "partition number")?)?,
+                flag: argument(3, "flag")?.to_string(),
+            })),
+            "type" => Ok(Command::DiskPartition(partops::PartitionAction::SetType {
+                device: argument(1, "device")?.to_string(),
+                number: parse_u32(argument(2, "partition number")?)?,
+                code: argument(3, "type code")?.to_string(),
+            })),
+            "merge" => Ok(Command::DiskPartition(partops::PartitionAction::Merge {
+                device: argument(1, "device")?.to_string(),
+                keep: parse_u32(argument(2, "keep partition")?)?,
+                remove: parse_u32(argument(3, "remove partition")?)?,
+                end: argument(4, "end")?.to_string(),
+            })),
+            "probe" | "reread" => Ok(Command::DiskPartition(partops::PartitionAction::Probe {
+                device: argument(1, "device")?.to_string(),
+            })),
+            "repair-windows" | "repair" => {
+                let mut esp = None;
+                let mut windows = None;
+                let mut table = None;
+                let mut index = 1;
+                let device = argument(1, "device")?.to_string();
+                index += 1;
+                while index < args.len() {
+                    match args[index].as_str() {
+                        "--esp" => {
+                            esp = Some(parse_u32(
+                                args.get(index + 1)
+                                    .ok_or_else(|| "missing ESP number".to_string())?,
+                            )?);
+                            index += 2;
+                        }
+                        "--windows" => {
+                            windows = Some(parse_u32(
+                                args.get(index + 1)
+                                    .ok_or_else(|| "missing Windows number".to_string())?,
+                            )?);
+                            index += 2;
+                        }
+                        "--table" => {
+                            table = Some(
+                                args.get(index + 1)
+                                    .ok_or_else(|| "missing table type".to_string())?
+                                    .clone(),
+                            );
+                            index += 2;
+                        }
+                        other => return Err(format!("unknown repair option: {other:?}")),
+                    }
+                }
+                Ok(Command::DiskRepairWindows {
+                    device,
+                    esp,
+                    windows,
+                    table,
+                })
+            }
             other => Err(format!("unknown disk action: {other:?}")),
+        },
+        "net" | "network" => match argument(0, "network action")?.to_lowercase().as_str() {
+            "show" | "status" => Ok(Command::NetShow(args.get(1).cloned())),
+            "up" => Ok(Command::NetAction(netops::NetAction::Up(
+                argument(1, "interface")?.to_string(),
+            ))),
+            "down" => Ok(Command::NetAction(netops::NetAction::Down(
+                argument(1, "interface")?.to_string(),
+            ))),
+            "restart" => Ok(Command::NetAction(netops::NetAction::Restart(
+                argument(1, "interface")?.to_string(),
+            ))),
+            "dns" => Ok(Command::NetAction(netops::NetAction::Dns(
+                argument(1, "interface")?.to_string(),
+                argument(2, "servers")?.to_string(),
+            ))),
+            "mtu" => Ok(Command::NetAction(netops::NetAction::Mtu(
+                argument(1, "interface")?.to_string(),
+                parse_u32(argument(2, "mtu")?)?,
+            ))),
+            "dhcp" => Ok(Command::NetAction(netops::NetAction::Dhcp(
+                argument(1, "interface")?.to_string(),
+            ))),
+            "static" => Ok(Command::NetAction(netops::NetAction::Static {
+                interface: argument(1, "interface")?.to_string(),
+                address: argument(2, "address")?.to_string(),
+                gateway: argument(3, "gateway")?.to_string(),
+            })),
+            "vpn" => match argument(1, "vpn action")?.to_lowercase().as_str() {
+                "list" | "ls" => Ok(Command::NetVpnList),
+                "up" => Ok(Command::NetAction(netops::NetAction::VpnUp(
+                    argument(2, "vpn name")?.to_string(),
+                ))),
+                "down" => Ok(Command::NetAction(netops::NetAction::VpnDown(
+                    argument(2, "vpn name")?.to_string(),
+                ))),
+                "edit" => Ok(Command::NetAction(netops::NetAction::VpnEdit(
+                    argument(2, "vpn name")?.to_string(),
+                ))),
+                other => Err(format!("unknown vpn action: {other:?}")),
+            },
+            "proxy" => match argument(1, "proxy action")?.to_lowercase().as_str() {
+                "show" | "status" => Ok(Command::NetProxyShow),
+                "set" => Ok(Command::NetAction(netops::NetAction::ProxySet {
+                    interface: argument(2, "interface")?.to_string(),
+                    url: argument(3, "proxy url")?.to_string(),
+                })),
+                "off" | "none" => Ok(Command::NetAction(netops::NetAction::ProxyOff {
+                    interface: argument(2, "interface")?.to_string(),
+                })),
+                other => Err(format!("unknown proxy action: {other:?}")),
+            },
+            "networking" => match argument(1, "on/off")?.to_lowercase().as_str() {
+                "on" => Ok(Command::NetAction(netops::NetAction::Networking(true))),
+                "off" => Ok(Command::NetAction(netops::NetAction::Networking(false))),
+                _ => Err("networking expects on or off".to_string()),
+            },
+            "mirror" | "source" | "sources" => Ok(Command::NetAction(netops::NetAction::Mirror)),
+            "mirror-edit" | "edit-mirror" => Ok(Command::NetAction(netops::NetAction::MirrorEdit)),
+            other => Err(format!("unknown network action: {other:?}")),
         },
         "refresh" | "interval" => {
             let value: u64 = argument(0, "interval in ms")?

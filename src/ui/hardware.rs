@@ -27,7 +27,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         system_card(frame, top[0], &app.snapshot.hardware, app, &theme);
         gpu_card(frame, top[1], app, &theme);
         battery_card(frame, top[2], &app.snapshot.hardware, app, &theme);
-        block_table(frame, rows[1], app, &theme);
+        block_area(frame, rows[1], app, &theme);
     } else {
         let rows = Layout::vertical([
             Constraint::Length(7),
@@ -39,7 +39,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         system_card(frame, rows[0], &app.snapshot.hardware, app, &theme);
         gpu_card(frame, rows[1], app, &theme);
         battery_card(frame, rows[2], &app.snapshot.hardware, app, &theme);
-        block_table(frame, rows[3], app, &theme);
+        block_area(frame, rows[3], app, &theme);
     }
 }
 
@@ -212,6 +212,172 @@ fn battery_lines(battery: &BatteryInfo, theme: &Theme) -> Vec<Line<'static>> {
         )));
     }
     lines
+}
+
+fn block_area(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    if app.detail {
+        if area.width >= 100 {
+            let columns =
+                Layout::horizontal([Constraint::Min(58), Constraint::Length(42)]).split(area);
+            block_table(frame, columns[0], app, theme);
+            block_detail(frame, columns[1], app, theme);
+        } else {
+            block_detail(frame, area, app, theme);
+        }
+    } else {
+        block_table(frame, area, app, theme);
+    }
+}
+
+fn block_detail(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+    let lang = app.lang;
+    let block = panel(tr(lang, "块设备详情", "Block device details"), theme);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let Some(device) = app.selected_block_device() else {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                tr(lang, "未选择块设备", "no block device selected"),
+                theme.muted_style(),
+            )),
+            inner,
+        );
+        return;
+    };
+    let width = inner.width as usize;
+    let mut lines = vec![
+        Line::from(Span::styled(
+            util::truncate_width(&device.path, width),
+            theme.accent_style(),
+        )),
+        block_line(tr(lang, "名称", "Name"), &device.name, width, theme),
+        block_line(tr(lang, "类型", "Kind"), &device.kind, width, theme),
+        block_line(
+            tr(lang, "容量", "Size"),
+            util::human_bytes(device.size_bytes),
+            width,
+            theme,
+        ),
+        block_line(
+            tr(lang, "型号", "Model"),
+            device.model.as_deref().unwrap_or("—"),
+            width,
+            theme,
+        ),
+        block_line(
+            tr(lang, "父盘", "Parent"),
+            device.parent.as_deref().unwrap_or("—"),
+            width,
+            theme,
+        ),
+        block_line(
+            tr(lang, "挂载点", "Mountpoints"),
+            if device.mountpoints.is_empty() {
+                "—".into()
+            } else {
+                device.mountpoints.join(", ")
+            },
+            width,
+            theme,
+        ),
+        block_line(
+            tr(lang, "文件系统", "Filesystem"),
+            device.fstype.as_deref().unwrap_or("—"),
+            width,
+            theme,
+        ),
+        block_line(
+            tr(lang, "可移动", "Removable"),
+            if device.removable {
+                tr(lang, "是", "yes")
+            } else {
+                tr(lang, "否", "no")
+            },
+            width,
+            theme,
+        ),
+        block_line(
+            tr(lang, "系统盘", "System"),
+            if device.is_system {
+                tr(lang, "是（受保护）", "yes (protected)")
+            } else {
+                tr(lang, "否", "no")
+            },
+            width,
+            theme,
+        ),
+    ];
+    let children: Vec<&BlockDevice> = app
+        .snapshot
+        .hardware
+        .block_devices
+        .iter()
+        .filter(|child| child.parent.as_deref() == Some(device.name.as_str()))
+        .collect();
+    if !children.is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            tr(lang, "分区", "Partitions"),
+            theme.muted_style(),
+        )));
+        for child in children {
+            lines.push(Line::from(vec![
+                Span::styled(util::fit_width(&child.path, 20), theme.text_style()),
+                Span::styled(
+                    format!(
+                        "{:>9}  {}",
+                        util::human_bytes(child.size_bytes),
+                        child.fstype.as_deref().unwrap_or("—")
+                    ),
+                    theme.muted_style(),
+                ),
+            ]));
+        }
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        tr(
+            lang,
+            "x 磁盘/分区操作 · Enter 关闭详情",
+            "x disk/partition actions · Enter closes details",
+        ),
+        theme.info_style(),
+    )));
+    lines.push(Line::from(Span::styled(
+        tr(
+            lang,
+            "分区表/创建/删除/调整/合并/格式化需要 root 确认",
+            "partition table/create/delete/resize/merge/format need root confirmation",
+        ),
+        theme.muted_style(),
+    )));
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        tr(lang, "命令示例", "Command examples"),
+        theme.muted_style(),
+    )));
+    for command in [
+        format!(":disk table {}", device.path),
+        format!(":disk resize {} <N> <END>", device.path),
+        format!(":disk add {} <START> <END>", device.path),
+        format!(":disk repair-windows {}", device.path),
+    ] {
+        lines.push(Line::from(Span::styled(
+            util::truncate_width(command, width),
+            theme.accent_style(),
+        )));
+    }
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+fn block_line(label: &str, value: impl Into<String>, width: usize, theme: &Theme) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(util::fit_width(label, 12), theme.muted_style()),
+        Span::styled(
+            util::truncate_width(value.into(), width.saturating_sub(12)),
+            theme.text_style(),
+        ),
+    ])
 }
 
 fn block_table(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
