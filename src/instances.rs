@@ -639,6 +639,15 @@ pub fn restore(record: &InstanceRecord) -> Result<InstanceRecord> {
     Ok(updated)
 }
 
+pub fn focus(record: &InstanceRecord) -> Result<InstanceRecord> {
+    let window = window_for(record)
+        .ok_or_else(|| Error::NotFound("cannot find the instance window".into()))?;
+    let expression = format!("hl.dsp.focus({{ window = 'address:{}' }})", window.address);
+    dispatch(&expression)?;
+    set_window(record.pid, Some(window.address));
+    Ok(record.clone())
+}
+
 pub fn toggle_minimized(record: &InstanceRecord) -> Result<InstanceRecord> {
     if record.minimized {
         restore(record)

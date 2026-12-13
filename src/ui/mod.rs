@@ -418,8 +418,8 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             hints.push(("x", tr(lang, "操作", "actions")));
             hints.push(("/", tr(lang, "搜索", "search")));
             hints.push(("s", tr(lang, "排序", "sort")));
-            hints.push(("w", tr(lang, "监视", "watch")));
-            hints.push(("W", tr(lang, "跳到监视", "jump to watch")));
+            hints.push(("w", tr(lang, "监视/取消", "watch toggle")));
+            hints.push(("W", tr(lang, "锁定弹窗", "lock popup")));
             hints.push(("f", tr(lang, "跟随焦点", "follow focus")));
         }
         Section::Disks => {
@@ -994,7 +994,7 @@ mod render_tests {
         let text = render(&mut app, 120, 40);
         assert!(text.contains("◉"));
         assert!(text.contains("监视2"));
-        assert!(text.contains("跳到监视"));
+        assert!(text.contains("锁定弹窗"));
     }
 
     #[test]

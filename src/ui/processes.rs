@@ -97,7 +97,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         let banner = format!(
             "◉ {} PID {pid} {name}  ·  W {}",
             tr(lang, "监视", "WATCHING"),
-            tr(lang, "跳到监视进程", "jump to watched")
+            tr(lang, "锁定监视弹窗", "lock watch popup")
         );
         frame.render_widget(
             Paragraph::new(Span::styled(
