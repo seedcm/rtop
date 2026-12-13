@@ -6,12 +6,12 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table, Wrap};
 
-use crate::app::App;
+use crate::app::{App, PaneFocus};
 use crate::i18n::tr;
 use crate::{timefmt, util};
 
 use super::theme::Theme;
-use super::{header_row, panel, visible_window};
+use super::{header_row, pane_title, panel, visible_window};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let detail = app.detail && area.width >= 100;
@@ -316,7 +316,14 @@ fn window_cell(
 fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
-    let block = panel(tr(lang, "进程详情", "Process details"), &theme);
+    let block = panel(
+        pane_title(
+            app,
+            PaneFocus::Detail,
+            tr(lang, "进程详情", "Process details"),
+        ),
+        &theme,
+    );
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let Some(process) = app.selected_process() else {

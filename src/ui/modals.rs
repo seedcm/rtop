@@ -109,7 +109,11 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
             ("1-7", tr(lang, "直接切换分区", "jump to a section")),
             (
                 "Tab / Shift+Tab",
-                tr(lang, "下一 / 上一分区", "next / previous section"),
+                tr(
+                    lang,
+                    "列表 / 详情 / 上下文窗格切换（文件对照除外）",
+                    "switch list/details/context panes (file comparison excluded)",
+                ),
             ),
             (
                 "← / →",

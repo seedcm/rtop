@@ -23,7 +23,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Paragraph, Row};
 use unicode_width::UnicodeWidthStr;
 
-use crate::app::{App, HitAreas, Mode};
+use crate::app::{App, HitAreas, Mode, PaneFocus};
 use crate::i18n::{Lang, tr};
 use crate::model::Section;
 use crate::{timefmt, util};
@@ -452,6 +452,7 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     if app.locked.is_some() || app.watched_pid.is_some() {
         hints.push(("A", tr(lang, "活动记录", "activity")));
     }
+    hints.push(("Tab", tr(lang, "切换窗格", "switch pane")));
     hints.push(("Y", tr(lang, "权限中心", "privileges")));
     hints.push(("o", tr(lang, "rtop 实例", "rtop instances")));
     if !app.is_locked() {
@@ -588,7 +589,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         columns[0],
     );
     let status = format!(
-        "{}{} · {} {} · {} {} · {}ms",
+        "{}{} · {}P/{}S · {} · {}ms",
         if app.lang == Lang::Zh { "中文" } else { "EN" },
         if app.paused {
             tr(lang, " · 暂停", " · paused")
@@ -596,9 +597,12 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             ""
         },
         app.process_view.len(),
-        tr(lang, "进程", "proc"),
         app.service_view.len(),
-        tr(lang, "服务", "svc"),
+        match app.pane {
+            PaneFocus::List => tr(lang, "列表", "list"),
+            PaneFocus::Detail => tr(lang, "详情", "details"),
+            PaneFocus::Context => tr(lang, "上下文", "context"),
+        },
         app.last_sample_ms
     );
     frame.render_widget(
@@ -636,6 +640,15 @@ pub fn wrap_hint_text(width: usize, text: &str) -> Vec<String> {
         *line = util::truncate_width(line.as_str(), width);
     }
     lines
+}
+
+pub fn pane_title(app: &App, pane: PaneFocus, title: impl Into<String>) -> String {
+    let title = title.into();
+    if app.pane == pane {
+        format!("▶ {title}")
+    } else {
+        title
+    }
 }
 
 fn hint_line(hints: &[(&str, &str)], theme: &Theme) -> Line<'static> {

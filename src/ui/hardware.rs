@@ -6,13 +6,13 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table, Wrap};
 
-use crate::app::App;
+use crate::app::{App, PaneFocus};
 use crate::i18n::tr;
 use crate::model::{BatteryInfo, BlockDevice, HardwareInfo};
 use crate::util;
 
 use super::theme::Theme;
-use super::{bar_spans, header_row, panel, visible_window};
+use super::{bar_spans, header_row, pane_title, panel, visible_window};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = Theme::new(app.dark);
@@ -231,7 +231,14 @@ fn block_area(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
 
 fn block_detail(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let lang = app.lang;
-    let block = panel(tr(lang, "块设备详情", "Block device details"), theme);
+    let block = panel(
+        pane_title(
+            app,
+            PaneFocus::Detail,
+            tr(lang, "块设备详情", "Block device details"),
+        ),
+        theme,
+    );
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let Some(device) = app.selected_block_device() else {
