@@ -5222,8 +5222,8 @@ impl App {
             KeyCode::Char(':') => self.open_palette(),
             KeyCode::Tab => self.cycle_pane(1),
             KeyCode::BackTab => self.cycle_pane(-1),
-            KeyCode::Right if self.detail => self.adjust_detail_width(4),
-            KeyCode::Left if self.detail => self.adjust_detail_width(-4),
+            KeyCode::Right if self.detail => self.adjust_detail_width(-4),
+            KeyCode::Left if self.detail => self.adjust_detail_width(4),
             KeyCode::Right => self.next_section(),
             KeyCode::Left => self.previous_section(),
             KeyCode::Char('j') | KeyCode::Down => match self.pane {

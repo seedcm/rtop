@@ -12,14 +12,23 @@ use crate::{timefmt, util};
 use super::theme::Theme;
 use super::{header_row, pane_title, panel};
 
+fn window_start(selected: usize, len: usize, visible: usize) -> usize {
+    if len == 0 || visible == 0 {
+        return 0;
+    }
+    let max_start = len.saturating_sub(visible);
+    selected.saturating_sub(visible / 2).min(max_start)
+}
+
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
     let visible = area.height.saturating_sub(3).max(1) as usize;
-    let start = app
-        .file_changes_selected
-        .saturating_sub(visible.saturating_sub(1))
-        .min(app.file_changes.events.len().saturating_sub(1));
+    let start = window_start(
+        app.file_changes_selected,
+        app.file_changes.events.len(),
+        visible,
+    );
     let mut rows = Vec::new();
     for (index, event) in app
         .file_changes
@@ -117,5 +126,20 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 area.height.saturating_sub(4),
             ),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_start;
+
+    #[test]
+    fn cursor_stays_centered_without_scrolling_at_edges() {
+        assert_eq!(window_start(0, 100, 10), 0);
+        assert_eq!(window_start(3, 100, 10), 0);
+        assert_eq!(window_start(50, 100, 10), 45);
+        assert_eq!(window_start(99, 100, 10), 90);
+        assert_eq!(window_start(2, 5, 10), 0);
+        assert_eq!(window_start(0, 0, 10), 0);
     }
 }
