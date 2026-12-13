@@ -356,6 +356,12 @@ pub struct SamplerHandle {
     pub results: Receiver<SamplerResult>,
 }
 
+#[derive(Debug, Clone)]
+pub struct AppScope {
+    pub root_pid: u32,
+    pub app: String,
+}
+
 pub struct App {
     pub snapshot: Snapshot,
     pub config: Config,
@@ -370,6 +376,9 @@ pub struct App {
     pub hit: HitAreas,
 
     pub process_filter: String,
+    /// When set, the process list is narrowed to the application tree rooted
+    /// at root_pid; Enter/w enters it, Esc leaves it.
+    pub app_scope: Option<AppScope>,
     pub service_filter: String,
     pub sort: ProcessSort,
     pub sort_desc: bool,
@@ -463,6 +472,7 @@ impl App {
             list_height: 10,
             hit: HitAreas::default(),
             process_filter: String::new(),
+            app_scope: None,
             service_filter: String::new(),
             sort: ProcessSort::Cpu,
             sort_desc: true,
@@ -755,6 +765,93 @@ impl App {
         }
     }
 
+    fn app_scope_for_pid(&self, pid: u32) -> Option<AppScope> {
+        let mut current = pid;
+        let mut seen = HashSet::new();
+        for _ in 0..64 {
+            if !seen.insert(current) {
+                break;
+            }
+            if let Some(window) = self.snapshot.windows.get(&current) {
+                let app = if !window.app.is_empty() {
+                    window.app.clone()
+                } else if !window.class.is_empty() {
+                    window.class.clone()
+                } else {
+                    self.snapshot
+                        .process(current)
+                        .map(|process| process.name.clone())
+                        .unwrap_or_else(|| format!("PID {current}"))
+                };
+                return Some(AppScope {
+                    root_pid: current,
+                    app,
+                });
+            }
+            let Some(parent) = self
+                .snapshot
+                .process(current)
+                .and_then(|process| process.parent_pid)
+            else {
+                break;
+            };
+            current = parent;
+        }
+        None
+    }
+
+    fn app_pids(&self, scope: &AppScope) -> HashSet<u32> {
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for process in &self.snapshot.processes {
+            if let Some(parent) = process.parent_pid {
+                children.entry(parent).or_default().push(process.pid);
+            }
+        }
+        let mut pids = HashSet::new();
+        let mut stack = vec![scope.root_pid];
+        while let Some(pid) = stack.pop() {
+            if !pids.insert(pid) {
+                continue;
+            }
+            if let Some(list) = children.get(&pid) {
+                stack.extend(list.iter().copied());
+            }
+        }
+        pids
+    }
+
+    fn enter_app_scope(&mut self) -> bool {
+        let Some(pid) = self.selected_process().map(|process| process.pid) else {
+            return false;
+        };
+        let Some(scope) = self.app_scope_for_pid(pid) else {
+            return false;
+        };
+        let count = self.app_pids(&scope).len();
+        let app = scope.app.clone();
+        self.app_scope = Some(scope);
+        self.detail = false;
+        self.pin_watch_selection = false;
+        self.rebuild_views();
+        self.toast_info(format!(
+            "{}: {app} · {count} {} · Esc {}",
+            tr(self.lang, "按应用显示", "Grouped by app"),
+            tr(self.lang, "个进程", "processes"),
+            tr(self.lang, "返回", "back")
+        ));
+        true
+    }
+
+    fn clear_app_scope(&mut self) -> bool {
+        if self.app_scope.take().is_some() {
+            self.rebuild_views();
+            self.toast_info(tr(self.lang, "已退出应用视图", "Left the application view"));
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn rebuild_views(&mut self) {
         let locked_pid = self.locked.as_ref().map(|locked| locked.pid);
         let family: Option<HashSet<u32>> = locked_pid.map(|pid| {
@@ -764,6 +861,7 @@ impl App {
         });
         let filter = self.process_filter.to_lowercase();
         let windows = &self.snapshot.windows;
+        let app_pids = self.app_scope.as_ref().map(|scope| self.app_pids(scope));
         let mut processes: Vec<ProcessInfo> = self
             .snapshot
             .processes
@@ -772,6 +870,11 @@ impl App {
                 family
                     .as_ref()
                     .is_none_or(|family| family.contains(&process.pid))
+            })
+            .filter(|process| {
+                app_pids
+                    .as_ref()
+                    .is_none_or(|pids| pids.contains(&process.pid))
             })
             .filter(|process| {
                 locked_pid == Some(process.pid)
@@ -2432,6 +2535,8 @@ impl App {
         if let Some(pid) = pid {
             let _ = self.focus_watch_popup(pid);
         }
+        self.app_scope = pid.and_then(|pid| self.app_scope_for_pid(pid));
+        self.rebuild_views();
         match pid {
             Some(pid) => {
                 let name = self
@@ -4095,8 +4200,23 @@ impl App {
             KeyCode::Char('-') | KeyCode::Char('_') => self.adjust_interval(250),
             KeyCode::Enter => match self.section {
                 Section::Overview => self.set_section(Section::Processes),
-                Section::Processes
-                | Section::Services
+                Section::Processes => {
+                    let same_app = self.app_scope.is_some()
+                        && self
+                            .selected_process()
+                            .and_then(|process| self.app_scope_for_pid(process.pid))
+                            .is_some_and(|scope| {
+                                self.app_scope
+                                    .as_ref()
+                                    .is_some_and(|current| current.root_pid == scope.root_pid)
+                            });
+                    // Enter opens the application tree; a second Enter
+                    // toggles details for the selected related process.
+                    if same_app || !self.enter_app_scope() {
+                        self.detail = !self.detail;
+                    }
+                }
+                Section::Services
                 | Section::Disks
                 | Section::Network
                 | Section::Sensors
@@ -4108,6 +4228,10 @@ impl App {
                 }
             },
             KeyCode::Esc => {
+                if self.clear_app_scope() {
+                    self.detail = false;
+                    return self.should_quit;
+                }
                 self.detail = false;
                 if !self.current_filter().is_empty() {
                     self.clear_filter();
@@ -4438,6 +4562,43 @@ mod tests {
         let target = app.watch_popup_target().unwrap();
         assert_eq!(target.0, 3);
         assert_eq!(target.1, "gamma");
+    }
+
+    #[test]
+    fn enter_shows_all_app_processes_and_esc_returns() {
+        let mut app = App::demo(fixture(), Lang::Zh);
+        app.snapshot.windows.insert(
+            2,
+            crate::model::WindowInfo {
+                app: "Firefox".into(),
+                class: "Firefox".into(),
+                title: "browser window".into(),
+            },
+        );
+        app.snapshot.processes.push(ProcessInfo {
+            pid: 9,
+            parent_pid: Some(2),
+            name: "content".into(),
+            cmd: "firefox -contentproc".into(),
+            ..Default::default()
+        });
+        app.set_section(Section::Processes);
+        app.rebuild_views();
+        app.selected = app
+            .process_view
+            .iter()
+            .position(|process| process.pid == 9)
+            .unwrap();
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.app_scope.as_ref().map(|scope| scope.root_pid), Some(2));
+        assert!(app.process_view.iter().any(|process| process.pid == 2));
+        assert!(app.process_view.iter().any(|process| process.pid == 9));
+        assert!(!app.process_view.iter().any(|process| process.pid == 1));
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.detail);
+        app.handle_key(key(KeyCode::Esc));
+        assert!(app.app_scope.is_none());
+        assert!(app.process_view.iter().any(|process| process.pid == 1));
     }
 
     #[test]

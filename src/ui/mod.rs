@@ -414,11 +414,21 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             hints.push(("x", tr(lang, "操作", "actions")));
         }
         Section::Processes => {
-            hints.push(("Enter", tr(lang, "详情", "details")));
+            hints.push((
+                "Enter",
+                if app.app_scope.is_some() {
+                    tr(lang, "详情", "details")
+                } else {
+                    tr(lang, "应用进程", "app processes")
+                },
+            ));
             hints.push(("x", tr(lang, "操作", "actions")));
             hints.push(("/", tr(lang, "搜索", "search")));
             hints.push(("s", tr(lang, "排序", "sort")));
             hints.push(("w", tr(lang, "监视/取消", "watch toggle")));
+            if app.app_scope.is_some() {
+                hints.push(("Esc", tr(lang, "退出应用", "leave app")));
+            }
             hints.push(("f", tr(lang, "跟随焦点", "follow focus")));
         }
         Section::Disks => {
