@@ -31,7 +31,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     let mut header = vec![
         Span::styled(" rtop files ", theme.accent_style()),
         Span::styled(
-            util::marquee_width(browser.cwd.display().to_string(), 70),
+            util::truncate_width(browser.cwd.display().to_string(), 70),
             theme.text_style(),
         ),
         Span::styled("  ·  ", theme.muted_style()),
@@ -156,7 +156,7 @@ fn draw_browse(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, 
                 Cell::from(format!(
                     "{}{}",
                     if entry.is_dir { "▸ " } else { "  " },
-                    util::marquee_width(&label, 48)
+                    util::truncate_width(&label, 48)
                 )),
                 Cell::from(kind),
                 Cell::from(format!(
@@ -192,7 +192,7 @@ fn draw_browse(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, 
             "{} · {} · {}",
             tr(lang, "查找结果", "search results"),
             entries.len(),
-            util::marquee_width(&browser.filter, 30)
+            util::truncate_width(&browser.filter, 30)
         )
     } else {
         format!(
@@ -237,7 +237,7 @@ fn draw_content(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App,
     let title = format!(
         "{} · {}",
         tr(lang, "内容差异", "Content diff"),
-        util::marquee_width(content.path.display().to_string(), 90)
+        util::truncate_width(content.path.display().to_string(), 90)
     );
     let mut lines = Vec::new();
     for line in &content.lines {
@@ -250,7 +250,7 @@ fn draw_content(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App,
         lines.push(Line::from(vec![
             Span::styled(prefix, color),
             Span::styled(
-                util::marquee_width(&line.text, area.width.saturating_sub(4) as usize),
+                util::truncate_width(&line.text, area.width.saturating_sub(4) as usize),
                 color,
             ),
         ]));
@@ -325,7 +325,7 @@ fn draw_diff(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, th
     let title = format!(
         "{} · {}",
         tr(lang, "文件对照", "Directory comparison"),
-        util::marquee_width(&roots, 54)
+        util::truncate_width(&roots, 54)
     );
     let mut rows = Vec::new();
     for (index, change) in diff.changes.iter().enumerate() {
@@ -351,7 +351,7 @@ fn draw_diff(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, th
         rows.push(
             Row::new(vec![
                 Cell::from(Span::styled(change.kind.label(lang), color)),
-                Cell::from(util::marquee_width(change.path.display().to_string(), 80)),
+                Cell::from(util::truncate_width(change.path.display().to_string(), 80)),
                 Cell::from(size),
             ])
             .style(style),
@@ -379,7 +379,7 @@ fn draw_diff(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, th
     let layout = Layout::vertical([Constraint::Length(1), Constraint::Min(3)]).split(area);
     frame.render_widget(
         Paragraph::new(Span::styled(
-            util::marquee_width(&summary, area.width as usize),
+            util::truncate_width(&summary, area.width as usize),
             theme.muted_style(),
         )),
         layout[0],

@@ -1,8 +1,5 @@
 //! Formatting, sorting and text helpers shared by every front-end.
 
-use std::sync::OnceLock;
-use std::time::Instant;
-
 use serde::{Deserialize, Serialize};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -167,57 +164,6 @@ pub fn truncate_width(text: impl AsRef<str>, max_width: usize) -> String {
         width += char_width;
     }
     out.push('…');
-    out
-}
-
-static MARQUEE_START: OnceLock<Instant> = OnceLock::new();
-
-/// Like truncate_width, but slowly scrolls long text instead of cutting it
-/// off. One physical character advances every 250ms; the TUI redraws at 50ms.
-pub fn marquee_width(text: impl AsRef<str>, max_width: usize) -> String {
-    let text = text.as_ref();
-    if max_width == 0 {
-        return String::new();
-    }
-    if UnicodeWidthStr::width(text) <= max_width {
-        return text.to_string();
-    }
-    let start = MARQUEE_START.get_or_init(Instant::now);
-    let step = (start.elapsed().as_millis() / 250) as usize;
-    marquee_at(text, max_width, step)
-}
-
-/// Pure marquee window, useful for tests.
-pub fn marquee_at(text: &str, max_width: usize, step: usize) -> String {
-    if max_width == 0 {
-        return String::new();
-    }
-    let chars: Vec<char> = text.chars().collect();
-    if chars.is_empty() {
-        return String::new();
-    }
-    if UnicodeWidthStr::width(text) <= max_width {
-        return text.to_string();
-    }
-    let gap = 3;
-    let cycle = chars.len().saturating_add(gap);
-    let mut index = step % cycle;
-    let mut out = String::new();
-    let mut used = 0;
-    while used < max_width {
-        let ch = if index < chars.len() {
-            chars[index]
-        } else {
-            ' '
-        };
-        let width = UnicodeWidthChar::width(ch).unwrap_or(0);
-        if used.saturating_add(width) > max_width {
-            break;
-        }
-        out.push(ch);
-        used = used.saturating_add(width);
-        index = (index + 1) % cycle;
-    }
     out
 }
 
@@ -423,14 +369,6 @@ mod tests {
         assert_eq!(block_bar(100.0, 5), "█████");
         assert_eq!(block_bar(50.0, 10), "█████░░░░░");
         assert_eq!(UnicodeWidthStr::width(block_bar(33.0, 7).as_str()), 7);
-    }
-
-    #[test]
-    fn marquee_scrolls_without_cutting_content() {
-        assert_eq!(marquee_at("hello", 10, 0), "hello");
-        assert_eq!(marquee_at("abcdef", 3, 0), "abc");
-        assert_eq!(marquee_at("abcdef", 3, 1), "bcd");
-        assert_eq!(marquee_at("abcdef", 3, 6), "   ");
     }
 
     #[test]

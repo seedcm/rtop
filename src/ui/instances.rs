@@ -68,10 +68,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 Cell::from(if current { "●" } else { " " }),
                 Cell::from(record.pid.to_string()),
                 Cell::from(record.kind.label(lang)),
-                Cell::from(util::marquee_width(record.target_label(), 24)),
+                Cell::from(util::truncate_width(record.target_label(), 24)),
                 Cell::from(Span::styled(state.label(lang), state_style)),
                 Cell::from(util::human_duration(record.uptime_secs(), lang)),
-                Cell::from(util::marquee_width(
+                Cell::from(util::truncate_width(
                     if record.title.is_empty() {
                         record.target_title.as_str()
                     } else {
