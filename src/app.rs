@@ -46,6 +46,7 @@ pub enum Mode {
     Files,
     Activity,
     Privilege,
+    FileOps,
 }
 
 /// Severity of a footer toast.
@@ -430,6 +431,7 @@ pub struct App {
     pub network_details: Option<netops::NetworkDetails>,
     pub instance: Option<crate::instances::InstanceGuard>,
     pub files: Option<crate::files::FileBrowser>,
+    pub fileops: Option<crate::fileops::FileOpsState>,
     pub activity: Option<crate::activity::ActivityMonitor>,
     /// Persistent sampler for the watched PID; feeds Disks/Network/Services/
     /// Hardware context panes without opening the Activity overlay.
@@ -517,6 +519,7 @@ impl App {
             network_details: None,
             instance: None,
             files: None,
+            fileops: None,
             activity: None,
             watch_activity: None,
             activity_scroll: 0,
@@ -2989,9 +2992,110 @@ impl App {
         false
     }
 
+    pub fn open_fileops(&mut self) {
+        let Some(pid) = self.watched_pid else {
+            self.toast_warn(tr(
+                self.lang,
+                "请先在进程上开启监视，再查看文件操作",
+                "Watch a process first, then open file operations",
+            ));
+            return;
+        };
+        self.ensure_watch_activity();
+        let Some(activity) = self.watch_activity.as_ref() else {
+            self.toast_warn(tr(
+                self.lang,
+                "监视活动尚未就绪",
+                "The watch activity is not ready yet",
+            ));
+            return;
+        };
+        let state = crate::fileops::FileOpsState::open(activity, self.lang);
+        if state.entries.is_empty() {
+            self.toast_info(format!(
+                "{} PID {pid}",
+                tr(
+                    self.lang,
+                    "尚无文件操作记录；等待进程打开或写入文件",
+                    "No file operations yet; wait for the process to open or write files"
+                )
+            ));
+        }
+        self.fileops = Some(state);
+        self.mode = Mode::FileOps;
+    }
+
+    fn handle_fileops_key(&mut self, key: KeyEvent) -> bool {
+        let Some(state) = self.fileops.as_mut() else {
+            self.mode = Mode::Normal;
+            return false;
+        };
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => {
+                self.fileops = None;
+                self.mode = Mode::Normal;
+            }
+            KeyCode::Up | KeyCode::Char('k') => state.move_selection(-1),
+            KeyCode::Down | KeyCode::Char('j') => state.move_selection(1),
+            KeyCode::PageUp => {
+                if state.content.is_some() {
+                    state.scroll_content(-10);
+                } else {
+                    state.move_selection(-10);
+                }
+            }
+            KeyCode::PageDown => {
+                if state.content.is_some() {
+                    state.scroll_content(10);
+                } else {
+                    state.move_selection(10);
+                }
+            }
+            KeyCode::Home | KeyCode::Char('g') => {
+                state.selected = 0;
+                state.content = None;
+            }
+            KeyCode::End | KeyCode::Char('G') => {
+                state.selected = state.entries.len().saturating_sub(1);
+                state.content = None;
+            }
+            KeyCode::Enter => state.toggle_content(),
+            KeyCode::Char('r') | KeyCode::Char('R') => {
+                self.ensure_watch_activity();
+                if let Some(activity) = self.watch_activity.as_ref() {
+                    self.fileops = Some(crate::fileops::FileOpsState::open(activity, self.lang));
+                }
+            }
+            KeyCode::Char('o') | KeyCode::Char('O') => {
+                let Some(path) = state.selected_entry().map(|entry| entry.path.clone()) else {
+                    return false;
+                };
+                match crate::desktop::spawn_files_window(&self.config, self.lang, &path) {
+                    Ok(_) => self.toast_info(tr(
+                        self.lang,
+                        "已在新窗口打开路径",
+                        "Opened the path in a new window",
+                    )),
+                    Err(error) => self.toast_error(format!(
+                        "{}: {error}",
+                        tr(self.lang, "打开路径失败", "Could not open the path")
+                    )),
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
     pub fn open_files(&mut self, path: impl Into<std::path::PathBuf>) {
         let path = path.into();
-        if self.is_locked() {
+        let name = if path.is_file() {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        } else {
+            None
+        };
+        let mut browser = if self.is_locked() {
             let scopes = self.locked_file_scopes();
             if scopes.is_empty() {
                 self.toast_warn(tr(
@@ -3001,10 +3105,14 @@ impl App {
                 ));
                 return;
             }
-            self.files = Some(crate::files::FileBrowser::open_scoped(path, scopes));
+            crate::files::FileBrowser::open_scoped(path, scopes)
         } else {
-            self.files = Some(crate::files::FileBrowser::open(path));
+            crate::files::FileBrowser::open(path)
+        };
+        if let Some(name) = name {
+            browser.select_name(&name);
         }
+        self.files = Some(browser);
         self.mode = Mode::Files;
     }
 
@@ -3925,6 +4033,7 @@ impl App {
             Mode::Files => return self.handle_files_key(key),
             Mode::Activity => return self.handle_activity_key(key),
             Mode::Privilege => return self.handle_privilege_key(key),
+            Mode::FileOps => return self.handle_fileops_key(key),
             Mode::Help => {
                 match key.code {
                     KeyCode::Char('j') | KeyCode::Down => self.help_scroll += 1,
@@ -4215,6 +4324,7 @@ impl App {
             KeyCode::Char('F') => self.open_files_from_context(),
             KeyCode::Char('A') => self.open_activity(),
             KeyCode::Char('Y') => self.open_privilege(),
+            KeyCode::Char('i') => self.open_fileops(),
             KeyCode::Char('L') => self.set_language(self.lang.toggle()),
             KeyCode::Char('T') => {
                 let theme = if self.dark { "light" } else { "dark" };

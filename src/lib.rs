@@ -22,6 +22,7 @@ pub mod desktop;
 pub mod diskops;
 pub mod error;
 pub mod export;
+pub mod fileops;
 pub mod files;
 pub mod focus;
 pub mod hypr;

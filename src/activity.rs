@@ -58,6 +58,8 @@ pub struct ActivityEvent {
     pub kind: ActivityKind,
     pub pid: Option<u32>,
     pub detail: String,
+    /// Structured path for file events (None for network/service events).
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -80,6 +82,8 @@ pub struct ActivityMonitor {
     pub active_files: Vec<(String, u8)>,
     /// Current sockets with real local/remote endpoints.
     pub current_connections: Vec<crate::model::ProcessConnection>,
+    /// Content captured the first time a writable file was observed.
+    pub baselines: HashMap<String, Vec<u8>>,
     known_fds: HashMap<(u32, i32), FdState>,
     known_connections: HashSet<String>,
     known_network_bytes: HashMap<String, (u64, u64)>,
@@ -106,6 +110,7 @@ impl ActivityMonitor {
             connections: 0,
             active_files: Vec::new(),
             current_connections: Vec::new(),
+            baselines: HashMap::new(),
             known_fds: HashMap::new(),
             known_connections: HashSet::new(),
             known_network_bytes: HashMap::new(),
@@ -201,7 +206,7 @@ impl ActivityMonitor {
                 ActivityKind::FileClose => "深度关闭",
                 _ => "深度事件",
             };
-            self.push(kind, pid, format!("{label} · {path}"));
+            self.push_file(kind, pid, path, format!("{label} · {path}"));
         }
         self.deep_offset = self.deep_offset.saturating_add(consumed as u64);
     }
@@ -222,6 +227,23 @@ impl ActivityMonitor {
                 kind,
                 pid,
                 detail,
+                path: None,
+            },
+        );
+        if self.events.len() > 1000 {
+            self.events.truncate(1000);
+        }
+    }
+
+    fn push_file(&mut self, kind: ActivityKind, pid: Option<u32>, path: &str, detail: String) {
+        self.events.insert(
+            0,
+            ActivityEvent {
+                at: crate::timefmt::now(),
+                kind,
+                pid,
+                detail,
+                path: Some(path.to_string()),
             },
         );
         if self.events.len() > 1000 {
@@ -331,6 +353,7 @@ impl ActivityMonitor {
             }
         }
 
+        self.capture_baselines(&current_fds);
         self.scan_network_bytes(&pids);
 
         if self.initialized {
@@ -341,9 +364,10 @@ impl ActivityMonitor {
                 .map(|(key, state)| (*key, state.clone()))
                 .collect();
             for (key, state) in removed {
-                self.push(
+                self.push_file(
                     ActivityKind::FileClose,
                     Some(key.0),
+                    &state.path.display().to_string(),
                     format!("fd {} {}", key.1, state.path.display()),
                 );
                 if state.access != 0
@@ -370,9 +394,10 @@ impl ActivityMonitor {
                         2 => "读写",
                         _ => "读取",
                     };
-                    self.push(
+                    self.push_file(
                         ActivityKind::FileOpen,
                         Some(key.0),
+                        &state.path.display().to_string(),
                         format!("fd {} · {access} · {}", key.1, state.path.display()),
                     );
                 }
@@ -380,9 +405,10 @@ impl ActivityMonitor {
                     if state.access != 0
                         && (state.size != old.size || state.modified != old.modified) =>
                 {
-                    self.push(
+                    self.push_file(
                         ActivityKind::FileWrite,
                         Some(key.0),
+                        &state.path.display().to_string(),
                         format!(
                             "{} · {} → {}",
                             state.path.display(),
@@ -477,7 +503,17 @@ impl ActivityMonitor {
                 Some("connect") => (ActivityKind::Network, format!("eBPF connect · fd {arg}")),
                 _ => continue,
             };
-            self.push(kind, pid, detail);
+            if matches!(
+                kind,
+                ActivityKind::FileOpen
+                    | ActivityKind::FileRead
+                    | ActivityKind::FileWrite
+                    | ActivityKind::FileClose
+            ) {
+                self.push_file(kind, pid, path, detail);
+            } else {
+                self.push(kind, pid, detail);
+            }
         }
         self.ebpf_offset = self.ebpf_offset.saturating_add(consumed as u64);
     }
@@ -529,6 +565,34 @@ impl ActivityMonitor {
             self.push(ActivityKind::Network, pid, detail);
         }
         self.net_offset = self.net_offset.saturating_add(consumed as u64);
+    }
+
+    fn capture_baselines(&mut self, current: &HashMap<(u32, i32), FdState>) {
+        const MAX_FILE: usize = 256 * 1024;
+        const MAX_TOTAL: usize = 32 * 1024 * 1024;
+        const MAX_FILES: usize = 1024;
+        if self.baselines.len() >= MAX_FILES {
+            return;
+        }
+        let mut total: usize = self.baselines.values().map(Vec::len).sum();
+        for state in current.values() {
+            if state.access == 0 {
+                continue;
+            }
+            let path = state.path.display().to_string();
+            if self.baselines.contains_key(&path) || state.size > MAX_FILE as u64 {
+                continue;
+            }
+            if total >= MAX_TOTAL {
+                break;
+            }
+            if let Ok(data) = fs::read(&state.path)
+                && data.len() <= MAX_FILE
+            {
+                total = total.saturating_add(data.len());
+                self.baselines.insert(path, data);
+            }
+        }
     }
 
     fn scan_network_bytes(&mut self, pids: &HashSet<u32>) {

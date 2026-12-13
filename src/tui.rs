@@ -27,6 +27,7 @@ pub struct TuiOptions {
     pub section: Option<Section>,
     pub refresh_ms: Option<u64>,
     pub watch_pid: Option<u32>,
+    pub files: Option<std::path::PathBuf>,
     pub lang: Lang,
     /// Pin this panel to a captured focus process.
     pub locked: Option<LockedFocus>,
@@ -51,6 +52,9 @@ pub fn run(mut config: Config, options: TuiOptions) -> Result<()> {
     app.attach_sampler(sampler);
     if let Some(section) = options.section {
         app.set_section(section);
+    }
+    if let Some(files) = options.files {
+        app.open_files(files);
     }
     let instance_target = options
         .locked

@@ -435,6 +435,24 @@ pub fn spawn_memory_setup(config: &Config, _lang: Lang) -> Result<u32> {
 
 /// Open a popup locked to an explicitly selected process, not the compositor
 /// focus. Used by the TUI's W shortcut after w enabled watching.
+/// Open a new terminal file browser at a path. A file path opens its parent
+/// and selects the file; a directory opens directly.
+pub fn spawn_files_window(config: &Config, lang: Lang, path: &std::path::Path) -> Result<u32> {
+    let mut argv = rtop_argv(&["tui"])?;
+    argv.push("--files".to_string());
+    argv.push(path.display().to_string());
+    argv.push("--lang".to_string());
+    argv.push(lang.code().to_string());
+    let label: String = path.display().to_string().chars().take(48).collect();
+    terminal_plan(
+        config,
+        "rtop-files",
+        &format!("rtop files · {label}"),
+        &argv,
+    )?
+    .spawn_detached()
+}
+
 pub fn spawn_popup_locked_for_process(
     config: &Config,
     section: Option<Section>,

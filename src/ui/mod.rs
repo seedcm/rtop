@@ -1,6 +1,7 @@
 //! ratatui rendering: frame layout, header, tabs, stats, footer and overlays.
 
 pub mod activity;
+pub mod fileops;
 pub mod files;
 pub mod hardware;
 pub mod instances;
@@ -44,6 +45,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     if app.mode == Mode::Privilege {
         privilege::draw(frame, app);
+        return;
+    }
+    if app.mode == Mode::FileOps {
+        fileops::draw(frame, app);
         return;
     }
     if area.height < 6 || area.width < 32 {
@@ -100,7 +105,12 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Mode::Text => modals::text_modal(frame, app),
         Mode::Input => modals::input(frame, app),
         Mode::Instances => instances::draw(frame, app),
-        Mode::Activity | Mode::Files | Mode::Privilege | Mode::Memory | Mode::Normal => {}
+        Mode::Activity
+        | Mode::Files
+        | Mode::FileOps
+        | Mode::Privilege
+        | Mode::Memory
+        | Mode::Normal => {}
     }
 }
 
@@ -363,7 +373,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             ("r", tr(lang, "刷新", "refresh")),
             ("Esc", tr(lang, "关闭", "close")),
         ],
-        Mode::Memory | Mode::Files | Mode::Activity | Mode::Privilege => vec![],
+        Mode::Memory | Mode::Files | Mode::Activity | Mode::Privilege | Mode::FileOps => vec![],
     };
     frame.render_widget(Paragraph::new(hint_line(&hints, &theme)), rows[0]);
 
@@ -495,6 +505,7 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     }
     if app.watched_pid.is_some() {
         hints.push(("W", tr(lang, "锁定弹窗", "lock popup")));
+        hints.push(("i", tr(lang, "文件操作", "file ops")));
     }
     if app.locked.is_some() || app.watched_pid.is_some() {
         hints.push(("A", tr(lang, "活动记录", "activity")));
