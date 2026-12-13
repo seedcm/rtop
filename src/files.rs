@@ -170,13 +170,24 @@ pub struct FileBrowser {
     last_reload: Instant,
     pending_root: Option<Vec<String>>,
     pending_editor: Option<(PathBuf, bool)>,
+    scope_roots: Vec<PathBuf>,
     pub should_close: bool,
 }
 
 impl FileBrowser {
     pub fn open(start: impl Into<PathBuf>) -> Self {
+        Self::open_scoped(start, Vec::new())
+    }
+
+    /// Open a browser constrained to the given roots. Used by locked popups so
+    /// files outside the focused process's cwd/exe cannot be operated on.
+    pub fn open_scoped(start: impl Into<PathBuf>, scopes: Vec<PathBuf>) -> Self {
+        let scopes: Vec<PathBuf> = scopes
+            .into_iter()
+            .filter_map(|scope| fs::canonicalize(scope).ok())
+            .collect();
         let start = start.into();
-        let cwd = if start.is_dir() {
+        let mut cwd = if start.is_dir() {
             fs::canonicalize(&start).unwrap_or(start)
         } else {
             start
@@ -184,6 +195,9 @@ impl FileBrowser {
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| PathBuf::from("/"))
         };
+        if !scopes.is_empty() && !is_within(&cwd, &scopes) {
+            cwd = scopes[0].clone();
+        }
         let mut browser = Self {
             cwd,
             entries: Vec::new(),
@@ -201,10 +215,19 @@ impl FileBrowser {
             last_reload: Instant::now(),
             pending_root: None,
             pending_editor: None,
+            scope_roots: scopes,
             should_close: false,
         };
         browser.reload();
         browser
+    }
+
+    pub fn is_scoped(&self) -> bool {
+        !self.scope_roots.is_empty()
+    }
+
+    fn allowed(&self, path: &Path) -> bool {
+        self.scope_roots.is_empty() || is_within(path, &self.scope_roots)
     }
 
     pub fn search_results_active(&self) -> bool {
@@ -240,6 +263,12 @@ impl FileBrowser {
     }
 
     pub fn reload(&mut self) {
+        if !self.allowed(&self.cwd) {
+            self.status = "不允许访问锁定进程范围外的目录".to_string();
+            self.entries.clear();
+            self.filtered.clear();
+            return;
+        }
         match fs::read_dir(&self.cwd) {
             Ok(read_dir) => {
                 self.entries = read_dir
@@ -389,7 +418,11 @@ impl FileBrowser {
                 if let Some(entry) = self.selected_entry()
                     && !entry.is_dir
                 {
-                    self.pending_editor = Some((entry.path.clone(), self.root_mode));
+                    if self.allowed(&entry.path) {
+                        self.pending_editor = Some((entry.path.clone(), self.root_mode));
+                    } else {
+                        self.set_status("不允许编辑锁定进程范围外的文件");
+                    }
                 }
             }
             KeyCode::Char('/') => {
@@ -520,6 +553,10 @@ impl FileBrowser {
         let Some(entry) = self.selected_entry().cloned() else {
             return;
         };
+        if !self.allowed(&entry.path) {
+            self.set_status("不允许访问锁定进程范围外的路径");
+            return;
+        }
         if entry.is_dir && !entry.is_symlink {
             self.cwd = entry.path;
             self.filter.clear();
@@ -538,6 +575,10 @@ impl FileBrowser {
             return;
         }
         if let Some(parent) = self.cwd.parent() {
+            if !self.allowed(parent) {
+                self.set_status("不允许离开锁定进程范围");
+                return;
+            }
             self.cwd = parent.to_path_buf();
             self.filter.clear();
             self.selected = 0;
@@ -549,7 +590,12 @@ impl FileBrowser {
         if name.is_empty() || name.contains('/') || name == "." || name == ".." {
             return None;
         }
-        Some(self.cwd.join(name))
+        let path = self.cwd.join(name);
+        if self.allowed(&path) {
+            Some(path)
+        } else {
+            None
+        }
     }
 
     fn create_path(&mut self, name: &str, directory: bool) {
@@ -602,6 +648,10 @@ impl FileBrowser {
         let Some(entry) = self.selected_entry().cloned() else {
             return;
         };
+        if !self.allowed(&entry.path) {
+            self.set_status("不允许修改锁定进程范围外的路径");
+            return;
+        }
         if name.is_empty() || name.contains('/') || name == "." || name == ".." {
             self.set_status("新名称不能为空或包含 /");
             return;
@@ -615,6 +665,10 @@ impl FileBrowser {
         } else {
             self.cwd.join(name)
         };
+        if !self.allowed(&target) {
+            self.set_status("不允许把文件移出锁定进程范围");
+            return;
+        }
         if self.root_mode {
             self.pending_root = Some(vec![
                 "file".into(),
@@ -644,6 +698,10 @@ impl FileBrowser {
         let Some(entry) = self.selected_entry().cloned() else {
             return;
         };
+        if !self.allowed(&entry.path) {
+            self.set_status("不允许修改锁定进程范围外的权限");
+            return;
+        }
         let Ok(mode) = u32::from_str_radix(mode.trim(), 8) else {
             self.set_status("权限必须是八进制，例如 644");
             return;
@@ -684,6 +742,10 @@ impl FileBrowser {
     }
 
     fn delete_path(&mut self, path: &Path) {
+        if !self.allowed(path) {
+            self.set_status("不允许删除锁定进程范围外的路径");
+            return;
+        }
         if self.root_mode {
             self.pending_root = Some(vec![
                 "file".into(),
@@ -723,6 +785,10 @@ impl FileBrowser {
     }
 
     fn start_diff_path(&mut self, root: PathBuf) {
+        if !self.allowed(&root) {
+            self.set_status("不允许对照锁定进程范围外的路径");
+            return;
+        }
         let (baseline, truncated) = snapshot(std::slice::from_ref(&root));
         self.diff = Some(DiffState {
             roots: vec![root],
@@ -858,6 +924,14 @@ fn find_recursive(root: &Path, query: &str) -> Vec<FileEntry> {
     results
 }
 
+fn is_within(path: &Path, roots: &[PathBuf]) -> bool {
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    roots.iter().any(|root| {
+        let root = fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+        resolved == root || resolved.starts_with(&root)
+    })
+}
+
 fn should_skip(path: &Path) -> bool {
     matches!(
         path.to_string_lossy().as_ref(),
@@ -952,6 +1026,27 @@ mod tests {
                 .any(|change| { change.path == a && change.kind == ChangeKind::Deleted })
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scoped_browser_rejects_outside_paths() {
+        let scope = temp_dir("scope");
+        let outside = temp_dir("outside");
+        fs::write(outside.join("secret"), b"x").unwrap();
+        let mut browser = FileBrowser::open_scoped(&outside, vec![scope.clone()]);
+        assert_eq!(
+            browser.cwd,
+            fs::canonicalize(&scope).unwrap_or(scope.clone())
+        );
+        browser.go_up();
+        assert_eq!(
+            browser.cwd,
+            fs::canonicalize(&scope).unwrap_or(scope.clone())
+        );
+        browser.start_diff_path(outside.clone());
+        assert!(browser.diff.is_none());
+        let _ = fs::remove_dir_all(&scope);
+        let _ = fs::remove_dir_all(&outside);
     }
 
     #[test]

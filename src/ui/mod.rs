@@ -414,7 +414,14 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         }
         Section::Disks => {
             hints.push(("Enter", tr(lang, "详情", "details")));
-            hints.push(("x", tr(lang, "磁盘/分区操作", "disk/partition actions")));
+            hints.push((
+                "x",
+                if app.is_locked() {
+                    tr(lang, "锁定文件入口", "scoped file entries")
+                } else {
+                    tr(lang, "磁盘/分区操作", "disk/partition actions")
+                },
+            ));
             hints.push(("F", tr(lang, "文件", "files")));
             hints.push(("r", tr(lang, "刷新", "refresh")));
         }
@@ -435,7 +442,14 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         }
         Section::Hardware => {
             hints.push(("Enter", tr(lang, "详情", "details")));
-            hints.push(("x", tr(lang, "磁盘/分区操作", "disk/partition actions")));
+            hints.push((
+                "x",
+                if app.is_locked() {
+                    tr(lang, "锁定文件入口", "scoped file entries")
+                } else {
+                    tr(lang, "磁盘/分区操作", "disk/partition actions")
+                },
+            ));
             hints.push(("F", tr(lang, "文件", "files")));
             hints.push(("r", tr(lang, "刷新", "refresh")));
         }
@@ -444,7 +458,9 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         hints.push(("m", tr(lang, "内存编辑", "memory")));
     }
     hints.push(("o", tr(lang, "rtop 实例", "rtop instances")));
-    hints.push(("e", tr(lang, "导出", "export")));
+    if !app.is_locked() {
+        hints.push(("e", tr(lang, "导出", "export")));
+    }
     hints.push(("?", tr(lang, "帮助", "help")));
     hints.push(("q", tr(lang, "退出", "quit")));
     hints

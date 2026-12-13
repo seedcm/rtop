@@ -146,7 +146,8 @@ rtop net show wlp0s20f3    # 网络/VPN/代理详情
   - 当前焦点进程没有面板、但存在最近最小化的面板：先恢复最近最小化的面板（避免无感知堆积）。
 - 同一目标 PID 只允许一个弹窗；再次呼出只会切换该弹窗。不同焦点进程可各有一个。
 - 面板内用 <code>← / →</code> 在七个模块之间切换；<code>1-7</code>、<code>Tab</code> 也可用。
-- 锁定后：进程页显示主进程及其全部后代，<code>★</code> 高亮主进程；磁盘只显示主进程 cwd/exe 所在挂载点；网络只显示主进程持有的 TCP/UDP socket；服务只显示其 cgroup 所属 systemd unit。概览显示该进程与环境；传感器/硬件显示它所在主机的硬件上下文。
+- 锁定后：进程页显示主进程及其全部后代，<code>★</code> 高亮主进程；磁盘只显示主进程 cwd/exe 所在挂载点；网络只显示主进程持有的 TCP/UDP socket；服务只显示其 cgroup 所属 systemd unit。概览显示该进程与环境；传感器/硬件提供只读主机上下文。
+- 锁定弹窗的**可执行操作**严格限制在该进程：进程信号/nice/affinity 只接受主进程家族，服务只接受其所属 unit；文件浏览器只允许主进程 cwd 与可执行目录范围（符号链接越界也会被拒绝），文件对照同样受限；主机磁盘/分区、网络配置、VPN/代理、sysctl、全系统导出在锁定弹窗中被禁用。独立运行的 TUI 和 CLI 不受此限制，面向全系统/全硬件。
 - GPU 只有在锁定进程实际打开 DRM 渲染节点时才显示；不使用 GPU 的进程不会出现 GPU 条带。
 - 按 <code>m</code> 打开内存编辑器：映射 / 扫描 / 结果 / 修改表 / Hex 五页；支持 u8..u64、i8..i64、f32/f64、UTF-8，精确/未知/变化/未变化/增减过滤，冻结与 JSON 表保存。
 - 内存编辑只针对锁定进程；写入立即生效。首次使用若提示权限受限，按 <code>P</code> 在新终端执行一次 <code>sudo setcap cap_sys_ptrace=ep ~/.local/bin/rtop-mem-helper</code>；面板会在 60 秒内自动检测并重试，也可按 <code>R</code> 立即重试。helper 以你的用户身份运行，只接受同 UID 的单一目标进程。
@@ -190,6 +191,7 @@ rtop disk repair-windows /dev/nvme0n1 --esp 1 --windows 2 --yes
 - 分区编辑会修改真实分区表；请先备份并确认目标盘。合并只支持“前一个分区 + 紧跟其后的分区”，且会删除后一个分区中的数据。系统盘也可被显式指定，风险由操作者承担。
 - 文件浏览器：<code>Enter</code> 打开目录，<code>Backspace</code> 返回上级，<code>n</code>/<code>N</code> 新建文件/目录，<code>r</code> 重命名，<code>d</code> 删除，<code>c</code> 改权限，<code>e</code> 在新终端编辑，<code>/</code> 过滤，<code>F</code> 递归查找，<code>a</code> 将选中文件/目录设为对照点，<code>S</code> 切换 ROOT 模式。直接操作遇到权限不足会自动请求 sudo 文件操作。
 - 文件对照：文件浏览器内按 <code>Tab</code>；<code>s</code> 停止/继续，<code>a</code> 把当前目录追加为对照点，<code>c</code> 重置基线，<code>m</code> 设置变化数量上限，<code>t</code> 设置记录时长上限，<code>r</code> 立即重扫。对照基于路径、大小、mtime、权限等元数据；不读取文件内容哈希，目录扫描上限为 20,000 项。
+- 锁定弹窗内文件浏览器、文件对照及 root 文件操作都限制在主进程 cwd/可执行目录内；不能通过 <code>:files /other</code>、符号链接、重命名或 sudo 绕过。
 
 ### 网络配置
 
@@ -409,7 +411,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 169 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 171 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 
@@ -469,7 +471,7 @@ The helper is a separate binary, runs as your user, accepts one peer with the sa
 
 ### Popup, hotkeys and watch window
 
-<code>rtop hotkey install</code> installs one global shortcut, <code>SUPER+ALT+R</code>. One panel exists per target PID: the first press opens it, the next minimizes it (process and state kept), the next restores it. Different focused processes get separate panels; a minimized panel is restored before creating another. <code>←/→</code> switches the seven sections. Press <code>o</code> in any TUI/popup to list every interactive rtop instance (TUI, popup, watch), its target, state (running/paused/minimized), uptime, and to pause/resume, minimize/restore, or close other instances. The current instance exits with <code>q</code>; one-shot CLI commands are not registered. The installer writes Omarchy/Hyprland Lua bindings and window rules, validates them with <code>hyprctl configerrors</code>, and restores backups on failure.
+<code>rtop hotkey install</code> installs one global shortcut, <code>SUPER+ALT+R</code>. One panel exists per target PID: the first press opens it, the next minimizes it (process and state kept), the next restores it. Different focused processes get separate panels; a minimized panel is restored before creating another. <code>←/→</code> switches the seven sections. Press <code>o</code> in any TUI/popup to list every interactive rtop instance (TUI, popup, watch), its target, state (running/paused/minimized), uptime, and to pause/resume, minimize/restore, or close other instances. The current instance exits with <code>q</code>; one-shot CLI commands are not registered. The installer writes Omarchy/Hyprland Lua bindings and window rules, validates them with <code>hyprctl configerrors</code>, and restores backups on failure. A locked popup scopes executable operations to its PID: only the target process family, its systemd unit, its TCP/UDP sockets, its disk mounts, and files under its cwd/exe scope. Host disk/network/sysctl commands and full-system export are blocked; standalone TUI/CLI remains system-wide.
 
 <code>rtop watch --follow-focus</code> opens a small always-current window with only the fields selected by <code>[watch] fields</code> (or <code>--fields</code>). The TUI opens/closes it automatically when focus following (<code>f</code>) is toggled.
 

@@ -51,6 +51,12 @@ pub fn draw(frame: &mut Frame, app: &App) {
         };
         header.push(Span::styled(format!(" {label} "), style));
     }
+    if browser.is_scoped() {
+        header.push(Span::styled(
+            "  🔒 范围受限  ".to_string(),
+            theme.warn_style(),
+        ));
+    }
     if browser.root_mode {
         header.push(Span::styled(
             "  ROOT  ".to_string(),
