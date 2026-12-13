@@ -2479,6 +2479,43 @@ impl App {
                 self.mode = Mode::Normal;
             }
             KeyCode::Char('p') => activity.toggle_pause(),
+            KeyCode::Char('N') => {
+                if activity.netcap_active() {
+                    self.toast_info(tr(
+                        self.lang,
+                        "网络抓包审计已在运行；关闭其 sudo 终端即可停止",
+                        "Network capture audit is already running; close its sudo terminal to stop",
+                    ));
+                } else {
+                    let output = crate::instances::runtime_dir().join("audit").join(format!(
+                        "net-{}-{}.jsonl",
+                        activity.target_pid,
+                        crate::timefmt::now()
+                    ));
+                    if let Some(parent) = output.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    match crate::desktop::spawn_netcap(
+                        &self.config,
+                        activity.target_pid,
+                        &output,
+                        self.lang,
+                    ) {
+                        Ok(_) => {
+                            activity.attach_netcap(output);
+                            self.toast_info(tr(
+                                self.lang,
+                                "网络抓包审计已启动：在新终端输入 sudo 密码",
+                                "Network capture audit started; enter the sudo password",
+                            ));
+                        }
+                        Err(error) => self.toast_error(format!(
+                            "{}: {error}",
+                            tr(self.lang, "网络抓包不可用", "Network capture unavailable")
+                        )),
+                    }
+                }
+            }
             KeyCode::Char('D') => {
                 if activity.deep_active() {
                     self.toast_info(tr(
