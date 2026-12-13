@@ -97,8 +97,11 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     for (index, process) in app.process_view[start..end].iter().enumerate() {
         let selected = start + index == app.selected;
         let is_main = main_pid == Some(process.pid);
+        let is_watched = app.watched_pid == Some(process.pid);
         let style = if selected {
             theme.selected_style()
+        } else if is_watched {
+            theme.watched_style()
         } else if is_main {
             Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)
         } else {
@@ -115,6 +118,11 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
                 )),
                 Cell::from(process.nice.map(util::signed).unwrap_or_else(|| "-".into())),
                 Cell::from(process.status_letter()),
+                Cell::from(if is_watched {
+                    Span::styled("◉", theme.watched_style())
+                } else {
+                    Span::raw(" ")
+                }),
                 Cell::from(Span::styled(
                     format!("{:.1}", process.cpu_percent),
                     cpu_style,
@@ -126,8 +134,9 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
                 Cell::from(util::human_bytes(process.memory_bytes)),
                 Cell::from(util::process_time(process.run_time_secs)),
                 Cell::from(format!(
-                    "{}{}",
+                    "{}{}{}",
                     if is_main { "★ " } else { "" },
+                    if is_watched { "◉ " } else { "" },
                     process.command_line()
                 )),
             ])
@@ -140,6 +149,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         Constraint::Length(10),
         Constraint::Length(4),
         Constraint::Length(2),
+        Constraint::Length(3),
         Constraint::Length(6),
         Constraint::Length(6),
         Constraint::Length(9),
@@ -152,6 +162,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
             tr(lang, "用户", "USER"),
             "NI",
             "S",
+            "W",
             "CPU%",
             "MEM%",
             "RSS",
@@ -160,9 +171,13 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         ],
         &theme,
     );
+    let watch_note = app
+        .watched_pid
+        .map(|pid| format!(" · {} {pid}", tr(lang, "监视", "watch")))
+        .unwrap_or_default();
     let title = if let Some(locked) = &app.locked {
         format!(
-            "{} · {} · {} {}",
+            "{} · {} · {} {}{watch_note}",
             tr(lang, "关联进程", "Related processes"),
             util::truncate_width(locked.short_title(), 34),
             app.process_view.len(),
@@ -170,7 +185,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         )
     } else {
         format!(
-            "{} · {}",
+            "{} · {}{watch_note}",
             tr(lang, "进程", "Processes"),
             app.process_view.len()
         )
