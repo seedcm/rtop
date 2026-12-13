@@ -32,6 +32,8 @@ pub mod memory_view;
 pub mod model;
 pub mod netdiag;
 pub mod netops;
+#[cfg(target_os = "linux")]
+pub mod nm_dbus;
 pub mod nvml;
 pub mod partops;
 pub mod privilege;

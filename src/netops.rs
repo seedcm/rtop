@@ -60,6 +60,13 @@ fn nmcli(args: &[&str]) -> CommandSpec {
 }
 
 pub fn interfaces() -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let native = crate::nm_dbus::interfaces();
+        if !native.is_empty() {
+            return native;
+        }
+    }
     let output = match Command::new("nmcli")
         .args(["-t", "-f", "DEVICE", "device", "status"])
         .output()
@@ -112,6 +119,10 @@ fn connection_proxy(connection: &str) -> Option<String> {
 }
 
 pub fn connection_name(interface: &str) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if let Some(name) = crate::nm_dbus::connection_name(interface) {
+        return Some(name);
+    }
     let output = Command::new("nmcli")
         .args([
             "-t",
@@ -196,6 +207,17 @@ pub fn proxy() -> ProxyInfo {
 pub fn inspect(interface: &str) -> Result<NetworkDetails> {
     if interface.is_empty() || interface.contains(char::is_whitespace) {
         return Err(Error::invalid("invalid network interface"));
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(mut details) = crate::nm_dbus::inspect(interface) {
+        details.vpns = vpns();
+        details.proxy = proxy();
+        if let Some(connection) = &details.connection
+            && let Some(proxy) = connection_proxy(connection)
+        {
+            details.proxy.nmcli = Some(proxy);
+        }
+        return Ok(details);
     }
     let fields = nmcli_fields(
         interface,
