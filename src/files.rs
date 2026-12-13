@@ -291,6 +291,14 @@ impl FileBrowser {
         self.visible().get(self.selected)
     }
 
+    /// Select a visible entry by file name (used when opening a file path in a
+    /// fresh browser window).
+    pub fn select_name(&mut self, name: &str) {
+        if let Some(index) = self.visible().iter().position(|entry| entry.name == name) {
+            self.selected = index;
+        }
+    }
+
     fn set_status(&mut self, text: impl Into<String>) {
         self.status = text.into();
     }
@@ -1144,6 +1152,76 @@ impl FileBrowser {
     }
 }
 
+/// Build a line diff for arbitrary file contents (used by the watched-file
+/// operations overlay). Binary/large payloads produce a notice instead.
+pub fn content_diff_bytes(
+    path: &std::path::Path,
+    old: Option<&[u8]>,
+    current: &[u8],
+    note: Option<&str>,
+) -> ContentDiff {
+    const MAX_BYTES: usize = 256 * 1024;
+    if current.len() > MAX_BYTES || old.is_some_and(|data| data.len() > MAX_BYTES) {
+        return ContentDiff {
+            path: path.to_path_buf(),
+            lines: vec![ContentLine {
+                kind: ContentLineKind::Notice,
+                text: "文件过大，无法显示内容差异".into(),
+            }],
+            truncated: true,
+        };
+    }
+    if current.iter().take(8192).any(|byte| *byte == 0)
+        || old.is_some_and(|data| data.iter().take(8192).any(|byte| *byte == 0))
+    {
+        return ContentDiff {
+            path: path.to_path_buf(),
+            lines: vec![ContentLine {
+                kind: ContentLineKind::Notice,
+                text: "二进制文件，仅显示元数据/操作信息".into(),
+            }],
+            truncated: false,
+        };
+    }
+    let current_text = String::from_utf8_lossy(current);
+    let current_lines: Vec<&str> = current_text.lines().collect();
+    let lines = match old {
+        None => current_lines
+            .iter()
+            .map(|line| ContentLine {
+                kind: ContentLineKind::Added,
+                text: (*line).to_string(),
+            })
+            .collect(),
+        Some(old) => {
+            if old == current {
+                vec![ContentLine {
+                    kind: ContentLineKind::Notice,
+                    text: "内容未变化（仅元数据/操作变化）".into(),
+                }]
+            } else {
+                let old_text = String::from_utf8_lossy(old);
+                let old_lines: Vec<&str> = old_text.lines().collect();
+                line_diff(&old_lines, &current_lines).0
+            }
+        }
+    };
+    let mut diff = ContentDiff {
+        path: path.to_path_buf(),
+        lines,
+        truncated: false,
+    };
+    if let Some(note) = note {
+        diff.lines.insert(
+            0,
+            ContentLine {
+                kind: ContentLineKind::Notice,
+                text: note.to_string(),
+            },
+        );
+    }
+    diff
+}
 fn line_diff(old: &[&str], new: &[&str]) -> (Vec<ContentLine>, bool) {
     const MAX_LINES: usize = 1200;
     const MAX_OUTPUT: usize = 2500;

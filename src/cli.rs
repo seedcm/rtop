@@ -88,6 +88,9 @@ pub struct TuiArgs {
     /// 启动时监视的进程 PID / process pid to watch on start
     #[arg(short, long, value_name = "PID")]
     pub watch: Option<u32>,
+    /// 启动文件浏览器并跳转到路径 / start in the file browser at a path
+    #[arg(long, value_name = "PATH")]
+    pub files: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -581,6 +584,7 @@ pub fn run() -> Result<()> {
                     section,
                     refresh_ms: args.refresh,
                     watch_pid: args.watch,
+                    files: args.files,
                     lang,
                     locked: None,
                     instance_kind: crate::instances::InstanceKind::Tui,
