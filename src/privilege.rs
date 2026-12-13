@@ -166,7 +166,6 @@ impl PrivilegeReport {
             ("nmcli", "网络配置"),
             ("systemctl", "systemd 服务"),
             ("hyprctl", "Hyprland 窗口/最小化"),
-            ("lsblk", "块设备枚举"),
             ("setcap", "helper capability"),
             ("dd", "镜像写入"),
         ];
