@@ -1,6 +1,6 @@
 //! File browser and directory comparison workspace used from the disk module.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -118,6 +118,7 @@ pub struct FileEntry {
     pub is_dir: bool,
     pub is_symlink: bool,
     pub size: u64,
+    pub size_approximate: bool,
     pub mode: u32,
     pub modified: Option<u64>,
 }
@@ -143,6 +144,7 @@ impl FileEntry {
             is_dir: metadata.is_dir(),
             is_symlink: metadata.file_type().is_symlink(),
             size: metadata.len(),
+            size_approximate: false,
             mode,
             modified: metadata
                 .modified()
@@ -171,6 +173,7 @@ pub struct FileBrowser {
     pending_root: Option<Vec<String>>,
     pending_editor: Option<(PathBuf, bool)>,
     scope_roots: Vec<PathBuf>,
+    dir_sizes: HashMap<PathBuf, (u64, bool, Instant)>,
     pub should_close: bool,
 }
 
@@ -203,7 +206,7 @@ impl FileBrowser {
             entries: Vec::new(),
             filtered: Vec::new(),
             selected: 0,
-            show_hidden: false,
+            show_hidden: true,
             filter: String::new(),
             page: FilePage::Browse,
             prompt: None,
@@ -216,6 +219,7 @@ impl FileBrowser {
             pending_root: None,
             pending_editor: None,
             scope_roots: scopes,
+            dir_sizes: HashMap::new(),
             should_close: false,
         };
         browser.reload();
@@ -275,13 +279,29 @@ impl FileBrowser {
                     .flatten()
                     .filter_map(|entry| FileEntry::from_path(entry.path()))
                     .collect();
+                let dir_paths: Vec<PathBuf> = self
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.is_dir && !entry.is_symlink)
+                    .map(|entry| entry.path.clone())
+                    .collect();
+                let mut sizes = HashMap::new();
+                for path in dir_paths {
+                    sizes.insert(path.clone(), self.directory_size(&path));
+                }
+                for entry in &mut self.entries {
+                    if let Some((size, approximate)) = sizes.get(&entry.path) {
+                        entry.size = *size;
+                        entry.size_approximate = *approximate;
+                    }
+                }
                 self.entries.sort_by(|a, b| {
                     b.is_dir
                         .cmp(&a.is_dir)
                         .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
                 });
                 self.apply_filter();
-                self.set_status(format!("{} 项", self.entries.len()));
+                self.set_status(format!("{} 项（目录大小为缓存估算）", self.entries.len()));
             }
             Err(error) => {
                 self.entries.clear();
@@ -290,6 +310,19 @@ impl FileBrowser {
             }
         }
         self.last_reload = Instant::now();
+    }
+
+    fn directory_size(&mut self, path: &Path) -> (u64, bool) {
+        const TTL: Duration = Duration::from_secs(30);
+        if let Some((size, approximate, at)) = self.dir_sizes.get(path)
+            && at.elapsed() < TTL
+        {
+            return (*size, *approximate);
+        }
+        let (size, approximate) = compute_directory_size(path);
+        self.dir_sizes
+            .insert(path.to_path_buf(), (size, approximate, Instant::now()));
+        (size, approximate)
     }
 
     fn apply_filter(&mut self) {
@@ -890,6 +923,47 @@ impl FileBrowser {
     }
 }
 
+fn compute_directory_size(root: &Path) -> (u64, bool) {
+    const MAX_ENTRIES: usize = 8_000;
+    const MAX_DEPTH: usize = 12;
+    const BUDGET: Duration = Duration::from_millis(15);
+    let started = Instant::now();
+    let mut bytes = 0u64;
+    let mut visited = 0usize;
+    let mut approximate = false;
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((path, depth)) = stack.pop() {
+        if visited >= MAX_ENTRIES || depth > MAX_DEPTH || started.elapsed() >= BUDGET {
+            approximate = true;
+            break;
+        }
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
+            approximate = true;
+            continue;
+        };
+        if metadata.file_type().is_symlink() {
+            continue;
+        }
+        if metadata.is_dir() {
+            let Ok(entries) = fs::read_dir(&path) else {
+                approximate = true;
+                continue;
+            };
+            for entry in entries.flatten() {
+                visited += 1;
+                if visited >= MAX_ENTRIES || started.elapsed() >= BUDGET {
+                    approximate = true;
+                    break;
+                }
+                stack.push((entry.path(), depth + 1));
+            }
+        } else {
+            bytes = bytes.saturating_add(metadata.len());
+        }
+    }
+    (bytes, approximate)
+}
+
 fn find_recursive(root: &Path, query: &str) -> Vec<FileEntry> {
     let query = query.to_lowercase();
     let mut results = Vec::new();
@@ -1025,6 +1099,32 @@ mod tests {
                 .iter()
                 .any(|change| { change.path == a && change.kind == ChangeKind::Deleted })
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn directory_sizes_and_hidden_files_are_visible() {
+        let dir = temp_dir("sizes-hidden");
+        let sub = dir.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("payload.bin"), vec![0u8; 4096]).unwrap();
+        fs::write(dir.join(".hidden-file"), b"hidden").unwrap();
+        let (size, _) = compute_directory_size(&dir);
+        assert!(size >= 4096);
+        let browser = FileBrowser::open(&dir);
+        assert!(browser.show_hidden);
+        assert!(
+            browser
+                .visible()
+                .iter()
+                .any(|entry| entry.name == ".hidden-file")
+        );
+        let sub_entry = browser
+            .visible()
+            .iter()
+            .find(|entry| entry.name == "sub")
+            .unwrap();
+        assert!(sub_entry.size >= 4096);
         let _ = fs::remove_dir_all(&dir);
     }
 
