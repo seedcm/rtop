@@ -1135,7 +1135,7 @@ impl App {
             return false;
         }
         let len = self.file_changes.events.len();
-        match key.code {
+        let changed = match key.code {
             KeyCode::Up | KeyCode::Char('k') => {
                 self.file_changes_selected = self.file_changes_selected.saturating_sub(1);
                 true
@@ -1163,11 +1163,23 @@ impl App {
                 true
             }
             KeyCode::Enter => {
-                self.open_file_change_detail();
+                if self.file_change_detail {
+                    self.pane = PaneFocus::Detail;
+                } else {
+                    self.open_file_change_detail();
+                }
                 true
             }
             _ => false,
+        };
+        if changed && self.file_change_detail && !matches!(key.code, KeyCode::Enter) {
+            if let Some(event) = self.selected_file_change().cloned() {
+                self.detail_actions = self.file_change_choices(&event);
+                self.detail_action_index = 0;
+                self.detail_scroll = 0;
+            }
         }
+        changed
     }
 
     fn file_change_choices(&self, event: &crate::filemon::GlobalFileEvent) -> Vec<MenuChoice> {
@@ -1531,11 +1543,16 @@ impl App {
 
     fn cycle_pane(&mut self, delta: isize) {
         if self.file_change_detail {
-            self.toast_info(tr(
-                self.lang,
-                "文件变化详情已打开；Esc 返回列表",
-                "File change details are open; Esc returns to the list",
-            ));
+            self.pane = match self.pane {
+                PaneFocus::Context => PaneFocus::Detail,
+                _ => PaneFocus::Context,
+            };
+            let label = if self.pane == PaneFocus::Context {
+                tr(self.lang, "左侧文件列表", "left file list")
+            } else {
+                tr(self.lang, "右侧详情", "right details")
+            };
+            self.toast_info(format!("{}: {label}", tr(self.lang, "窗格", "pane")));
             return;
         }
         let panes = self.available_panes();
@@ -5415,6 +5432,15 @@ impl App {
                 }
             }
             KeyCode::Esc => {
+                if self.file_change_detail {
+                    self.file_change_detail = false;
+                    self.detail = false;
+                    self.detail_scroll = 0;
+                    self.detail_actions.clear();
+                    self.detail_action_index = 0;
+                    self.pane = PaneFocus::List;
+                    return self.should_quit;
+                }
                 if self.pane == PaneFocus::Detail {
                     self.detail = false;
                     self.file_change_detail = false;
@@ -5626,6 +5652,15 @@ exit 0
         assert!(app.detail);
         assert_eq!(app.pane, PaneFocus::Detail);
         assert!(!app.detail_actions.is_empty());
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(app.pane, PaneFocus::Context);
+        app.handle_key(key(KeyCode::Down));
+        assert_eq!(app.file_changes_selected, 1);
+        assert!(!app.detail_actions.is_empty());
+        app.handle_key(key(KeyCode::Up));
+        assert_eq!(app.file_changes_selected, 0);
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(app.pane, PaneFocus::Detail);
         app.detail_action_index = 3;
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.mode, Mode::Confirm);

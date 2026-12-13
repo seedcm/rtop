@@ -439,6 +439,7 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         && app.section == Section::Disks
         && app.watched_pid.is_none()
         && !app.is_locked()
+        && !app.file_change_detail
     {
         hints.push(("Enter", tr(lang, "详情/操作", "details/actions")));
     } else if app.detail {
@@ -466,7 +467,28 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     if app.locked.is_some() || app.watched_pid.is_some() {
         hints.push(("A", tr(lang, "活动记录", "activity")));
     }
-    hints.push(("Tab", tr(lang, "切换窗格", "switch pane")));
+    if app.file_change_detail {
+        hints.push(("Tab", tr(lang, "左右窗口", "left/right pane")));
+        hints.push((
+            "↑↓",
+            if app.pane == PaneFocus::Context {
+                tr(lang, "选择文件", "select file")
+            } else {
+                tr(lang, "选择动作", "select action")
+            },
+        ));
+        hints.push((
+            "Enter",
+            if app.pane == PaneFocus::Context {
+                tr(lang, "进入详情", "enter details")
+            } else {
+                tr(lang, "执行", "run")
+            },
+        ));
+        hints.push(("Esc", tr(lang, "退出详情", "exit details")));
+    } else {
+        hints.push(("Tab", tr(lang, "切换窗格", "switch pane")));
+    }
     hints.push(("Y", tr(lang, "权限中心", "privileges")));
     hints.push(("o", tr(lang, "rtop 实例", "rtop instances")));
     if !app.is_locked() {
