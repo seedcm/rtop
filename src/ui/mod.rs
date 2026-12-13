@@ -362,7 +362,7 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         (
             "←→",
             if app.detail {
-                tr(lang, "详情宽度", "detail width")
+                tr(lang, "左加宽/右缩窄", "left wide/right narrow")
             } else {
                 tr(lang, "切换分区", "switch section")
             },
