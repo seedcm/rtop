@@ -2347,29 +2347,33 @@ impl App {
         }
     }
 
+    fn watch_popup_target(&self) -> Option<(u32, String, String)> {
+        let pid = self.watched_pid?;
+        let process = self.snapshot.process(pid)?;
+        Some((
+            pid,
+            process.name.clone(),
+            process.command_line().to_string(),
+        ))
+    }
+
     fn open_watch_popup(&mut self) {
-        if self.section != Section::Processes {
+        if self.watched_pid.is_none() {
             self.toast_warn(tr(
                 self.lang,
-                "请在进程列表选中一个正在监视的进程",
-                "Select a watched process in the process list",
+                "当前没有监视对象；先在进程上按 w",
+                "No process is being watched; press w on a process first",
             ));
             return;
         }
-        let Some(process) = self.selected_process() else {
+        let Some((pid, name, title)) = self.watch_popup_target() else {
+            self.toast_warn(tr(
+                self.lang,
+                "监视对象已退出，无法打开弹窗",
+                "The watched process exited; cannot open its popup",
+            ));
             return;
         };
-        let pid = process.pid;
-        let name = process.name.clone();
-        let title = process.command_line().to_string();
-        if self.watched_pid != Some(pid) {
-            self.toast_warn(tr(
-                self.lang,
-                "该进程尚未开启监视；先按 w",
-                "This process is not watched; press w first",
-            ));
-            return;
-        }
         if self.focus_watch_popup(pid) {
             self.toast_info(format!(
                 "{} PID {pid}",
@@ -4416,6 +4420,17 @@ mod tests {
         app.handle_key(key(KeyCode::Char('n')));
         assert_eq!(app.mode, Mode::Normal);
         assert!(app.confirm.is_none());
+    }
+
+    #[test]
+    fn w_popup_target_ignores_current_selection() {
+        let mut app = App::demo(fixture(), Lang::En);
+        app.set_section(Section::Processes);
+        app.set_watch(Some(3));
+        app.selected = 0;
+        let target = app.watch_popup_target().unwrap();
+        assert_eq!(target.0, 3);
+        assert_eq!(target.1, "gamma");
     }
 
     #[test]

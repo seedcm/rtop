@@ -419,7 +419,6 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             hints.push(("/", tr(lang, "搜索", "search")));
             hints.push(("s", tr(lang, "排序", "sort")));
             hints.push(("w", tr(lang, "监视/取消", "watch toggle")));
-            hints.push(("W", tr(lang, "锁定弹窗", "lock popup")));
             hints.push(("f", tr(lang, "跟随焦点", "follow focus")));
         }
         Section::Disks => {
@@ -466,6 +465,9 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     }
     if app.is_locked() {
         hints.push(("m", tr(lang, "内存编辑", "memory")));
+    }
+    if app.watched_pid.is_some() {
+        hints.push(("W", tr(lang, "锁定弹窗", "lock popup")));
     }
     if app.locked.is_some() || app.watched_pid.is_some() {
         hints.push(("A", tr(lang, "活动记录", "activity")));
