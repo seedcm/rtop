@@ -285,7 +285,7 @@ fn window_cell(
             } else {
                 format!("{} · {}", window.class, window.title)
             };
-            util::truncate_width(&label, 22)
+            util::truncate_width(&label, 16)
         })
         .unwrap_or_else(|| "—".into())
 }
@@ -339,7 +339,7 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
                 theme.muted_style(),
             ),
             Span::styled(
-                util::truncate_width(&window.label(), width),
+                util::truncate_width(window.label(), width),
                 theme.text_style(),
             ),
         ]));
