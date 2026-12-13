@@ -7,6 +7,7 @@ pub mod instances;
 pub mod memory;
 pub mod modals;
 pub mod overview;
+pub mod privilege;
 pub mod processes;
 pub mod resources;
 pub mod services;
@@ -38,6 +39,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     if app.mode == Mode::Activity {
         activity::draw(frame, app);
+        return;
+    }
+    if app.mode == Mode::Privilege {
+        privilege::draw(frame, app);
         return;
     }
     if area.height < 6 || area.width < 32 {
@@ -94,7 +99,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Mode::Text => modals::text_modal(frame, app),
         Mode::Input => modals::input(frame, app),
         Mode::Instances => instances::draw(frame, app),
-        Mode::Activity | Mode::Files | Mode::Memory | Mode::Normal => {}
+        Mode::Activity | Mode::Files | Mode::Privilege | Mode::Memory | Mode::Normal => {}
     }
 }
 
@@ -341,7 +346,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             ("r", tr(lang, "刷新", "refresh")),
             ("Esc", tr(lang, "关闭", "close")),
         ],
-        Mode::Memory | Mode::Files | Mode::Activity => vec![],
+        Mode::Memory | Mode::Files | Mode::Activity | Mode::Privilege => vec![],
     };
     frame.render_widget(Paragraph::new(hint_line(&hints, &theme)), rows[0]);
 
@@ -465,6 +470,7 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     if app.locked.is_some() || app.watched_pid.is_some() {
         hints.push(("A", tr(lang, "活动记录", "activity")));
     }
+    hints.push(("Y", tr(lang, "权限中心", "privileges")));
     hints.push(("o", tr(lang, "rtop 实例", "rtop instances")));
     if !app.is_locked() {
         hints.push(("e", tr(lang, "导出", "export")));
@@ -879,6 +885,12 @@ mod render_tests {
         assert!(text.contains("rtopactivity"));
         app.mode = Mode::Normal;
         app.activity = None;
+
+        app.open_privilege();
+        let text = render(&mut app, 130, 40);
+        assert!(text.contains("权限与依赖中心"));
+        app.privilege = None;
+        app.mode = Mode::Normal;
 
         app.mode = Mode::Normal;
         app.request_action(PendingKind::Signal {

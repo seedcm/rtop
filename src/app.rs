@@ -45,6 +45,7 @@ pub enum Mode {
     Instances,
     Files,
     Activity,
+    Privilege,
 }
 
 /// Severity of a footer toast.
@@ -422,6 +423,7 @@ pub struct App {
     pub files: Option<crate::files::FileBrowser>,
     pub activity: Option<crate::activity::ActivityMonitor>,
     pub activity_scroll: usize,
+    pub privilege: Option<crate::privilege::PrivilegeReport>,
     pub action_return_mode: Option<Mode>,
     pub instances: Vec<crate::instances::InstanceRecord>,
     pub instance_selected: usize,
@@ -504,6 +506,7 @@ impl App {
             files: None,
             activity: None,
             activity_scroll: 0,
+            privilege: None,
             action_return_mode: None,
             instances: Vec::new(),
             instance_selected: 0,
@@ -2180,7 +2183,29 @@ impl App {
                 action,
                 scope,
             } => actions::run_service_action(name, *action, *scope),
-            PendingKind::SysctlSet { key, value } => actions::sysctl_set(key, value),
+            PendingKind::SysctlSet { key, value } => {
+                if crate::desktop::is_root() {
+                    actions::sysctl_set(key, value)
+                } else {
+                    self.after_root_action();
+                    crate::desktop::spawn_root_command(
+                        &self.config,
+                        lang,
+                        &[
+                            "sysctl".to_string(),
+                            "-w".to_string(),
+                            format!("{key}={value}"),
+                        ],
+                        &format!("rtop · sysctl {key}"),
+                    )
+                    .map(|_| {
+                        ActionMessage::new(
+                            "已在新终端请求 sudo 写入 sysctl。",
+                            "Requested sudo sysctl write in a new terminal.",
+                        )
+                    })
+                }
+            }
             PendingKind::DiskMount { device, .. } => self.run_mount(device),
             PendingKind::DiskUnmount { device, .. } => self.run_unmount(device),
             PendingKind::DiskFormat {
@@ -2441,6 +2466,87 @@ impl App {
 
     pub fn attach_instance(&mut self, instance: crate::instances::InstanceGuard) {
         self.instance = Some(instance);
+    }
+
+    pub fn open_privilege(&mut self) {
+        self.privilege = Some(crate::privilege::PrivilegeReport::detect(self.lang));
+        self.mode = Mode::Privilege;
+    }
+
+    fn handle_privilege_key(&mut self, key: KeyEvent) -> bool {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('Y') | KeyCode::Char('q') => {
+                self.privilege = None;
+                self.mode = Mode::Normal;
+            }
+            KeyCode::Char('r') | KeyCode::Char('R') => {
+                self.privilege = Some(crate::privilege::PrivilegeReport::detect(self.lang));
+            }
+            KeyCode::Char('s') | KeyCode::Char('S') => {
+                if let Err(error) = crate::desktop::spawn_sudo_check(&self.config, self.lang) {
+                    self.toast_error(error.to_string());
+                } else {
+                    self.toast_info(tr(
+                        self.lang,
+                        "已打开 sudo 授权终端",
+                        "Opened the sudo authorization terminal",
+                    ));
+                }
+            }
+            KeyCode::Char('m') | KeyCode::Char('M') => {
+                match crate::desktop::spawn_memory_setup(&self.config, self.lang) {
+                    Ok(_) => self.toast_info(tr(
+                        self.lang,
+                        "已打开内存 helper 授权终端",
+                        "Opened the memory helper authorization terminal",
+                    )),
+                    Err(error) => self.toast_error(error.to_string()),
+                }
+            }
+            KeyCode::Char('p') | KeyCode::Char('P') => {
+                let lines = vec![
+                    format!(
+                        "polkit: {}",
+                        if self.privilege.as_ref().is_some_and(|report| report.polkit) {
+                            "pkexec/pkcheck available"
+                        } else {
+                            "not detected"
+                        }
+                    ),
+                    tr(
+                        self.lang,
+                        "polkit 操作由桌面认证代理弹窗；若没有 polkit，使用 S 的 sudo 终端。",
+                        "polkit operations use the desktop authentication agent; if unavailable, use the S sudo terminal.",
+                    )
+                    .into(),
+                    String::new(),
+                    "pkexec --disable-internal-agent true".into(),
+                    "systemctl restart <unit>   # 由 polkit agent 授权".into(),
+                ];
+                self.open_text_modal(
+                    tr(self.lang, "polkit 授权", "polkit authorization").to_string(),
+                    lines,
+                );
+            }
+            KeyCode::Char('i') | KeyCode::Char('I') => {
+                let lines = self
+                    .privilege
+                    .as_ref()
+                    .map(crate::privilege::PrivilegeReport::setup_commands)
+                    .unwrap_or_default();
+                self.open_text_modal(
+                    tr(
+                        self.lang,
+                        "helper/依赖安装命令",
+                        "helper/dependency install commands",
+                    )
+                    .to_string(),
+                    lines,
+                );
+            }
+            _ => {}
+        }
+        false
     }
 
     pub fn open_activity(&mut self) {
@@ -3504,6 +3610,7 @@ impl App {
             Mode::Instances => return self.handle_instances_key(key),
             Mode::Files => return self.handle_files_key(key),
             Mode::Activity => return self.handle_activity_key(key),
+            Mode::Privilege => return self.handle_privilege_key(key),
             Mode::Help => {
                 match key.code {
                     KeyCode::Char('j') | KeyCode::Down => self.help_scroll += 1,
@@ -3790,6 +3897,7 @@ impl App {
             KeyCode::Char('f') => self.toggle_follow_focus(),
             KeyCode::Char('F') => self.open_files_from_context(),
             KeyCode::Char('A') => self.open_activity(),
+            KeyCode::Char('Y') => self.open_privilege(),
             KeyCode::Char('L') => self.set_language(self.lang.toggle()),
             KeyCode::Char('T') => {
                 let theme = if self.dark { "light" } else { "dark" };
