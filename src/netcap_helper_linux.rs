@@ -45,6 +45,18 @@ fn run(target: u32, output: &std::path::Path) -> std::io::Result<()> {
         .write(true)
         .mode(0o644)
         .open(output)?;
+    let _ = writeln!(
+        file,
+        "{}",
+        serde_json::json!({
+            "ts": SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default(),
+            "kind": "ready",
+            "pid": target,
+            "path": "",
+        })
+    );
+    let _ = file.flush();
+    eprintln!("rtop-netcap-helper: capture ready; audit is running");
     let sockets = [
         raw_socket(libc::AF_INET, libc::IPPROTO_TCP)?,
         raw_socket(libc::AF_INET, libc::IPPROTO_UDP)?,

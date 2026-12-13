@@ -192,6 +192,18 @@ fn run(target: u32, output: &std::path::Path) -> Result<(), String> {
         unsafe { bpf_object__close(object) };
         return Err("cannot create BPF ring buffer".into());
     }
+    let _ = writeln!(
+        context.file,
+        "{}",
+        serde_json::json!({
+            "ts": SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default(),
+            "kind": "ready",
+            "pid": target,
+            "path": "",
+        })
+    );
+    let _ = context.file.flush();
+    eprintln!("rtop-ebpf-helper: tracepoints ready; audit is running");
     loop {
         let result = unsafe { ring_buffer__poll(ring, 200) };
         if result < 0 {
