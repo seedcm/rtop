@@ -1725,8 +1725,15 @@ fn run_doctor(config: &Config, lang: Lang) -> Result<()> {
             which("xdotool").map(|path| path.display().to_string()),
         ),
         (
-            "lspci",
-            which("lspci").map(|path| path.display().to_string()),
+            "pci.ids",
+            [
+                "/usr/share/hwdata/pci.ids",
+                "/usr/share/misc/pci.ids",
+                "/usr/share/pci.ids",
+            ]
+            .into_iter()
+            .find(|path| std::path::Path::new(path).exists())
+            .map(str::to_string),
         ),
         (
             "hwmon",
