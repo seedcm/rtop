@@ -349,7 +349,7 @@ pub struct SamplerResult {
 }
 
 /// Channels to a dedicated sampling thread. The UI never blocks on /proc,
-/// nvidia-smi or hwmon again.
+/// NVML or hwmon again.
 #[derive(Debug)]
 pub struct SamplerHandle {
     pub requests: Sender<SamplerRequest>,
