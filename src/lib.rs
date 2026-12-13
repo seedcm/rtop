@@ -37,6 +37,7 @@ pub mod partops;
 pub mod privilege;
 pub mod report;
 pub mod service;
+pub mod systemd;
 pub mod timefmt;
 pub mod tui;
 pub mod ui;
