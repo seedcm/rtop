@@ -193,9 +193,9 @@ impl ActivityMonitor {
         .flatten()
         .map(|path| path.display().to_string())
         .collect();
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         let mut stopped = false;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(unix))]
         let stopped = false;
         for pid in [self.deep_terminal, self.net_terminal, self.ebpf_terminal]
             .into_iter()
