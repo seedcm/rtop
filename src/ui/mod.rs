@@ -391,6 +391,7 @@ fn normal_hints(section: Section, lang: Lang) -> Vec<(&'static str, &'static str
             hints.push(("/", tr(lang, "搜索", "search")));
             hints.push(("s", tr(lang, "排序", "sort")));
             hints.push(("w", tr(lang, "监视", "watch")));
+            hints.push(("W", tr(lang, "跳到监视", "jump to watch")));
         }
         Section::Services => {
             hints.push(("Enter", tr(lang, "详情", "details")));
@@ -881,6 +882,7 @@ mod render_tests {
         let text = render(&mut app, 120, 40);
         assert!(text.contains("◉"));
         assert!(text.contains("监视2"));
+        assert!(text.contains("跳到监视"));
     }
 
     #[test]
