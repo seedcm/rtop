@@ -74,13 +74,13 @@ fn run(target: u32, output: &std::path::Path) -> std::io::Result<()> {
         if polled <= 0 {
             continue;
         }
-        for index in 0..fds.len() {
-            if fds[index].revents & libc::POLLIN == 0 {
+        for (index, pollfd) in fds.iter().enumerate() {
+            if pollfd.revents & libc::POLLIN == 0 {
                 continue;
             }
             let count = unsafe {
                 libc::recv(
-                    fds[index].fd,
+                    pollfd.fd,
                     buffer.as_mut_ptr() as *mut libc::c_void,
                     buffer.len(),
                     0,
@@ -429,4 +429,3 @@ mod tests {
         assert_eq!(parse_http_host(payload).as_deref(), Some("example.com"));
     }
 }
-
