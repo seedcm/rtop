@@ -13,10 +13,21 @@ use crate::util;
 
 use super::theme::Theme;
 use super::{
-    bar_spans, detail_action_lines, detail_columns, header_row, pane_title, panel, visible_window,
+    bar_spans, detail_action_lines, detail_columns, filechanges, header_row, pane_title, panel,
+    visible_window,
 };
 
 pub fn draw_disks(frame: &mut Frame, area: Rect, app: &mut App) {
+    if app.file_change_detail {
+        if area.width >= 100 {
+            let (list, detail) = detail_columns(area, app);
+            filechanges::draw(frame, list, app);
+            filechanges::draw_detail(frame, detail, app);
+        } else {
+            filechanges::draw_detail(frame, area, app);
+        }
+        return;
+    }
     if app.detail {
         if area.width >= 100 {
             let (list, detail) = detail_columns(area, app);
