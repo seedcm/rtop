@@ -296,6 +296,7 @@ fn current_content(path: &Path, current: &[u8], note: Option<&str>) -> ContentDi
     }
 }
 
+#[cfg(unix)]
 fn lookup_user(uid: u32) -> Option<String> {
     let text = std::fs::read_to_string("/etc/passwd").ok()?;
     for line in text.lines() {
@@ -307,6 +308,7 @@ fn lookup_user(uid: u32) -> Option<String> {
     None
 }
 
+#[cfg(unix)]
 fn lookup_group(gid: u32) -> Option<String> {
     let text = std::fs::read_to_string("/etc/group").ok()?;
     for line in text.lines() {
