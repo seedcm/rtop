@@ -2,6 +2,7 @@
 //! being watched. Scans process fd tables; no root and no external tools.
 
 use std::collections::{HashMap, HashSet};
+#[cfg(target_os = "linux")]
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -46,6 +47,7 @@ pub struct GlobalFileEvent {
     pub is_dir: bool,
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Debug, Clone)]
 struct FdState {
     path: String,
@@ -54,6 +56,7 @@ struct FdState {
     modified: u64,
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct GlobalFileMonitor {
     pub events: Vec<GlobalFileEvent>,
     known_fds: HashMap<(u32, i32), FdState>,
@@ -61,6 +64,12 @@ pub struct GlobalFileMonitor {
     started_at: i64,
     last_sample: Instant,
     initialized: bool,
+}
+
+impl Default for GlobalFileMonitor {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl GlobalFileMonitor {
