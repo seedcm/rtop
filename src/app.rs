@@ -383,6 +383,9 @@ pub struct App {
     pub paused: bool,
     pub interval_ms: u64,
     pub watched_pid: Option<u32>,
+    /// Keep the watched row selected and scrolled into view across refreshes
+    /// until the user starts navigating manually.
+    pub pin_watch_selection: bool,
     pub follow_focus: bool,
     /// When present, this panel is pinned to the focus process captured before
     /// the popup opened.
@@ -456,6 +459,7 @@ impl App {
             paused: false,
             interval_ms,
             watched_pid,
+            pin_watch_selection: false,
             follow_focus,
             locked: None,
             terminal_pid: crate::focus::terminal_ancestor(),
@@ -765,6 +769,19 @@ impl App {
         self.service_view = services;
 
         self.clamp_selection();
+        if self.pin_watch_selection {
+            if let Some(pid) = self.watched_pid
+                && let Some(index) = self
+                    .process_view
+                    .iter()
+                    .position(|process| process.pid == pid)
+            {
+                self.selected = index;
+                self.scroll = index.saturating_sub(self.list_height.saturating_sub(2) / 2);
+            } else {
+                self.pin_watch_selection = false;
+            }
+        }
     }
 
     pub fn list_len(&self) -> usize {
@@ -873,7 +890,58 @@ impl App {
         self.selected = 0;
         self.scroll = 0;
         self.detail = false;
+        if section == Section::Processes {
+            self.reveal_watched(false);
+        }
         self.toast_info(self.section_guide(section));
+    }
+
+    /// Select the watched process if it is present in the current view.
+    fn reveal_watched(&mut self, clear_filter: bool) -> bool {
+        let Some(pid) = self.watched_pid else {
+            return false;
+        };
+        if clear_filter && !self.process_filter.is_empty() {
+            self.process_filter.clear();
+            self.rebuild_views();
+        }
+        if let Some(index) = self
+            .process_view
+            .iter()
+            .position(|process| process.pid == pid)
+        {
+            self.selected = index;
+            self.scroll = index.saturating_sub(self.list_height.saturating_sub(2) / 2);
+            self.pin_watch_selection = true;
+            true
+        } else {
+            self.pin_watch_selection = false;
+            false
+        }
+    }
+
+    /// Jump to the process pinned with `w`, clearing a hiding search filter.
+    pub fn jump_to_watched(&mut self) {
+        if self.section != Section::Processes {
+            self.set_section(Section::Processes);
+        }
+        if self.reveal_watched(true) {
+            return;
+        }
+        let message = if self.watched_pid.is_some() {
+            tr(
+                self.lang,
+                "监视进程已退出，或不在当前进程数据中",
+                "The watched process exited or is not in the process table",
+            )
+        } else {
+            tr(
+                self.lang,
+                "当前没有监视进程；先按 w 选择",
+                "No process is being watched; press w first",
+            )
+        };
+        self.toast_warn(message);
     }
 
     pub fn next_section(&mut self) {
@@ -887,6 +955,7 @@ impl App {
     }
 
     pub fn move_selection(&mut self, delta: isize) {
+        self.pin_watch_selection = false;
         let len = self.list_len();
         if len == 0 {
             self.selected = 0;
@@ -902,10 +971,12 @@ impl App {
     }
 
     pub fn select_first(&mut self) {
+        self.pin_watch_selection = false;
         self.selected = 0;
     }
 
     pub fn select_last(&mut self) {
+        self.pin_watch_selection = false;
         self.selected = self.list_len().saturating_sub(1);
     }
 
@@ -1677,6 +1748,7 @@ impl App {
     }
 
     pub fn set_watch(&mut self, pid: Option<u32>) {
+        self.pin_watch_selection = pid.is_some();
         if let Some(locked) = &self.locked {
             self.toast_info(format!(
                 "{}: {}",
@@ -2527,6 +2599,7 @@ impl App {
                 }
                 self.set_watch(pid);
             }
+            KeyCode::Char('W') => self.jump_to_watched(),
             KeyCode::Char('f') => self.toggle_follow_focus(),
             KeyCode::Char('L') => self.set_language(self.lang.toggle()),
             KeyCode::Char('T') => {
@@ -2594,6 +2667,7 @@ impl App {
                             self.detail = !self.detail;
                         } else {
                             self.selected = index;
+                            self.pin_watch_selection = false;
                             self.detail = false;
                         }
                     }
@@ -2871,6 +2945,31 @@ mod tests {
         app.handle_key(key(KeyCode::Char('f')));
         assert!(app.follow_focus);
         assert_eq!(app.watched_pid, Some(2));
+    }
+
+    #[test]
+    fn watched_selection_survives_refresh_sorting() {
+        let mut app = App::demo(fixture(), Lang::Zh);
+        app.set_section(Section::Processes);
+        app.set_watch(Some(3));
+        app.sort = ProcessSort::Name;
+        app.sort_desc = false;
+        app.rebuild_views();
+        assert_eq!(app.selected_process().map(|process| process.pid), Some(3));
+    }
+
+    #[test]
+    fn jump_to_watched_clears_hiding_filter_and_selects() {
+        let mut app = App::demo(fixture(), Lang::Zh);
+        app.set_section(Section::Processes);
+        app.set_watch(Some(3));
+        app.process_filter = "alpha".into();
+        app.rebuild_views();
+        app.set_section(Section::Overview);
+        app.jump_to_watched();
+        assert_eq!(app.section, Section::Processes);
+        assert!(app.process_filter.is_empty());
+        assert_eq!(app.selected_process().map(|process| process.pid), Some(3));
     }
 
     #[test]

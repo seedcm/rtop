@@ -30,7 +30,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
 fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
-    let rows_area = Layout::vertical([Constraint::Length(1), Constraint::Min(3)]).split(area);
+    let watch_banner = app.watched_pid.is_some();
+    let rows_area = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(if watch_banner { 1 } else { 0 }),
+        Constraint::Min(3),
+    ])
+    .split(area);
     let total = if app.is_locked() {
         app.process_view.len()
     } else {
@@ -82,7 +88,26 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         rows_area[0],
     );
 
-    let table_area = rows_area[1];
+    if let Some(pid) = app.watched_pid {
+        let name = app
+            .snapshot
+            .process(pid)
+            .map(|process| process.name.as_str())
+            .unwrap_or("—");
+        let banner = format!(
+            "◉ {} PID {pid} {name}  ·  W {}",
+            tr(lang, "监视", "WATCHING"),
+            tr(lang, "跳到监视进程", "jump to watched")
+        );
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                util::truncate_width(&banner, area.width as usize),
+                theme.watched_style(),
+            )),
+            rows_area[1],
+        );
+    }
+    let table_area = rows_area[2];
     let visible_height = table_area.height.saturating_sub(3) as usize;
     app.list_height = visible_height.max(1);
     let (start, end) = visible_window(

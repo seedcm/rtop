@@ -225,6 +225,14 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
                 tr(lang, "在概览中监视选中进程", "watch the selected process"),
             ),
             (
+                "W",
+                tr(
+                    lang,
+                    "跳到当前监视的进程（必要时清除筛选）",
+                    "jump to the watched process (clears a hiding filter)",
+                ),
+            ),
+            (
                 "f",
                 tr(
                     lang,
