@@ -16,6 +16,7 @@ const MAX_DEPTH: usize = 24;
 pub enum FilePage {
     Browse,
     Diff,
+    Content,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +45,33 @@ pub struct FileChange {
     pub kind: ChangeKind,
     pub old_size: Option<u64>,
     pub new_size: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentLineKind {
+    Context,
+    Added,
+    Removed,
+    Notice,
+}
+
+#[derive(Debug, Clone)]
+pub struct ContentLine {
+    pub kind: ContentLineKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ContentDiff {
+    pub path: PathBuf,
+    pub lines: Vec<ContentLine>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone)]
+struct BaselineContent {
+    data: Option<Vec<u8>>,
+    note: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +111,7 @@ impl Meta {
 pub struct DiffState {
     pub roots: Vec<PathBuf>,
     baseline: BTreeMap<PathBuf, Meta>,
+    contents: BTreeMap<PathBuf, BaselineContent>,
     pub changes: Vec<FileChange>,
     pub running: bool,
     pub started: Instant,
@@ -168,6 +197,8 @@ pub struct FileBrowser {
     pub root_mode: bool,
     pub status: String,
     pub diff: Option<DiffState>,
+    pub content: Option<ContentDiff>,
+    pub content_scroll: usize,
     search_results: Option<Vec<FileEntry>>,
     last_reload: Instant,
     pending_root: Option<Vec<String>>,
@@ -214,6 +245,8 @@ impl FileBrowser {
             root_mode: false,
             status: String::new(),
             diff: None,
+            content: None,
+            content_scroll: 0,
             search_results: None,
             last_reload: Instant::now(),
             pending_root: None,
@@ -380,8 +413,190 @@ impl FileBrowser {
         match self.page {
             FilePage::Browse => self.handle_browse_key(key),
             FilePage::Diff => self.handle_diff_key(key),
+            FilePage::Content => self.handle_content_key(key),
         }
         false
+    }
+
+    fn handle_content_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc | KeyCode::Tab | KeyCode::Backspace => {
+                self.page = FilePage::Diff;
+                self.content_scroll = 0;
+            }
+            KeyCode::Char('q') => self.should_close = true,
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.content_scroll = self.content_scroll.saturating_sub(1)
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.content_scroll = self.content_scroll.saturating_add(1).min(
+                    self.content
+                        .as_ref()
+                        .map(|diff| diff.lines.len().saturating_sub(1))
+                        .unwrap_or(0),
+                );
+            }
+            KeyCode::PageUp => self.content_scroll = self.content_scroll.saturating_sub(20),
+            KeyCode::PageDown => {
+                self.content_scroll = self.content_scroll.saturating_add(20).min(
+                    self.content
+                        .as_ref()
+                        .map(|diff| diff.lines.len().saturating_sub(1))
+                        .unwrap_or(0),
+                );
+            }
+            KeyCode::Home | KeyCode::Char('g') => self.content_scroll = 0,
+            KeyCode::End | KeyCode::Char('G') => {
+                self.content_scroll = self
+                    .content
+                    .as_ref()
+                    .map(|diff| diff.lines.len().saturating_sub(1))
+                    .unwrap_or(0);
+            }
+            _ => {}
+        }
+    }
+
+    fn open_selected_content(&mut self) {
+        let Some(change) = self
+            .diff
+            .as_ref()
+            .and_then(|diff| diff.changes.get(self.selected))
+            .cloned()
+        else {
+            return;
+        };
+        self.content = Some(self.build_content_diff(&change));
+        self.content_scroll = 0;
+        self.page = FilePage::Content;
+    }
+
+    fn build_content_diff(&self, change: &FileChange) -> ContentDiff {
+        let baseline = self
+            .diff
+            .as_ref()
+            .and_then(|diff| diff.contents.get(&change.path));
+        let old = if change.kind == ChangeKind::Added {
+            None
+        } else {
+            match baseline {
+                Some(content) => content.data.as_deref(),
+                None => None,
+            }
+        };
+        let old_note = baseline.and_then(|content| content.note.clone());
+        let current = if change.kind == ChangeKind::Deleted {
+            None
+        } else {
+            match fs::read(&change.path) {
+                Ok(data) if data.len() as u64 > MAX_CONTENT_FILE => {
+                    return ContentDiff {
+                        path: change.path.clone(),
+                        lines: vec![ContentLine {
+                            kind: ContentLineKind::Notice,
+                            text: format!(
+                                "文件过大（{}），无法显示内容差异",
+                                crate::util::human_bytes(data.len() as u64)
+                            ),
+                        }],
+                        truncated: true,
+                    };
+                }
+                Ok(data) => Some(data),
+                Err(error) => {
+                    return ContentDiff {
+                        path: change.path.clone(),
+                        lines: vec![ContentLine {
+                            kind: ContentLineKind::Notice,
+                            text: format!("无法读取当前内容: {error}"),
+                        }],
+                        truncated: false,
+                    };
+                }
+            }
+        };
+        let current_binary = current
+            .as_ref()
+            .is_some_and(|data| data.iter().take(8192).any(|byte| *byte == 0));
+        if current_binary {
+            return ContentDiff {
+                path: change.path.clone(),
+                lines: vec![ContentLine {
+                    kind: ContentLineKind::Notice,
+                    text: "二进制文件，仅显示大小/元数据变化".into(),
+                }],
+                truncated: false,
+            };
+        }
+        if let Some(note) = old_note
+            && old.is_none()
+        {
+            return ContentDiff {
+                path: change.path.clone(),
+                lines: vec![ContentLine {
+                    kind: ContentLineKind::Notice,
+                    text: note,
+                }],
+                truncated: false,
+            };
+        }
+        let old_text = old.map(|data| String::from_utf8_lossy(data).into_owned());
+        let new_text = current.map(|data| String::from_utf8_lossy(&data).into_owned());
+        let old_lines: Vec<&str> = old_text
+            .as_deref()
+            .map(|text| text.lines().collect())
+            .unwrap_or_default();
+        let new_lines: Vec<&str> = new_text
+            .as_deref()
+            .map(|text| text.lines().collect())
+            .unwrap_or_default();
+        let (mut lines, truncated) = match change.kind {
+            ChangeKind::Added => (
+                new_lines
+                    .iter()
+                    .map(|line| ContentLine {
+                        kind: ContentLineKind::Added,
+                        text: (*line).to_string(),
+                    })
+                    .collect(),
+                new_lines.len() > 2000,
+            ),
+            ChangeKind::Deleted => (
+                old_lines
+                    .iter()
+                    .map(|line| ContentLine {
+                        kind: ContentLineKind::Removed,
+                        text: (*line).to_string(),
+                    })
+                    .collect(),
+                old_lines.len() > 2000,
+            ),
+            ChangeKind::Modified => {
+                if old_text.as_deref() == new_text.as_deref() {
+                    return ContentDiff {
+                        path: change.path.clone(),
+                        lines: vec![ContentLine {
+                            kind: ContentLineKind::Notice,
+                            text: "内容相同；变化来自大小/mtime/权限等元数据".into(),
+                        }],
+                        truncated: false,
+                    };
+                }
+                line_diff(&old_lines, &new_lines)
+            }
+        };
+        lines.truncate(2500);
+        if truncated || lines.len() >= 2500 {
+            lines.push(ContentLine {
+                kind: ContentLineKind::Notice,
+                text: "差异内容已截断".into(),
+            });
+        }
+        ContentDiff {
+            path: change.path.clone(),
+            lines,
+            truncated,
+        }
     }
 
     fn handle_browse_key(&mut self, key: KeyEvent) {
@@ -493,7 +708,9 @@ impl FileBrowser {
                 if let Some(diff) = self.diff.as_mut() {
                     if !diff.roots.contains(&self.cwd) {
                         let (extra, _) = snapshot(std::slice::from_ref(&self.cwd));
+                        let extra_contents = capture_contents(&extra);
                         diff.baseline.extend(extra);
+                        diff.contents.extend(extra_contents);
                         diff.roots.push(self.cwd.clone());
                         self.refresh_diff();
                     }
@@ -504,6 +721,7 @@ impl FileBrowser {
             KeyCode::Char('c') => {
                 if let Some(diff) = self.diff.as_mut() {
                     diff.baseline = snapshot(&diff.roots).0;
+                    diff.contents = capture_contents(&diff.baseline);
                     diff.changes.clear();
                     diff.running = true;
                     diff.started = Instant::now();
@@ -511,6 +729,7 @@ impl FileBrowser {
                     diff.last_scan = Instant::now();
                 }
             }
+            KeyCode::Enter => self.open_selected_content(),
             KeyCode::Char('m') => self.start_prompt(PromptKind::MaxChanges, ""),
             KeyCode::Char('t') => self.start_prompt(PromptKind::MaxSecs, ""),
             KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
@@ -823,9 +1042,11 @@ impl FileBrowser {
             return;
         }
         let (baseline, truncated) = snapshot(std::slice::from_ref(&root));
+        let contents = capture_contents(&baseline);
         self.diff = Some(DiffState {
             roots: vec![root],
             baseline,
+            contents,
             changes: Vec::new(),
             running: true,
             started: Instant::now(),
@@ -921,6 +1142,124 @@ impl FileBrowser {
             .as_ref()
             .map(|path| format!("删除 {} ?  y/Enter 确认 · n/Esc 取消", path.display()))
     }
+}
+
+fn line_diff(old: &[&str], new: &[&str]) -> (Vec<ContentLine>, bool) {
+    const MAX_LINES: usize = 1200;
+    const MAX_OUTPUT: usize = 2500;
+    let truncated = old.len() > MAX_LINES || new.len() > MAX_LINES;
+    let old = &old[..old.len().min(MAX_LINES)];
+    let new = &new[..new.len().min(MAX_LINES)];
+    let n = old.len();
+    let m = new.len();
+    let mut dp = vec![0u32; (n + 1) * (m + 1)];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            dp[i * (m + 1) + j] = if old[i] == new[j] {
+                dp[(i + 1) * (m + 1) + j + 1] + 1
+            } else {
+                dp[(i + 1) * (m + 1) + j].max(dp[i * (m + 1) + j + 1])
+            };
+        }
+    }
+    let mut lines = Vec::new();
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < n && j < m && lines.len() < MAX_OUTPUT {
+        if old[i] == new[j] {
+            lines.push(ContentLine {
+                kind: ContentLineKind::Context,
+                text: old[i].to_string(),
+            });
+            i += 1;
+            j += 1;
+        } else if dp[(i + 1) * (m + 1) + j] >= dp[i * (m + 1) + j + 1] {
+            lines.push(ContentLine {
+                kind: ContentLineKind::Removed,
+                text: old[i].to_string(),
+            });
+            i += 1;
+        } else {
+            lines.push(ContentLine {
+                kind: ContentLineKind::Added,
+                text: new[j].to_string(),
+            });
+            j += 1;
+        }
+    }
+    while i < n && lines.len() < MAX_OUTPUT {
+        lines.push(ContentLine {
+            kind: ContentLineKind::Removed,
+            text: old[i].to_string(),
+        });
+        i += 1;
+    }
+    while j < m && lines.len() < MAX_OUTPUT {
+        lines.push(ContentLine {
+            kind: ContentLineKind::Added,
+            text: new[j].to_string(),
+        });
+        j += 1;
+    }
+    (lines, truncated || i < n || j < m)
+}
+
+const MAX_CONTENT_FILE: u64 = 512 * 1024;
+const MAX_CONTENT_TOTAL: usize = 32 * 1024 * 1024;
+
+fn capture_contents(baseline: &BTreeMap<PathBuf, Meta>) -> BTreeMap<PathBuf, BaselineContent> {
+    let mut contents = BTreeMap::new();
+    let mut total = 0usize;
+    for (path, meta) in baseline {
+        if meta.is_dir {
+            continue;
+        }
+        if meta.size > MAX_CONTENT_FILE {
+            contents.insert(
+                path.clone(),
+                BaselineContent {
+                    data: None,
+                    note: Some(format!(
+                        "基线文件过大（{}），未保存内容",
+                        crate::util::human_bytes(meta.size)
+                    )),
+                },
+            );
+            continue;
+        }
+        if total.saturating_add(meta.size as usize) > MAX_CONTENT_TOTAL {
+            contents.insert(
+                path.clone(),
+                BaselineContent {
+                    data: None,
+                    note: Some("基线内容总量超过上限，未保存".into()),
+                },
+            );
+            continue;
+        }
+        match fs::read(path) {
+            Ok(data) => {
+                total = total.saturating_add(data.len());
+                let binary = data.iter().take(8192).any(|byte| *byte == 0);
+                contents.insert(
+                    path.clone(),
+                    BaselineContent {
+                        data: if binary { None } else { Some(data) },
+                        note: binary.then(|| "二进制文件".to_string()),
+                    },
+                );
+            }
+            Err(error) => {
+                contents.insert(
+                    path.clone(),
+                    BaselineContent {
+                        data: None,
+                        note: Some(format!("无法读取基线内容: {error}")),
+                    },
+                );
+            }
+        }
+    }
+    contents
 }
 
 fn compute_directory_size(root: &Path) -> (u64, bool) {
@@ -1098,6 +1437,32 @@ mod tests {
             diff.changes
                 .iter()
                 .any(|change| { change.path == a && change.kind == ChangeKind::Deleted })
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn content_diff_shows_changed_lines() {
+        let dir = temp_dir("content");
+        let file = dir.join("note.txt");
+        fs::write(&file, b"one\ntwo\n").unwrap();
+        let mut browser = FileBrowser::open(&dir);
+        browser.start_diff();
+        fs::write(&file, b"one\nchanged\n").unwrap();
+        browser.refresh_diff();
+        let change = browser.diff.as_ref().unwrap().changes[0].clone();
+        let content = browser.build_content_diff(&change);
+        assert!(
+            content
+                .lines
+                .iter()
+                .any(|line| { line.kind == ContentLineKind::Added && line.text == "changed" })
+        );
+        assert!(
+            content
+                .lines
+                .iter()
+                .any(|line| { line.kind == ContentLineKind::Removed && line.text == "two" })
         );
         let _ = fs::remove_dir_all(&dir);
     }
