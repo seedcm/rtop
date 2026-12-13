@@ -37,12 +37,14 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 - **Rust 内存编辑器**：锁定面板按 <code>m</code> 打开映射、十六进制读写、精确/未知/再次扫描、结果表、冻结、保存/加载；独立 helper 提供窄权限 CAP_SYS_PTRACE。
 - **GPU 实时信息**：概览新增 GPU 卡片，显示利用率、显存与温度（Linux 使用 nvidia-smi 或 sysfs；暂无数据时显示 —）。
 - **后台采样**：/proc、hwmon、nvidia-smi 和网络/磁盘刷新在独立线程完成；传感器/GPU/块设备使用短 TTL 缓存，TUI 事件循环不再被采样阻塞。
-- **磁盘操作**：硬件分区可挂载/卸载、格式化、选择 ISO/IMG 用 dd 制作启动 U 盘；对应 CLI 为 <code>rtop disk</code>，带严格校验和二次确认。
+- **模块详情**：磁盘、网络、传感器、硬件（以及进程/服务）按 <code>Enter</code> 打开详情；详情内直接列出该对象可用的操作命令，窄终端会整屏显示详情。
+- **磁盘操作与分区编辑**：硬件/磁盘分区可挂载/卸载、格式化、用 dd 制作启动 U 盘；分区表支持查看/备份/新建、创建/删除/调整/合并分区、设置类型/ESP 标志，以及修复 Windows NTFS/ESP 类型。所有破坏性操作在新终端中通过 sudo 确认，并自动备份分区表。
+- **网络配置**：查看连接/网关/DNS/地址、重启/启停接口、修改 DNS/MTU、DHCP/静态 IPv4、VPN/WireGuard 启停、连接级代理以及软件源镜像提示；CLI 为 <code>rtop net</code>。
 - **真实可用的修改能力**：信号、nice、CPU 亲和性、systemd 启停/自启、sysctl 读写；默认全部二次确认。
 - **四类导出**：JSON、CSV、Markdown、纯文本，可导出当前完整快照。
 - **HTTP API + 网页面板 + 守护进程 + systemd 用户服务**：<code>rtop gui</code> 一条命令打开面板。
 - **中英双语**：界面、帮助、命令说明、报告、操作结果均可切换；<code>L</code> 或 <code>--lang en</code>。
-- **零运行时依赖**：单二进制，不依赖外部 shell 工具；Linux 直接读取 /proc 与 /sys，跨平台基础信息由 sysinfo 提供。
+- **核心零外部依赖**：监控/进程/传感器/页面为单二进制；分区编辑、格式化和网络配置按需调用系统的 parted/sfdisk、mkfs/udisksctl、nmcli，缺少工具时会给出错误提示。Linux 直接读取 /proc 与 /sys，跨平台基础信息由 sysinfo 提供。
 
 ## 安装
 
@@ -84,6 +86,9 @@ rtop popup                 # 打开悬浮面板
 rtop watch --follow-focus  # 打开焦点监视窗口
 rtop hotkey install        # 安装 Omarchy/Hyprland 全局快捷键
 rtop disk list             # 查看磁盘与分区
+rtop disk table /dev/nvme0n1        # 分区表（只读）
+rtop disk repair-windows /dev/nvme0n1 --dry-run  # 预览 Windows/ESP 修复
+rtop net show wlp0s20f3    # 网络/VPN/代理详情
 ~~~
 
 当标准输出不是终端时，直接执行 <code>rtop</code> 会自动输出文本报告，方便 <code>rtop | less</code> 或脚本调用；显式 <code>rtop tui</code> 在非交互终端会报错。
@@ -117,8 +122,8 @@ rtop disk list             # 查看磁盘与分区
 | <code>/</code> | 搜索（进程、服务） |
 | <code>c</code> / <code>Esc</code> | 清除搜索 / 关闭详情 |
 | <code>s</code> / <code>v</code> | 切换排序字段 / 方向（进程） |
-| <code>Enter</code> | 打开/关闭详情 |
-| <code>x</code> | 打开带说明的操作菜单 |
+| <code>Enter</code> | 打开/关闭当前对象详情（七个模块都支持） |
+| <code>x</code> | 打开当前模块带说明的操作菜单 |
 | <code>w</code> | 监视选中进程（常驻监视条 + 行 <code>◉</code>/高亮，概览中固定显示） |
 | <code>W</code> | 跳到当前监视进程（必要时清除筛选） |
 | <code>f</code> | 跟随焦点窗口 |
@@ -150,11 +155,33 @@ rtop disk list             # 查看磁盘与分区
 - Hex：<code>g</code> 跳转地址，<code>w</code> 写入十六进制字节，<code>r</code> 刷新，<code>PgUp/PgDn</code> 翻页。
 - 首次使用若显示“权限受限”，按 <code>P</code> 在新终端执行一次 <code>sudo setcap cap_sys_ptrace=ep ~/.local/bin/rtop-mem-helper</code>；设置完成后面板会自动重试（最多等待 60 秒），也可按 <code>R</code> 立即重试。helper 是独立 Rust 二进制，以当前用户运行，只接受同 UID 的单一目标进程。
 
-### 硬件与磁盘操作
+### 硬件、磁盘与分区编辑
 
 - 进入硬件分区，选中设备后按 <code>x</code>：可挂载/卸载；可移动、未挂载、非系统盘还可以格式化为 ext4/exFAT/FAT32/Btrfs，或输入 ISO/IMG 用 dd 写入 U 盘。
-- 格式化和 dd 会在新的终端窗口中通过 sudo 执行，便于输入密码、查看 dd 进度；完成后回到 rtop 按 <code>r</code> 刷新挂载状态。
-- 已挂载设备、系统盘、以及仍有分区挂载的整盘都会被拒绝；非可移动设备只能通过 CLI 的 <code>--force</code> 显式放行。
+- 同一菜单下的“分区表/创建/删除/调整/标志/类型/修复 Windows/合并/备份/重读”会预填命令面板；输入参数后按 Enter，再在确认框按 <code>y</code> 执行。命令会在新终端中通过 sudo 请求密码。
+- 分区命令示例：
+
+~~~bash
+rtop disk table /dev/nvme0n1
+rtop disk backup /dev/nvme0n1
+rtop disk add /dev/nvme0n1 50% 60% --fs-type ext4 --yes
+rtop disk resize /dev/nvme0n1 2 100% --yes
+rtop disk delete /dev/nvme0n1 5 --yes
+rtop disk flag /dev/nvme0n1 1 esp --yes
+rtop disk type /dev/nvme0n1 2 EBD0A0A2-B9E5-4433-87C0-68B6B72699C7 --yes
+rtop disk repair-windows /dev/nvme0n1 --esp 1 --windows 2 --yes
+~~~
+
+- 修复 Windows 会修正 NTFS/ESP 的分区类型和 ESP 标志并 <code>partprobe</code>；它不会替你改写 GRUB/systemd-boot 配置。若分区能识别但仍无法启动，仍需要 <code>update-grub</code> / <code>bootctl</code> / <code>os-prober</code> 等引导器操作。
+- 格式化和 dd 会在新的终端窗口中通过 sudo 执行，便于输入密码、查看 dd 进度；完成后 TUI 会自动刷新。已挂载设备、系统盘、以及仍有分区挂载的整盘会被拒绝格式化；非可移动设备只能通过 CLI 的 <code>--force</code> 显式放行。
+- 分区编辑会修改真实分区表；请先备份并确认目标盘。合并只支持“前一个分区 + 紧跟其后的分区”，且会删除后一个分区中的数据。系统盘也可被显式指定，风险由操作者承担。
+
+### 网络配置
+
+- 网络分区按 <code>Enter</code> 查看连接、网关、DNS、地址、速率、VPN/WireGuard 和代理；<code>x</code> 打开当前接口的操作菜单。
+- 支持：重启/启用/关闭接口、修改 DNS、修改 MTU、切回 DHCP、设置静态 IPv4、启动/停止/编辑 VPN、设置/关闭连接代理、启停 NetworkManager，以及查看/编辑软件源镜像。
+- 所有写操作都会二次确认并在 sudo 终端中执行；完成后 TUI 会自动刷新网络与 VPN/代理信息。
+- 软件源镜像：<code>rtop net mirror</code> 显示 <code>sudoedit /etc/pacman.d/mirrorlist</code> 与 <code>pacman -Syy</code> 提示；<code>rtop net mirror-edit</code>（或网络操作菜单中的“编辑软件源镜像…”）会在 sudo 终端中用 <code>vi</code> 打开 mirrorlist，关闭后可运行 <code>sudo pacman -Syy</code>。
 - 建议先把 rtop 安装到固定路径（如 <code>~/.local/bin/rtop</code>）再执行 <code>rtop hotkey install</code>，因为绑定记录的是当前可执行文件路径。
 
 ### 命令面板
@@ -205,7 +232,8 @@ rtop [--lang auto|zh|en] [COMMAND]
 | <code>rtop popup</code> | 锁定当前焦点并打开新面板（<code>--lock-focus</code>、<code>-s 分区</code>）；<code>--toggle</code> 用于单个普通面板 |
 | <code>rtop watch</code> | 焦点监视窗口（<code>-p PID</code>、<code>--follow-focus</code>、<code>-f 字段</code>、<code>--list-fields</code>） |
 | <code>rtop hotkey</code> | 全局快捷键：<code>print</code> / <code>install [--force]</code> / <code>uninstall</code> / <code>check</code> |
-| <code>rtop disk</code> | 磁盘：<code>list</code> / <code>mount</code> / <code>unmount</code> / <code>format --fs ... --yes</code> / <code>dd IMAGE DEVICE --yes</code>（支持 <code>--dry-run</code>、<code>--force</code>） |
+| <code>rtop disk</code> | 磁盘/分区：<code>list</code> / <code>table</code> / <code>backup</code> / <code>mount</code> / <code>unmount</code> / <code>format --fs ... --yes</code> / <code>add</code> / <code>delete</code> / <code>resize</code> / <code>flag</code> / <code>type</code> / <code>merge</code> / <code>repair-windows</code> / <code>probe</code> / <code>dd</code> |
+| <code>rtop net</code> | 网络：<code>show</code> / <code>up</code> / <code>down</code> / <code>restart</code> / <code>dns</code> / <code>mtu</code> / <code>dhcp</code> / <code>static</code> / <code>vpn-list</code> / <code>vpn-up</code> / <code>vpn-down</code> / <code>vpn-edit</code> / <code>proxy-show</code> / <code>proxy-set</code> / <code>proxy-off</code> / <code>networking-on</code> / <code>networking-off</code> / <code>mirror</code> / <code>mirror-edit</code> |
 | <code>rtop daemon</code> | 后台采样 + HTTP API（<code>-b ADDR</code>、<code>--token</code>、<code>--open</code>） |
 | <code>rtop gui</code> | 守护进程 + 打开网页面板 |
 | <code>rtop service</code> | systemd 用户服务：<code>install [--print] [--bind]</code> / <code>uninstall</code> / <code>status</code> |
@@ -303,6 +331,8 @@ curl -s localhost:8642/metrics | grep rtop_cpu
 - **服务**：systemd system/user 服务的 start/stop/restart/enable/disable。
 - **系统**：sysctl 读取/写入（写入通常需要 root）。
 - **磁盘**：挂载/卸载；格式化与 dd 只接受未挂载、非系统、可移动设备（CLI <code>--force</code> 可放行非可移动设备），必须加 <code>--yes</code>，需要 root；TUI 会在新终端中以 sudo 执行并显示进度。
+- **分区表**：查看/备份；新建表、创建/删除/调整/合并分区、设置类型/标志、修复 Windows NTFS/ESP。破坏性操作必须 <code>--yes</code>，需要 root，执行前自动用 <code>sfdisk --dump</code> 备份；合并会删除后一个分区。不会自动修改 GRUB/systemd-boot。
+- **网络**：接口启停/重启、DNS/MTU/DHCP/静态 IPv4、VPN/WireGuard 启停与 nmcli 编辑、连接代理、NetworkManager 启停；需要 root，TUI 通过 sudo 终端二次确认。软件源镜像可在 sudo 终端中编辑，但不会自动选择最快源。
 - **选择显示内容**：<code>[watch] fields</code> 决定焦点监视窗口显示哪些信息；<code>rtop watch --fields</code> 可临时覆盖。
 - **确认**：默认所有修改都弹出确认框；<code>confirm_actions = false</code> 可关闭（不建议）。内存写入通过显式地址/值输入执行，不经过通用确认框，错误地址可能使目标进程崩溃。
 - **内存 helper**：只在需要读取非子进程时使用；helper 是独立二进制，带 <code>cap_sys_ptrace=ep</code>，以当前用户运行、只服务同 UID 的单目标，不修改 ptrace_scope，也不以 root 运行。
@@ -316,7 +346,7 @@ curl -s localhost:8642/metrics | grep rtop_cpu
 
 | 能力 | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| CPU/内存/进程/磁盘/网络 | 支持 | sysinfo | sysinfo |
+| CPU/内存/进程/磁盘/网络 | 支持；分区编辑、网络配置/VPN/代理为 Linux 专用 | sysinfo + /proc/sys + parted/nmcli | sysinfo |
 | hwmon 传感器/温度 | 支持 | 部分 | 部分 |
 | systemd 服务 | 支持 | — | — |
 | DMI/GPU/电池/块设备 | 支持 | 部分 | 部分 |
@@ -362,14 +392,16 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘命令构造、内存访问/扫描、TUI 状态与渲染）覆盖 160 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、捕获焦点并创建多个锁定面板、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭、磁盘列表/安全校验/命令预览、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、内存访问/扫描、TUI 状态与渲染）覆盖 164 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、捕获焦点并创建多个锁定面板、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭、磁盘列表/安全校验/命令预览、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 
 - 托盘图标尚未实现（README 形态清单中列为后续工作）；当前用悬浮面板 + 网页面板 + systemd 守护覆盖常驻形态。
 - 全局快捷键自动安装面向 Omarchy/Hyprland Lua；Sway/sxhkd 只打印片段，其他桌面需手动绑定。
 - GPU 利用率优先 nvidia-smi，其次 AMD sysfs；部分 Intel 核显没有通用利用率接口，会显示 —。
-- 磁盘格式化/dd 依赖 Linux 的 udisksctl、mkfs.* 与 dd，需要 root；不做分区表编辑。TUI 只对可移动设备开放格式化和 dd。
+- 磁盘格式化/dd 依赖 Linux 的 udisksctl、mkfs.* 与 dd；分区编辑依赖 parted/sfdisk/partprobe，需要 root。TUI 只对可移动设备开放格式化和 dd；分区编辑允许显式选择任意盘，请先备份。
+- 分区编辑只修正分区类型/ESP 标志，不自动改写 GRUB/systemd-boot；Windows 仍无法启动时需运行 <code>update-grub</code>、<code>bootctl</code> 或 <code>os-prober</code>。
+- 网络配置/VPN/代理依赖 NetworkManager（<code>nmcli</code>）与 Linux；软件源镜像只给出编辑命令，不自动替换。
 - 没有原生 GUI 窗口；<code>rtop gui</code> 打开的是内置网页面板。
 - 焦点跟随目前支持 Hyprland（hyprctl）与 X11（xdotool）；其他 Wayland 合成器可用 <code>RTOP_FOCUS_PID</code> 指定。
 - macOS/Windows 的传感器、服务、焦点检测为部分支持；欢迎按平台补充。
@@ -402,7 +434,7 @@ cargo build --release
 
 ### CLI
 
-Command help is bilingual: <code>rtop --help</code>. Main commands: <code>tui</code>, <code>info</code>, <code>processes</code>, <code>export</code>, <code>daemon</code>, <code>gui</code>, <code>popup</code>, <code>watch</code>, <code>hotkey</code>, <code>disk</code>, <code>service</code>, <code>doctor</code>, <code>config</code>. Global <code>--lang auto|zh|en</code>.
+Command help is bilingual: <code>rtop --help</code>. Main commands: <code>tui</code>, <code>info</code>, <code>processes</code>, <code>export</code>, <code>daemon</code>, <code>gui</code>, <code>popup</code>, <code>watch</code>, <code>hotkey</code>, <code>disk</code>, <code>net</code>, <code>service</code>, <code>doctor</code>, <code>config</code>. Global <code>--lang auto|zh|en</code>. Every section supports <code>Enter</code> details; disk/partition edits and network changes require root and are confirmed in a sudo terminal.
 
 ### Memory editor
 

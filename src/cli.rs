@@ -18,6 +18,8 @@ use crate::export::{self, ExportFormat};
 use crate::focus;
 use crate::i18n::{Lang, tr};
 use crate::model::{LockedFocus, Section, Snapshot};
+use crate::netops;
+use crate::partops;
 use crate::report::{self, ReportOptions};
 use crate::service::{self, UnitOptions};
 use crate::tui::{self, TuiOptions};
@@ -63,6 +65,8 @@ pub enum CliCommand {
     Hotkey(HotkeyArgs),
     /// 磁盘列表、挂载、格式化、写入镜像 / disk list, mount, format, dd
     Disk(DiskArgs),
+    /// 网络配置、VPN、代理与启停 / network configuration, VPN, proxy, up/down
+    Net(NetArgs),
     /// 安装/管理 systemd 用户服务 / manage the systemd user unit
     Service(ServiceArgs),
     /// 环境自检 / environment diagnostics
@@ -134,6 +138,64 @@ pub struct DiskArgs {
     pub command: DiskCmd,
 }
 
+#[derive(Debug, Args)]
+pub struct NetArgs {
+    #[command(subcommand)]
+    pub command: NetCmd,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum NetCmd {
+    /// 显示接口、VPN、代理详情 / show interface, VPN and proxy details
+    Show {
+        /// 接口名；留空显示全部 / interface; all when omitted
+        interface: Option<String>,
+        /// JSON 输出 / JSON output
+        #[arg(long)]
+        json: bool,
+    },
+    /// 启用接口 / bring an interface up
+    Up { interface: String },
+    /// 关闭接口 / take an interface down
+    Down { interface: String },
+    /// 重启接口 / restart an interface
+    Restart { interface: String },
+    /// 修改 DNS / change DNS
+    Dns { interface: String, servers: String },
+    /// 修改 MTU / change MTU
+    Mtu { interface: String, mtu: u32 },
+    /// 切回 DHCP / switch back to DHCP
+    Dhcp { interface: String },
+    /// 设置静态 IPv4 / set a static IPv4 address
+    Static {
+        interface: String,
+        address: String,
+        gateway: String,
+    },
+    /// 列出 VPN / list VPN connections
+    VpnList,
+    /// 启动 VPN / bring a VPN up
+    VpnUp { name: String },
+    /// 停止 VPN / bring a VPN down
+    VpnDown { name: String },
+    /// 编辑 VPN 连接 / edit a VPN connection
+    VpnEdit { name: String },
+    /// 显示代理 / show proxy settings
+    ProxyShow,
+    /// 设置连接代理 / set a connection proxy
+    ProxySet { interface: String, url: String },
+    /// 关闭连接代理 / disable a connection proxy
+    ProxyOff { interface: String },
+    /// 启用 NetworkManager / enable networking
+    NetworkingOn,
+    /// 关闭 NetworkManager / disable networking
+    NetworkingOff,
+    /// 显示软件源镜像编辑命令 / show mirror source commands
+    Mirror,
+    /// 编辑软件源镜像列表 / edit the mirror list
+    MirrorEdit,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum DiskCmd {
     /// 列出磁盘与分区 / list disks and partitions
@@ -188,6 +250,118 @@ pub enum DiskCmd {
         #[arg(long)]
         dry_run: bool,
     },
+    /// 查看分区表 / show the partition table
+    Table {
+        /// 整盘设备 / whole-disk device
+        device: String,
+        /// JSON 输出 / JSON output
+        #[arg(long)]
+        json: bool,
+    },
+    /// 备份分区表 / back up the partition table
+    Backup {
+        /// 整盘设备 / whole-disk device
+        device: String,
+    },
+    /// 创建新的分区表（会擦除旧表）/ create a new partition table (destructive)
+    NewTable {
+        device: String,
+        /// gpt 或 msdos / gpt or msdos
+        #[arg(long, default_value = "gpt")]
+        label: String,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 创建分区 / create a partition
+    Add {
+        device: String,
+        /// 起点，例如 1MiB 或 50% / start, e.g. 1MiB or 50%
+        start: String,
+        /// 终点，例如 100% / end, e.g. 100%
+        end: String,
+        /// 文件系统提示 / filesystem hint
+        #[arg(long)]
+        fs_type: Option<String>,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 删除分区 / delete a partition
+    Delete {
+        device: String,
+        number: u32,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 调整分区结束位置 / resize a partition
+    Resize {
+        device: String,
+        number: u32,
+        /// 新终点 / new end
+        end: String,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 设置分区标志 / set a partition flag
+    Flag {
+        device: String,
+        number: u32,
+        /// esp / boot / msftdata / ...
+        flag: String,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 设置分区类型 / set a partition type
+    Type {
+        device: String,
+        number: u32,
+        /// parted 类型 ID / parted type code
+        code: String,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 修复 Windows 分区类型/ESP 标志 / repair Windows partition types and ESP
+    RepairWindows {
+        device: String,
+        /// ESP 分区号；默认自动检测 / ESP number; auto-detected by default
+        #[arg(long)]
+        esp: Option<u32>,
+        /// Windows 分区号；默认自动检测 / Windows number; auto-detected by default
+        #[arg(long)]
+        windows: Option<u32>,
+        /// gpt/msdos；默认自动检测 / table type; auto-detected by default
+        #[arg(long)]
+        table: Option<String>,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 合并相邻分区（删除后一个并扩展前一个，危险）/ merge adjacent partitions
+    Merge {
+        device: String,
+        keep: u32,
+        remove: u32,
+        /// 扩展终点 / new end
+        end: String,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 让内核重新读取分区表 / reload the partition table
+    Probe { device: String },
 }
 
 #[derive(Debug, Args)]
@@ -400,6 +574,7 @@ pub fn run() -> Result<()> {
         Some(CliCommand::Watch(args)) => run_watch(config, lang, args),
         Some(CliCommand::Hotkey(args)) => run_hotkey(&config, lang, args),
         Some(CliCommand::Disk(args)) => run_disk(&config, lang, args),
+        Some(CliCommand::Net(args)) => run_net(&config, lang, args),
         Some(CliCommand::Service(args)) => run_service(&config, lang, args),
         Some(CliCommand::Doctor) => run_doctor(&config, lang),
         Some(CliCommand::Config(args)) => run_config(&config, lang, args),
@@ -788,7 +963,335 @@ fn run_disk(config: &Config, lang: Lang, args: DiskArgs) -> Result<()> {
             let message = diskops::execute(&plan, false, lang)?;
             write_stdout(&format!("{}\n", message.text(lang)))
         }
+        DiskCmd::Table { device, json } => {
+            let rows = partops::rows(&device)?;
+            if json {
+                return write_stdout(&format!("{}\n", serde_json::to_string_pretty(&rows)?));
+            }
+            let mut out = String::new();
+            let _ = writeln!(
+                out,
+                "{:<20} {:>10} {:<10} {:<12} {:<18} {}",
+                tr(lang, "分区", "PARTITION"),
+                tr(lang, "容量", "SIZE"),
+                tr(lang, "类型", "TYPE"),
+                tr(lang, "文件系统", "FS"),
+                tr(lang, "分区类型名", "PART TYPE"),
+                tr(lang, "挂载点", "MOUNTPOINTS")
+            );
+            for row in rows {
+                let _ = writeln!(
+                    out,
+                    "{:<20} {:>10} {:<10} {:<12} {:<18} {}",
+                    row.path,
+                    util::human_bytes(row.size_bytes),
+                    row.kind,
+                    row.fstype.as_deref().unwrap_or("—"),
+                    row.type_name.as_deref().unwrap_or("—"),
+                    if row.mountpoints.is_empty() {
+                        "—".into()
+                    } else {
+                        row.mountpoints.join(",")
+                    }
+                );
+            }
+            let _ = writeln!(out, "{}", partops::tool_summary());
+            write_stdout(&out)
+        }
+        DiskCmd::Backup { device } => {
+            let path = partops::backup(&device)?;
+            write_stdout(&format!(
+                "{} {}\n",
+                tr(lang, "分区表已备份到", "partition table backed up to"),
+                path.display()
+            ))
+        }
+        DiskCmd::NewTable {
+            device,
+            label,
+            yes,
+            dry_run,
+        } => run_partition(
+            lang,
+            partops::PartitionAction::NewTable { device, label },
+            yes,
+            dry_run,
+        ),
+        DiskCmd::Add {
+            device,
+            start,
+            end,
+            fs_type,
+            yes,
+            dry_run,
+        } => run_partition(
+            lang,
+            partops::PartitionAction::Add {
+                device,
+                start,
+                end,
+                fs_type,
+            },
+            yes,
+            dry_run,
+        ),
+        DiskCmd::Delete {
+            device,
+            number,
+            yes,
+            dry_run,
+        } => run_partition(
+            lang,
+            partops::PartitionAction::Delete { device, number },
+            yes,
+            dry_run,
+        ),
+        DiskCmd::Resize {
+            device,
+            number,
+            end,
+            yes,
+            dry_run,
+        } => run_partition(
+            lang,
+            partops::PartitionAction::Resize {
+                device,
+                number,
+                end,
+            },
+            yes,
+            dry_run,
+        ),
+        DiskCmd::Flag {
+            device,
+            number,
+            flag,
+            yes,
+            dry_run,
+        } => run_partition(
+            lang,
+            partops::PartitionAction::SetFlag {
+                device,
+                number,
+                flag,
+            },
+            yes,
+            dry_run,
+        ),
+        DiskCmd::Type {
+            device,
+            number,
+            code,
+            yes,
+            dry_run,
+        } => run_partition(
+            lang,
+            partops::PartitionAction::SetType {
+                device,
+                number,
+                code,
+            },
+            yes,
+            dry_run,
+        ),
+        DiskCmd::RepairWindows {
+            device,
+            esp,
+            windows,
+            table,
+            yes,
+            dry_run,
+        } => {
+            let rows = partops::rows(&device)?;
+            let (auto_windows, auto_esp) = partops::detect_windows(&rows);
+            let windows = windows.or(auto_windows).ok_or_else(|| {
+                Error::invalid("cannot detect a Windows/NTFS partition; pass --windows N")
+            })?;
+            let esp = esp.or(auto_esp).ok_or_else(|| {
+                Error::invalid("cannot detect an EFI System partition; pass --esp N")
+            })?;
+            let table = table
+                .or_else(|| partops::detect_table(&device))
+                .ok_or_else(|| {
+                    Error::invalid(
+                        "cannot detect the partition table; pass --table gpt or --table msdos",
+                    )
+                })?;
+            run_partition(
+                lang,
+                partops::PartitionAction::RepairWindows {
+                    device,
+                    esp,
+                    windows,
+                    table,
+                },
+                yes,
+                dry_run,
+            )
+        }
+        DiskCmd::Merge {
+            device,
+            keep,
+            remove,
+            end,
+            yes,
+            dry_run,
+        } => run_partition(
+            lang,
+            partops::PartitionAction::Merge {
+                device,
+                keep,
+                remove,
+                end,
+            },
+            yes,
+            dry_run,
+        ),
+        DiskCmd::Probe { device } => run_partition(
+            lang,
+            partops::PartitionAction::Probe { device },
+            false,
+            false,
+        ),
     }
+}
+
+fn run_net(_config: &Config, lang: Lang, args: NetArgs) -> Result<()> {
+    match args.command {
+        NetCmd::Show { interface, json } => {
+            let names = interface
+                .map(|name| vec![name])
+                .unwrap_or_else(netops::interfaces);
+            let mut all = Vec::new();
+            for name in names {
+                match netops::inspect(&name) {
+                    Ok(details) => all.push(details),
+                    Err(error) => eprintln!("{} {name}: {error}", tr(lang, "网络", "network")),
+                }
+            }
+            if json {
+                return write_stdout(&format!("{}\n", serde_json::to_string_pretty(&all)?));
+            }
+            let mut out = String::new();
+            for details in all {
+                let _ = writeln!(out, "{}:", details.interface);
+                let _ = writeln!(out, "  {}: {}", tr(lang, "状态", "state"), details.state);
+                if let Some(connection) = &details.connection {
+                    let _ = writeln!(out, "  {}: {connection}", tr(lang, "连接", "connection"));
+                }
+                if let Some(gateway) = &details.gateway {
+                    let _ = writeln!(out, "  {}: {gateway}", tr(lang, "网关", "gateway"));
+                }
+                if !details.dns.is_empty() {
+                    let _ = writeln!(out, "  DNS: {}", details.dns.join(", "));
+                }
+                if !details.addresses.is_empty() {
+                    let _ = writeln!(
+                        out,
+                        "  {}: {}",
+                        tr(lang, "地址", "addresses"),
+                        details.addresses.join(", ")
+                    );
+                }
+                for vpn in &details.vpns {
+                    let _ = writeln!(
+                        out,
+                        "  VPN: {} ({}{})",
+                        vpn.name,
+                        vpn.kind,
+                        vpn.device
+                            .as_deref()
+                            .map(|d| format!(" · {d}"))
+                            .unwrap_or_default()
+                    );
+                }
+                if let Some(proxy) = details
+                    .proxy
+                    .http
+                    .as_deref()
+                    .or(details.proxy.https.as_deref())
+                {
+                    let _ = writeln!(out, "  proxy: {proxy}");
+                }
+            }
+            write_stdout(&out)
+        }
+        NetCmd::VpnList => {
+            let vpns = netops::vpns();
+            let mut out = String::new();
+            for vpn in vpns {
+                let _ = writeln!(
+                    out,
+                    "{}  {}  {}",
+                    vpn.name,
+                    vpn.kind,
+                    vpn.device.unwrap_or_else(|| "—".into())
+                );
+            }
+            write_stdout(&out)
+        }
+        NetCmd::ProxyShow => {
+            let proxy = netops::proxy();
+            write_stdout(&format!("{}\n", serde_json::to_string_pretty(&proxy)?))
+        }
+        NetCmd::VpnUp { name } => run_net_action(lang, netops::NetAction::VpnUp(name)),
+        NetCmd::VpnDown { name } => run_net_action(lang, netops::NetAction::VpnDown(name)),
+        NetCmd::VpnEdit { name } => run_net_action(lang, netops::NetAction::VpnEdit(name)),
+        NetCmd::Up { interface } => run_net_action(lang, netops::NetAction::Up(interface)),
+        NetCmd::Down { interface } => run_net_action(lang, netops::NetAction::Down(interface)),
+        NetCmd::Restart { interface } => {
+            run_net_action(lang, netops::NetAction::Restart(interface))
+        }
+        NetCmd::Dns { interface, servers } => {
+            run_net_action(lang, netops::NetAction::Dns(interface, servers))
+        }
+        NetCmd::Mtu { interface, mtu } => {
+            run_net_action(lang, netops::NetAction::Mtu(interface, mtu))
+        }
+        NetCmd::Dhcp { interface } => run_net_action(lang, netops::NetAction::Dhcp(interface)),
+        NetCmd::Static {
+            interface,
+            address,
+            gateway,
+        } => run_net_action(
+            lang,
+            netops::NetAction::Static {
+                interface,
+                address,
+                gateway,
+            },
+        ),
+        NetCmd::ProxySet { interface, url } => {
+            run_net_action(lang, netops::NetAction::ProxySet { interface, url })
+        }
+        NetCmd::ProxyOff { interface } => {
+            run_net_action(lang, netops::NetAction::ProxyOff { interface })
+        }
+        NetCmd::NetworkingOn => run_net_action(lang, netops::NetAction::Networking(true)),
+        NetCmd::NetworkingOff => run_net_action(lang, netops::NetAction::Networking(false)),
+        NetCmd::Mirror => run_net_action(lang, netops::NetAction::Mirror),
+        NetCmd::MirrorEdit => run_net_action(lang, netops::NetAction::MirrorEdit),
+    }
+}
+
+fn run_net_action(lang: Lang, action: netops::NetAction) -> Result<()> {
+    let message = netops::execute(&action, false)?;
+    write_stdout(&format!("{}\n", message.text(lang)))
+}
+
+fn run_partition(
+    lang: Lang,
+    action: partops::PartitionAction,
+    yes: bool,
+    dry_run: bool,
+) -> Result<()> {
+    if !yes && !dry_run && !matches!(action, partops::PartitionAction::Probe { .. }) {
+        return Err(Error::invalid(
+            "refusing a partition operation without --yes / 需要 --yes 确认",
+        ));
+    }
+    let message = partops::execute(&action, dry_run)?;
+    write_stdout(&format!("{}\n", message.text(lang)))
 }
 
 fn run_watch(config: Config, lang: Lang, args: WatchArgs) -> Result<()> {

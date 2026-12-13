@@ -288,7 +288,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
     .split(area);
 
     let hints = match app.mode {
-        Mode::Normal => normal_hints(app.section, lang),
+        Mode::Normal => normal_hints(app),
         Mode::Palette => vec![
             ("Tab", tr(lang, "补全", "complete")),
             ("Enter", tr(lang, "执行", "run")),
@@ -372,13 +372,16 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
     }
 }
 
-fn normal_hints(section: Section, lang: Lang) -> Vec<(&'static str, &'static str)> {
+fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
+    let section = app.section;
+    let lang = app.lang;
     let mut hints: Vec<(&'static str, &'static str)> = vec![
         ("1-7", tr(lang, "分区", "sections")),
         ("←→", tr(lang, "切换分区", "switch section")),
-        ("↑↓", tr(lang, "选择", "select")),
-        ("m", tr(lang, "内存编辑", "memory")),
     ];
+    if section != Section::Overview {
+        hints.push(("↑↓", tr(lang, "选择", "select")));
+    }
     match section {
         Section::Overview => {
             hints.push(("Enter", tr(lang, "进程", "processes")));
@@ -392,18 +395,36 @@ fn normal_hints(section: Section, lang: Lang) -> Vec<(&'static str, &'static str
             hints.push(("s", tr(lang, "排序", "sort")));
             hints.push(("w", tr(lang, "监视", "watch")));
             hints.push(("W", tr(lang, "跳到监视", "jump to watch")));
+            hints.push(("f", tr(lang, "跟随焦点", "follow focus")));
+        }
+        Section::Disks => {
+            hints.push(("Enter", tr(lang, "详情", "details")));
+            hints.push(("x", tr(lang, "磁盘/分区操作", "disk/partition actions")));
+            hints.push(("r", tr(lang, "刷新", "refresh")));
+        }
+        Section::Network => {
+            hints.push(("Enter", tr(lang, "详情", "details")));
+            hints.push(("x", tr(lang, "网络/VPN 操作", "network/VPN actions")));
+            hints.push(("r", tr(lang, "刷新", "refresh")));
+        }
+        Section::Sensors => {
+            hints.push(("Enter", tr(lang, "详情", "details")));
+            hints.push(("r", tr(lang, "刷新", "refresh")));
         }
         Section::Services => {
             hints.push(("Enter", tr(lang, "详情", "details")));
             hints.push(("x", tr(lang, "启停/自启", "actions")));
             hints.push(("/", tr(lang, "搜索", "search")));
+            hints.push(("r", tr(lang, "刷新", "refresh")));
         }
         Section::Hardware => {
-            hints.push(("x", tr(lang, "磁盘操作", "disk actions")));
+            hints.push(("Enter", tr(lang, "详情", "details")));
+            hints.push(("x", tr(lang, "磁盘/分区操作", "disk/partition actions")));
+            hints.push(("r", tr(lang, "刷新", "refresh")));
         }
-        _ => {
-            hints.push(("/", tr(lang, "搜索", "search")));
-        }
+    }
+    if app.is_locked() {
+        hints.push(("m", tr(lang, "内存编辑", "memory")));
     }
     hints.push(("e", tr(lang, "导出", "export")));
     hints.push(("?", tr(lang, "帮助", "help")));
@@ -875,7 +896,24 @@ mod render_tests {
     }
 
     #[test]
-    fn renders_watched_process_highlight() {
+    fn renders_resource_details() {
+        let mut app = App::demo(fixture(), crate::i18n::Lang::Zh);
+        for (section, title) in [
+            (Section::Disks, "磁盘详情"),
+            (Section::Network, "网络详情"),
+            (Section::Sensors, "传感器详情"),
+            (Section::Hardware, "块设备详情"),
+        ] {
+            app.section = section;
+            app.selected = 0;
+            app.detail = true;
+            let text = render(&mut app, 120, 40);
+            assert!(text.contains(title), "{section:?}: {text}");
+        }
+    }
+
+    #[test]
+    fn rendered_watched_process_highlight() {
         let mut app = App::demo(fixture(), crate::i18n::Lang::Zh);
         app.set_section(Section::Processes);
         app.set_watch(Some(2));
