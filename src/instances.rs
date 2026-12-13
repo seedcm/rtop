@@ -429,13 +429,20 @@ pub struct Window {
 }
 
 pub fn clients() -> Vec<Window> {
-    let Ok(output) = Command::new("hyprctl").args(["clients", "-j"]).output() else {
+    let json = crate::hypr::clients_json().or_else(|| {
+        let output = Command::new("hyprctl")
+            .args(["clients", "-j"])
+            .output()
+            .ok()?;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    });
+    let Some(json) = json else {
         return Vec::new();
     };
-    if !output.status.success() {
-        return Vec::new();
-    }
-    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) else {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) else {
         return Vec::new();
     };
     let Some(clients) = value.as_array() else {
@@ -477,14 +484,17 @@ pub fn clients() -> Vec<Window> {
 }
 
 pub fn active_window() -> Option<Window> {
-    let output = Command::new("hyprctl")
-        .args(["activewindow", "-j"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    let json = crate::hypr::activewindow_json().or_else(|| {
+        let output = Command::new("hyprctl")
+            .args(["activewindow", "-j"])
+            .output()
+            .ok()?;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    })?;
+    let value: serde_json::Value = serde_json::from_str(&json).ok()?;
     let address = value.get("address")?.as_str()?.to_string();
     let workspace = value.get("workspace");
     Some(Window {

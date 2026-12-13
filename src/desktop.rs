@@ -484,18 +484,26 @@ pub fn parse_hyprland_clients(json: &str) -> Result<Vec<HyprClient>> {
 }
 
 pub fn hyprland_available() -> bool {
-    std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() || which("hyprctl").is_some()
+    crate::hypr::available()
+        || std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
+        || which("hyprctl").is_some()
 }
 
 pub fn hyprland_clients() -> Result<Vec<HyprClient>> {
-    let output = Command::new("hyprctl")
-        .args(["clients", "-j"])
-        .output()
-        .map_err(|error| Error::Command(format!("cannot run hyprctl: {error}")))?;
-    if !output.status.success() {
+    let json = crate::hypr::clients_json().or_else(|| {
+        let output = Command::new("hyprctl")
+            .args(["clients", "-j"])
+            .output()
+            .ok()?;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    });
+    let Some(json) = json else {
         return Err(Error::Command("hyprctl clients failed".into()));
-    }
-    parse_hyprland_clients(&String::from_utf8_lossy(&output.stdout))
+    };
+    parse_hyprland_clients(&json)
 }
 
 pub fn hyprland_window(app_id: &str) -> Result<Option<HyprClient>> {
