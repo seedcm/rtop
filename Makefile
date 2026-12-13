@@ -22,6 +22,7 @@ install:
 	cargo install --path . --locked
 	install -Dm755 target/release/rtop-audit-helper $(HOME)/.local/bin/rtop-audit-helper
 	install -Dm755 target/release/rtop-netcap-helper $(HOME)/.local/bin/rtop-netcap-helper
+	install -Dm755 target/release/rtop-ebpf-helper $(HOME)/.local/bin/rtop-ebpf-helper
 
 uninstall:
 	cargo uninstall rtop

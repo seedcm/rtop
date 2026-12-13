@@ -297,6 +297,33 @@ pub fn spawn_sudo_check(config: &Config, lang: Lang) -> Result<u32> {
     .spawn_detached()
 }
 
+pub fn ebpf_helper_path() -> Option<std::path::PathBuf> {
+    helper_path("rtop-ebpf-helper")
+}
+
+pub fn spawn_ebpf(config: &Config, pid: u32, output: &std::path::Path, lang: Lang) -> Result<u32> {
+    let helper = ebpf_helper_path()
+        .ok_or_else(|| Error::Unsupported("rtop-ebpf-helper is not installed".into()))?;
+    let argv = vec![
+        "sudo".to_string(),
+        helper.display().to_string(),
+        "--pid".to_string(),
+        pid.to_string(),
+        "--output".to_string(),
+        output.display().to_string(),
+    ];
+    terminal_plan(
+        config,
+        "rtop-ebpf",
+        &format!(
+            "rtop · {} PID {pid}",
+            tr(lang, "eBPF syscall 审计", "eBPF syscall audit")
+        ),
+        &argv,
+    )?
+    .spawn_detached()
+}
+
 pub fn netcap_helper_path() -> Option<std::path::PathBuf> {
     helper_path("rtop-netcap-helper")
 }

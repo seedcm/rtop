@@ -2622,6 +2622,43 @@ impl App {
                     }
                 }
             }
+            KeyCode::Char('E') => {
+                if activity.ebpf_active() {
+                    self.toast_info(tr(
+                        self.lang,
+                        "eBPF 审计已在运行；关闭其 sudo 终端即可停止",
+                        "eBPF audit is already running; close its sudo terminal to stop",
+                    ));
+                } else {
+                    let output = crate::instances::runtime_dir().join("audit").join(format!(
+                        "ebpf-{}-{}.jsonl",
+                        activity.target_pid,
+                        crate::timefmt::now()
+                    ));
+                    if let Some(parent) = output.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    match crate::desktop::spawn_ebpf(
+                        &self.config,
+                        activity.target_pid,
+                        &output,
+                        self.lang,
+                    ) {
+                        Ok(_) => {
+                            activity.attach_ebpf(output);
+                            self.toast_info(tr(
+                                self.lang,
+                                "eBPF 审计已启动：在新终端输入 sudo 密码",
+                                "eBPF audit started; enter the sudo password",
+                            ));
+                        }
+                        Err(error) => self.toast_error(format!(
+                            "{}: {error}",
+                            tr(self.lang, "eBPF 不可用", "eBPF unavailable")
+                        )),
+                    }
+                }
+            }
             KeyCode::Char('D') => {
                 if activity.deep_active() {
                     self.toast_info(tr(

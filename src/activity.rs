@@ -86,6 +86,8 @@ pub struct ActivityMonitor {
     deep_offset: u64,
     pub net_output: Option<PathBuf>,
     net_offset: u64,
+    pub ebpf_output: Option<PathBuf>,
+    ebpf_offset: u64,
 }
 
 impl ActivityMonitor {
@@ -108,7 +110,23 @@ impl ActivityMonitor {
             deep_offset: 0,
             net_output: None,
             net_offset: 0,
+            ebpf_output: None,
+            ebpf_offset: 0,
         }
+    }
+
+    pub fn attach_ebpf(&mut self, path: PathBuf) {
+        self.ebpf_output = Some(path.clone());
+        self.ebpf_offset = 0;
+        self.push(
+            ActivityKind::Info,
+            Some(self.target_pid),
+            format!("eBPF syscall 审计已请求（sudo）：{}", path.display()),
+        );
+    }
+
+    pub fn ebpf_active(&self) -> bool {
+        self.ebpf_output.is_some()
     }
 
     pub fn attach_netcap(&mut self, path: PathBuf) {
@@ -246,6 +264,7 @@ impl ActivityMonitor {
     pub fn tick(&mut self, snapshot: &Snapshot) {
         self.poll_deep();
         self.poll_netcap();
+        self.poll_ebpf();
         if self.paused || self.last_sample.elapsed() < Duration::from_secs(1) {
             return;
         }
@@ -403,6 +422,48 @@ impl ActivityMonitor {
         self.known_connections = current_connections;
         self.known_pids = pids;
         self.initialized = true;
+    }
+
+    fn poll_ebpf(&mut self) {
+        let Some(path) = self.ebpf_output.clone() else {
+            return;
+        };
+        let Ok(mut file) = fs::File::open(&path) else {
+            return;
+        };
+        if file.seek(SeekFrom::Start(self.ebpf_offset)).is_err() {
+            return;
+        }
+        let mut text = String::new();
+        if file.read_to_string(&mut text).is_err() {
+            return;
+        }
+        let consumed = text.len();
+        for line in text.lines() {
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+                continue;
+            };
+            let pid = value
+                .get("pid")
+                .and_then(|value| value.as_u64())
+                .map(|value| value as u32);
+            let path = value
+                .get("path")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            let arg = value
+                .get("arg")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(0);
+            let (kind, detail) = match value.get("kind").and_then(|value| value.as_str()) {
+                Some("open") => (ActivityKind::FileOpen, format!("eBPF 打开 · {path}")),
+                Some("exec") => (ActivityKind::ProcessStart, format!("eBPF 执行 · {path}")),
+                Some("connect") => (ActivityKind::Network, format!("eBPF connect · fd {arg}")),
+                _ => continue,
+            };
+            self.push(kind, pid, detail);
+        }
+        self.ebpf_offset = self.ebpf_offset.saturating_add(consumed as u64);
     }
 
     fn poll_netcap(&mut self) {
