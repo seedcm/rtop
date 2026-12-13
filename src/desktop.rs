@@ -304,24 +304,21 @@ pub fn ebpf_helper_path() -> Option<std::path::PathBuf> {
 pub fn spawn_ebpf(config: &Config, pid: u32, output: &std::path::Path, lang: Lang) -> Result<u32> {
     let helper = ebpf_helper_path()
         .ok_or_else(|| Error::Unsupported("rtop-ebpf-helper is not installed".into()))?;
-    let argv = vec![
-        "sudo".to_string(),
-        helper.display().to_string(),
-        "--pid".to_string(),
-        pid.to_string(),
-        "--output".to_string(),
-        output.display().to_string(),
-    ];
-    terminal_plan(
+    spawn_privileged(
         config,
-        "rtop-ebpf",
+        lang,
         &format!(
             "rtop · {} PID {pid}",
             tr(lang, "eBPF syscall 审计", "eBPF syscall audit")
         ),
-        &argv,
-    )?
-    .spawn_detached()
+        vec![
+            helper.display().to_string(),
+            "--pid".to_string(),
+            pid.to_string(),
+            "--output".to_string(),
+            output.display().to_string(),
+        ],
+    )
 }
 
 pub fn netcap_helper_path() -> Option<std::path::PathBuf> {
@@ -343,6 +340,82 @@ fn helper_path(name: &str) -> Option<std::path::PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+fn privileged_script(lang: Lang, argv: &[String]) -> String {
+    let quote = |value: &str| shell_quote(value);
+    let command = argv
+        .iter()
+        .map(|arg| quote(arg))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let intro = tr(
+        lang,
+        "rtop: 需要 sudo 权限，请在下方输入密码。",
+        "rtop: sudo permission required; enter the password below.",
+    );
+    let ok = tr(
+        lang,
+        "rtop: sudo 权限获取成功。",
+        "rtop: sudo permission granted.",
+    );
+    let running = tr(
+        lang,
+        "rtop: 审计运行中；关闭此窗口会停止审计。",
+        "rtop: audit is running; closing this window stops it.",
+    );
+    let failed = tr(
+        lang,
+        "rtop: 密码错误或授权取消。按 Enter 重试，Ctrl+C 退出。",
+        "rtop: wrong password or authorization cancelled. Press Enter to retry, Ctrl+C to quit.",
+    );
+    let ended = tr(lang, "rtop: 进程退出码", "rtop: exit code");
+    let close = tr(
+        lang,
+        "rtop: 按 Enter 关闭此窗口。",
+        "rtop: press Enter to close this window.",
+    );
+    format!(
+        "printf '%s\\n' {intro}; \
+         while :; do \
+           if sudo -v; then \
+             printf '%s\\n' {ok}; \
+             printf '%s\\n' {running}; \
+             sudo -n {command}; \
+             status=$?; \
+             printf '%s %s\\n' {ended} \"$status\"; \
+             printf '%s\\n' {close}; \
+             read -r _; \
+             exit \"$status\"; \
+           else \
+             printf '%s\\n' {failed}; \
+             read -r _ || exit 1; \
+           fi; \
+         done",
+        intro = quote(&intro),
+        ok = quote(&ok),
+        running = quote(&running),
+        failed = quote(&failed),
+        ended = quote(&ended),
+        close = quote(&close),
+        command = command,
+    )
+}
+
+pub fn spawn_privileged(
+    config: &Config,
+    lang: Lang,
+    title: &str,
+    argv: Vec<String>,
+) -> Result<u32> {
+    let script = privileged_script(lang, &argv);
+    terminal_plan(
+        config,
+        "rtop-privileged",
+        title,
+        &["sh".to_string(), "-lc".to_string(), script],
+    )?
+    .spawn_detached()
+}
+
 pub fn spawn_netcap(
     config: &Config,
     pid: u32,
@@ -351,24 +424,21 @@ pub fn spawn_netcap(
 ) -> Result<u32> {
     let helper = netcap_helper_path()
         .ok_or_else(|| Error::Unsupported("rtop-netcap-helper is not installed".into()))?;
-    let argv = vec![
-        "sudo".to_string(),
-        helper.display().to_string(),
-        "--pid".to_string(),
-        pid.to_string(),
-        "--output".to_string(),
-        output.display().to_string(),
-    ];
-    terminal_plan(
+    spawn_privileged(
         config,
-        "rtop-netcap",
+        lang,
         &format!(
             "rtop · {} PID {pid}",
             tr(lang, "网络抓包审计", "network capture audit")
         ),
-        &argv,
-    )?
-    .spawn_detached()
+        vec![
+            helper.display().to_string(),
+            "--pid".to_string(),
+            pid.to_string(),
+            "--output".to_string(),
+            output.display().to_string(),
+        ],
+    )
 }
 
 pub fn spawn_deep_audit(
@@ -379,24 +449,21 @@ pub fn spawn_deep_audit(
 ) -> Result<u32> {
     let helper = audit_helper_path()
         .ok_or_else(|| Error::Unsupported("rtop-audit-helper is not installed".into()))?;
-    let argv = vec![
-        "sudo".to_string(),
-        helper.display().to_string(),
-        "--pid".to_string(),
-        pid.to_string(),
-        "--output".to_string(),
-        output.display().to_string(),
-    ];
-    terminal_plan(
+    spawn_privileged(
         config,
-        "rtop-audit",
+        lang,
         &format!(
             "rtop · {} PID {pid}",
             tr(lang, "深度文件审计", "deep file audit")
         ),
-        &argv,
-    )?
-    .spawn_detached()
+        vec![
+            helper.display().to_string(),
+            "--pid".to_string(),
+            pid.to_string(),
+            "--output".to_string(),
+            output.display().to_string(),
+        ],
+    )
 }
 
 pub fn spawn_editor(
@@ -1289,6 +1356,19 @@ mod tests {
         assert_eq!(labels, vec!["SUPER + 1"]);
         let generic = "bind = SUPER ALT, R, exec, /usr/bin/rtop popup --toggle\nbind = SUPER, 1, exec, other\n";
         assert_eq!(parse_generic_bindings(generic), vec!["SUPER + 1"]);
+    }
+
+    #[test]
+    fn privileged_script_reports_success_and_retries_syntax() {
+        let script = privileged_script(Lang::Zh, &["/bin/true".to_string()]);
+        assert!(script.contains("权限获取成功"));
+        assert!(script.contains("密码错误或授权取消"));
+        assert!(script.contains("按 Enter 重试"));
+        let status = std::process::Command::new("sh")
+            .args(["-n", "-c", &script])
+            .status()
+            .unwrap();
+        assert!(status.success());
     }
 
     #[test]

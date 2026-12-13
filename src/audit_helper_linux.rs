@@ -111,6 +111,18 @@ fn run(target: u32, output: &PathBuf) -> std::io::Result<()> {
         .write(true)
         .mode(0o644)
         .open(output)?;
+    let _ = writeln!(
+        file,
+        "{}",
+        serde_json::json!({
+            "ts": SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default(),
+            "kind": "ready",
+            "pid": target,
+            "path": "",
+        })
+    );
+    let _ = file.flush();
+    eprintln!("rtop-audit-helper: fanotify ready; audit is running");
     let mut family = proc_family(target);
     let mut last_family = Instant::now();
     let mut buffer = [0u8; 8192];

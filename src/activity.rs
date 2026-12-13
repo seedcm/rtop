@@ -187,7 +187,16 @@ impl ActivityMonitor {
             let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
                 continue;
             };
-            let kind = match value.get("kind").and_then(|v| v.as_str()).unwrap_or("") {
+            let wire_kind = value.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+            if wire_kind == "ready" {
+                self.push(
+                    ActivityKind::Info,
+                    Some(self.target_pid),
+                    "权限已获取，深度文件审计运行中".into(),
+                );
+                continue;
+            }
+            let kind = match wire_kind {
                 "open" => ActivityKind::FileOpen,
                 "read" => ActivityKind::FileRead,
                 "write" => ActivityKind::FileWrite,
@@ -497,7 +506,16 @@ impl ActivityMonitor {
                 .get("arg")
                 .and_then(|value| value.as_u64())
                 .unwrap_or(0);
-            let (kind, detail) = match value.get("kind").and_then(|value| value.as_str()) {
+            let wire_kind = value.get("kind").and_then(|value| value.as_str());
+            if wire_kind == Some("ready") {
+                self.push(
+                    ActivityKind::Info,
+                    Some(self.target_pid),
+                    "权限已获取，eBPF syscall 审计运行中".into(),
+                );
+                continue;
+            }
+            let (kind, detail) = match wire_kind {
                 Some("open") => (ActivityKind::FileOpen, format!("eBPF 打开 · {path}")),
                 Some("exec") => (ActivityKind::ProcessStart, format!("eBPF 执行 · {path}")),
                 Some("connect") => (ActivityKind::Network, format!("eBPF connect · fd {arg}")),
