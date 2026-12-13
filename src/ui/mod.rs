@@ -874,6 +874,16 @@ mod render_tests {
     }
 
     #[test]
+    fn renders_watched_process_highlight() {
+        let mut app = App::demo(fixture(), crate::i18n::Lang::Zh);
+        app.set_section(Section::Processes);
+        app.set_watch(Some(2));
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("◉"));
+        assert!(text.contains("监视2"));
+    }
+
+    #[test]
     fn renders_memory_workspace() {
         let mut app = App::demo(fixture(), crate::i18n::Lang::Zh);
         app.lock_focus(crate::model::LockedFocus {

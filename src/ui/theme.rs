@@ -17,6 +17,7 @@ pub struct Theme {
     pub border: Color,
     pub selected_bg: Color,
     pub selected_fg: Color,
+    pub watch_bg: Color,
 }
 
 impl Theme {
@@ -34,6 +35,7 @@ impl Theme {
                 border: Color::Rgb(58, 70, 82),
                 selected_bg: Color::Rgb(36, 58, 76),
                 selected_fg: Color::Rgb(255, 255, 255),
+                watch_bg: Color::Rgb(63, 52, 25),
             }
         } else {
             Self {
@@ -48,6 +50,7 @@ impl Theme {
                 border: Color::Rgb(189, 195, 199),
                 selected_bg: Color::Rgb(209, 231, 246),
                 selected_fg: Color::Rgb(17, 24, 39),
+                watch_bg: Color::Rgb(254, 243, 199),
             }
         }
     }
@@ -74,6 +77,19 @@ impl Theme {
 
     pub fn selected_style(&self) -> Style {
         Style::new().fg(self.selected_fg).bg(self.selected_bg)
+    }
+
+    /// Persistent highlight for the process pinned with w.
+    pub fn watched_style(&self) -> Style {
+        let fg = if self.dark {
+            Color::Rgb(255, 214, 102)
+        } else {
+            Color::Rgb(120, 70, 0)
+        };
+        Style::new()
+            .fg(fg)
+            .bg(self.watch_bg)
+            .add_modifier(Modifier::BOLD)
     }
 
     pub fn ok_style(&self) -> Style {
