@@ -89,6 +89,8 @@ pub struct MemoryState {
     pub hex_data: Vec<u8>,
     pub last_freeze: Instant,
     pub setup_requested: bool,
+    pub setup_wait_until: Option<Instant>,
+    last_setup_retry: Instant,
 }
 
 impl MemoryState {
@@ -140,6 +142,8 @@ impl MemoryState {
             hex_data: Vec::new(),
             last_freeze: Instant::now(),
             setup_requested: false,
+            setup_wait_until: None,
+            last_setup_retry: Instant::now(),
         };
         state.refresh_hex();
         state
@@ -157,7 +161,34 @@ impl MemoryState {
         memory::setup_command()
     }
 
+    pub fn begin_setup_wait(&mut self) {
+        self.setup_wait_until = Some(Instant::now() + Duration::from_secs(60));
+        self.last_setup_retry = Instant::now();
+        self.status = "已打开权限设置终端；输入密码授权后会自动重试（也可按 R 立即重试）".into();
+    }
+
+    fn auto_retry_setup(&mut self) {
+        let Some(until) = self.setup_wait_until else {
+            return;
+        };
+        if Instant::now() >= until {
+            self.setup_wait_until = None;
+            self.status = "权限设置等待超时；请确认 helper 路径和 sudo 结果，再按 R".into();
+            return;
+        }
+        if self.access_error.is_none() || self.last_setup_retry.elapsed() < Duration::from_secs(2) {
+            return;
+        }
+        self.last_setup_retry = Instant::now();
+        self.retry_access();
+        if self.access_error.is_none() {
+            self.setup_wait_until = None;
+            self.status = "内存权限已就绪（helper capability 已生效）".into();
+        }
+    }
+
     pub fn tick(&mut self) {
+        self.auto_retry_setup();
         if let Some(worker) = &self.worker {
             while let Some(event) = worker.try_recv() {
                 match event {

@@ -132,7 +132,7 @@ rtop disk list             # 查看磁盘与分区
 - 锁定后：进程页显示主进程及其全部后代，<code>★</code> 高亮主进程；磁盘只显示主进程 cwd/exe 所在挂载点；网络只显示主进程持有的 TCP/UDP socket；服务只显示其 cgroup 所属 systemd unit。概览显示该进程与环境；传感器/硬件显示它所在主机的硬件上下文。
 - GPU 只有在锁定进程实际打开 DRM 渲染节点时才显示；不使用 GPU 的进程不会出现 GPU 条带。
 - 按 <code>m</code> 打开内存编辑器：映射 / 扫描 / 结果 / 修改表 / Hex 五页；支持 u8..u64、i8..i64、f32/f64、UTF-8，精确/未知/变化/未变化/增减过滤，冻结与 JSON 表保存。
-- 内存编辑只针对锁定进程；写入立即生效。首次使用若提示权限受限，按 <code>P</code> 在新终端执行一次 <code>sudo setcap cap_sys_ptrace=ep ~/.local/bin/rtop-mem-helper</code>，返回后按 <code>R</code> 重试。helper 以你的用户身份运行，只接受同 UID 的单一目标进程。
+- 内存编辑只针对锁定进程；写入立即生效。首次使用若提示权限受限，按 <code>P</code> 在新终端执行一次 <code>sudo setcap cap_sys_ptrace=ep ~/.local/bin/rtop-mem-helper</code>；面板会在 60 秒内自动检测并重试，也可按 <code>R</code> 立即重试。helper 以你的用户身份运行，只接受同 UID 的单一目标进程。
 - 同一个快捷键不再 toggle，每次按下都会打开新的锁定面板。手动 <code>rtop popup --toggle</code> 仍可用于切换一个普通（未锁定）面板。
 - 修改 <code>rtop.toml</code> 的 <code>[hotkeys]</code>（只有 <code>popup</code> 一项）后执行 <code>rtop hotkey install</code>；<code>rtop hotkey check</code> 检查冲突，<code>rtop hotkey print</code> 打印生成的配置，<code>rtop hotkey uninstall</code> 移除。
 - Omarchy/Hyprland 安装会写入 <code>~/.config/hypr/rtop.lua</code>，在 <code>hyprland.lua</code> 中添加一行 <code>require("hypr.rtop")</code>，备份后执行 <code>hyprctl reload</code> 与 <code>hyprctl configerrors</code>；若校验失败会自动恢复备份。
@@ -147,7 +147,7 @@ rtop disk list             # 查看磁盘与分区
 - 结果：<code>a</code> 加入修改表，<code>e</code> 改值，<code>n</code> 再次扫描，<code>p</code> 过滤，<code>v</code> Hex。
 - 修改表：<code>f</code> 冻结，<code>e</code> 改值，<code>d</code> 说明，<code>x</code> 删除，<code>s</code>/<code>l</code> 保存/加载，<code>c</code> 清空。
 - Hex：<code>g</code> 跳转地址，<code>w</code> 写入十六进制字节，<code>r</code> 刷新，<code>PgUp/PgDn</code> 翻页。
-- 首次使用若显示“权限受限”，按 <code>P</code> 在新终端执行一次 <code>sudo setcap cap_sys_ptrace=ep ~/.local/bin/rtop-mem-helper</code>；返回后按 <code>R</code> 重试。helper 是独立 Rust 二进制，以当前用户运行，只接受同 UID 的单一目标进程。
+- 首次使用若显示“权限受限”，按 <code>P</code> 在新终端执行一次 <code>sudo setcap cap_sys_ptrace=ep ~/.local/bin/rtop-mem-helper</code>；设置完成后面板会自动重试（最多等待 60 秒），也可按 <code>R</code> 立即重试。helper 是独立 Rust 二进制，以当前用户运行，只接受同 UID 的单一目标进程。
 
 ### 硬件与磁盘操作
 
@@ -361,7 +361,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘命令构造、内存访问/扫描、TUI 状态与渲染）覆盖 157 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、捕获焦点并创建多个锁定面板、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限提示、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭、磁盘列表/安全校验/命令预览、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘命令构造、内存访问/扫描、TUI 状态与渲染）覆盖 157 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、捕获焦点并创建多个锁定面板、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭、磁盘列表/安全校验/命令预览、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 
@@ -411,7 +411,7 @@ Direct access works for a child/descendant process. For an already-running proce
 
 <code>sudo setcap cap_sys_ptrace=ep ~/.local/bin/rtop-mem-helper</code>
 
-The helper is a separate binary, runs as your user, accepts one peer with the same UID and opens exactly one target PID. Press <code>R</code> after setup. Writes are immediate; a wrong address can crash the target.
+The helper is a separate binary, runs as your user, accepts one peer with the same UID and opens exactly one target PID. After setup the panel retries automatically for up to 60 seconds; <code>R</code> forces an immediate retry. Writes are immediate; a wrong address can crash the target.
 
 ### Popup, hotkeys and watch window
 

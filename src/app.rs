@@ -2183,11 +2183,16 @@ impl App {
             if memory.setup_requested {
                 memory.setup_requested = false;
                 match desktop::spawn_memory_setup(&self.config, self.lang) {
-                    Ok(_) => self.toast_info(tr(
-                        self.lang,
-                        "已在新终端打开权限设置；完成后按 R 重试",
-                        "Opened permission setup in a terminal; press R afterwards",
-                    )),
+                    Ok(_) => {
+                        if let Some(memory) = self.memory.as_mut() {
+                            memory.begin_setup_wait();
+                        }
+                        self.toast_info(tr(
+                            self.lang,
+                            "已打开权限设置终端；授权后会自动重试",
+                            "Opened permission setup; it will retry automatically",
+                        ));
+                    }
                     Err(error) => self.toast_error(format!(
                         "{}: {error}",
                         tr(

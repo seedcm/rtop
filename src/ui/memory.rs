@@ -584,6 +584,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, memory: &MemoryState, theme: &Them
             ("u", tr(lang, "未知", "unknown")),
             ("n", tr(lang, "再次", "next")),
             ("P", tr(lang, "权限", "permissions")),
+            ("R", tr(lang, "重试", "retry")),
         ],
         MemoryPage::Results => vec![
             ("a", tr(lang, "加入表", "add")),
