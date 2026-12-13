@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::model::Snapshot;
@@ -78,6 +79,7 @@ pub struct ActivityMonitor {
     pub connections: usize,
     known_fds: HashMap<(u32, i32), FdState>,
     known_connections: HashSet<String>,
+    known_network_bytes: HashMap<String, (u64, u64)>,
     known_pids: HashSet<u32>,
     last_sample: Instant,
     last_denied: Option<Instant>,
@@ -97,6 +99,7 @@ impl ActivityMonitor {
             connections: 0,
             known_fds: HashMap::new(),
             known_connections: HashSet::new(),
+            known_network_bytes: HashMap::new(),
             known_pids: HashSet::new(),
             last_sample: Instant::now(),
             last_denied: None,
@@ -283,6 +286,8 @@ impl ActivityMonitor {
             }
         }
 
+        self.scan_network_bytes(&pids);
+
         if self.initialized {
             let removed: Vec<((u32, i32), FdState)> = self
                 .known_fds
@@ -382,6 +387,73 @@ impl ActivityMonitor {
         self.initialized = true;
     }
 
+    fn scan_network_bytes(&mut self, pids: &HashSet<u32>) {
+        let Ok(output) = Command::new("ss").args(["-tinp"]).output() else {
+            return;
+        };
+        if !output.status.success() {
+            return;
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut current = HashMap::new();
+        let mut pending: Option<(u32, String, String)> = None;
+        for line in text.lines() {
+            if !line.starts_with(char::is_whitespace) {
+                pending = None;
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                if fields.len() < 5 {
+                    continue;
+                }
+                let Some(pid) = line
+                    .split("pid=")
+                    .nth(1)
+                    .and_then(|rest| rest.split(|ch: char| !ch.is_ascii_digit()).next())
+                    .and_then(|pid| pid.parse::<u32>().ok())
+                else {
+                    continue;
+                };
+                if pids.contains(&pid) {
+                    pending = Some((pid, fields[3].to_string(), fields[4].to_string()));
+                }
+                continue;
+            }
+            let Some((pid, _local, remote)) = &pending else {
+                continue;
+            };
+            let sent = field_u64(line, "bytes_sent:");
+            let received = field_u64(line, "bytes_received:");
+            if sent == 0 && received == 0 {
+                continue;
+            }
+            let key = format!("{pid}|{_local}|{remote}");
+            current.insert(key.clone(), (sent, received));
+            if self.initialized
+                && let Some((old_sent, old_received)) = self.known_network_bytes.get(&key)
+            {
+                let delta_sent = sent.saturating_sub(*old_sent);
+                let delta_received = received.saturating_sub(*old_received);
+                if delta_sent > 0 {
+                    self.push(
+                        ActivityKind::Network,
+                        Some(*pid),
+                        format!("发送 {} → {remote}", crate::util::human_bytes(delta_sent)),
+                    );
+                }
+                if delta_received > 0 {
+                    self.push(
+                        ActivityKind::Network,
+                        Some(*pid),
+                        format!(
+                            "接收 {} ← {remote}",
+                            crate::util::human_bytes(delta_received)
+                        ),
+                    );
+                }
+            }
+        }
+        self.known_network_bytes = current;
+    }
+
     fn scan_fds(&mut self, pid: u32, out: &mut HashMap<(u32, i32), FdState>) {
         let base = PathBuf::from(format!("/proc/{pid}/fd"));
         let Ok(entries) = fs::read_dir(&base) else {
@@ -460,6 +532,13 @@ impl ActivityMonitor {
             ""
         }
     }
+}
+
+fn field_u64(line: &str, prefix: &str) -> u64 {
+    line.split_whitespace()
+        .find_map(|field| field.strip_prefix(prefix))
+        .and_then(|value| value.trim_end_matches(',').parse::<u64>().ok())
+        .unwrap_or(0)
 }
 
 fn stat_path(path: &std::path::Path) -> Option<(u64, u64)> {
