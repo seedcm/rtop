@@ -399,6 +399,7 @@ pub struct App {
     pub section: Section,
     pub mode: Mode,
     pub detail: bool,
+    pub file_change_detail: bool,
     pub detail_scroll: usize,
     pub detail_actions: Vec<MenuChoice>,
     pub detail_action_index: usize,
@@ -509,6 +510,7 @@ impl App {
             section: Section::Overview,
             mode: Mode::Normal,
             detail: false,
+            file_change_detail: false,
             detail_scroll: 0,
             detail_actions: Vec::new(),
             detail_action_index: 0,
@@ -1118,7 +1120,7 @@ impl App {
         self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked()
     }
 
-    fn selected_file_change(&self) -> Option<&crate::filemon::GlobalFileEvent> {
+    pub fn selected_file_change(&self) -> Option<&crate::filemon::GlobalFileEvent> {
         self.file_changes.events.get(self.file_changes_selected)
     }
 
@@ -1168,18 +1170,15 @@ impl App {
         }
     }
 
-    fn open_file_change_detail(&mut self) {
-        let Some(event) = self.selected_file_change().cloned() else {
-            return;
-        };
+    fn file_change_choices(&self, event: &crate::filemon::GlobalFileEvent) -> Vec<MenuChoice> {
         let path = std::path::PathBuf::from(&event.path);
         let mut choices = vec![
             MenuChoice {
                 label: tr(self.lang, "查看内容", "View contents").into(),
                 description: tr(
                     self.lang,
-                    "在文本窗口中查看；目录显示列表",
-                    "View text; directories list entries",
+                    "使用系统默认应用或选择应用查看",
+                    "view with the system default or choose an app",
                 )
                 .into(),
                 action: MenuAction::ChooseApp(path.clone(), crate::apps::AppPurpose::View),
@@ -1188,8 +1187,8 @@ impl App {
                 label: tr(self.lang, "新窗口打开", "Open in new window").into(),
                 description: tr(
                     self.lang,
-                    "在文件浏览器窗口打开此路径",
-                    "Open this path in a file browser window",
+                    "使用默认应用或选择应用打开",
+                    "open with the default or choose an app",
                 )
                 .into(),
                 action: MenuAction::ChooseApp(path.clone(), crate::apps::AppPurpose::Open),
@@ -1198,8 +1197,8 @@ impl App {
                 label: tr(self.lang, "编辑", "Edit").into(),
                 description: tr(
                     self.lang,
-                    "在终端编辑器中打开；无权限时使用 sudo",
-                    "Open in terminal editor; sudo when needed",
+                    "使用系统默认编辑器或选择应用",
+                    "edit with the default or choose an app",
                 )
                 .into(),
                 action: MenuAction::ChooseApp(path.clone(), crate::apps::AppPurpose::Edit),
@@ -1209,7 +1208,7 @@ impl App {
                 description: tr(
                     self.lang,
                     "删除文件或空目录（需确认）",
-                    "Delete file or empty directory (confirm)",
+                    "delete file or empty directory (confirm)",
                 )
                 .into(),
                 action: MenuAction::Pending(PendingKind::DeletePath {
@@ -1233,7 +1232,7 @@ impl App {
                 description: tr(
                     self.lang,
                     "在新终端执行（需确认）",
-                    "Run in a new terminal (confirm)",
+                    "run in a new terminal (confirm)",
                 )
                 .into(),
                 action: MenuAction::Pending(PendingKind::ExecutePath {
@@ -1241,20 +1240,19 @@ impl App {
                 }),
             });
         }
-        self.menu_return_mode = Some(Mode::Normal);
-        self.menu = Some(MenuState {
-            title: format!(
-                "{} · {} · PID {} · {} · {}",
-                tr(self.lang, "文件详情", "File details"),
-                event.name,
-                event.pid,
-                event.process,
-                util::human_bytes(event.size)
-            ),
-            choices,
-            index: 0,
-        });
-        self.mode = Mode::ActionMenu;
+        choices
+    }
+
+    fn open_file_change_detail(&mut self) {
+        let Some(event) = self.selected_file_change().cloned() else {
+            return;
+        };
+        self.file_change_detail = true;
+        self.detail = true;
+        self.detail_scroll = 0;
+        self.detail_actions = self.file_change_choices(&event);
+        self.detail_action_index = 0;
+        self.pane = PaneFocus::Detail;
     }
 
     #[allow(dead_code)]
@@ -1532,6 +1530,14 @@ impl App {
     }
 
     fn cycle_pane(&mut self, delta: isize) {
+        if self.file_change_detail {
+            self.toast_info(tr(
+                self.lang,
+                "文件变化详情已打开；Esc 返回列表",
+                "File change details are open; Esc returns to the list",
+            ));
+            return;
+        }
         let panes = self.available_panes();
         if panes.len() < 2 {
             self.toast_info(tr(
@@ -1641,6 +1647,7 @@ impl App {
         self.selected = 0;
         self.scroll = 0;
         self.detail = false;
+        self.file_change_detail = false;
         self.detail_scroll = 0;
         self.detail_actions.clear();
         self.detail_action_index = 0;
@@ -2678,6 +2685,15 @@ impl App {
     }
 
     fn build_detail_actions(&mut self) {
+        if self.file_change_detail {
+            self.detail_actions = self
+                .selected_file_change()
+                .cloned()
+                .map(|event| self.file_change_choices(&event))
+                .unwrap_or_default();
+            self.detail_action_index = 0;
+            return;
+        }
         let menu = match self.section {
             Section::Processes => self.selected_process().map(|p| self.build_process_menu(p)),
             Section::Services => self.selected_service().map(|s| self.build_service_menu(s)),
@@ -5401,6 +5417,7 @@ impl App {
             KeyCode::Esc => {
                 if self.pane == PaneFocus::Detail {
                     self.detail = false;
+                    self.file_change_detail = false;
                     self.detail_scroll = 0;
                     self.detail_actions.clear();
                     self.detail_action_index = 0;
@@ -5605,16 +5622,21 @@ exit 0
         app.handle_key(key(KeyCode::Up));
         assert_eq!(app.file_changes_selected, 0);
         app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.mode, Mode::ActionMenu);
-        app.menu.as_mut().unwrap().index = 3;
+        assert!(app.file_change_detail);
+        assert!(app.detail);
+        assert_eq!(app.pane, PaneFocus::Detail);
+        assert!(!app.detail_actions.is_empty());
+        app.detail_action_index = 3;
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.mode, Mode::Confirm);
         app.handle_key(key(KeyCode::Char('n')));
-        app.handle_key(key(KeyCode::Enter));
-        app.menu.as_mut().unwrap().index = 4;
+        app.detail_action_index = 4;
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.mode, Mode::Confirm);
         app.handle_key(key(KeyCode::Char('n')));
+        app.handle_key(key(KeyCode::Esc));
+        assert!(!app.detail);
+        assert!(!app.file_change_detail);
         let _ = std::fs::remove_file(path);
     }
 
