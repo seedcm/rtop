@@ -8,7 +8,6 @@ use ratatui::widgets::{Cell, Paragraph, Row, Table};
 use crate::app::App;
 use crate::i18n::tr;
 use crate::privilege::PrivStatus;
-use crate::util;
 
 use super::theme::Theme;
 use super::{header_row, panel};
@@ -52,8 +51,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
         rows.push(Row::new(vec![
             Cell::from(Span::styled(item.status.label(lang), color)),
             Cell::from(item.label.clone()),
-            Cell::from(util::truncate_width(&item.detail, 70)),
-            Cell::from(util::truncate_width(&item.action, 55)),
+            Cell::from(item.detail.clone()),
+            Cell::from(item.action.clone()),
         ]));
     }
     let table = Table::new(

@@ -157,8 +157,8 @@ fn disk_row(disk: &DiskInfo, selected: bool, theme: &Theme) -> Row<'static> {
         Style::new().fg(theme.level(disk.used_percent())),
     ));
     Row::new(vec![
-        Cell::from(util::truncate_width(&disk.name, 24)),
-        Cell::from(util::truncate_width(&disk.mount_point, 20)),
+        Cell::from(disk.name.clone()),
+        Cell::from(disk.mount_point.clone()),
         Cell::from(disk.fs.clone()),
         Cell::from(util::human_bytes(disk.total_bytes)),
         Cell::from(util::human_bytes(disk.used_bytes)),
@@ -416,8 +416,8 @@ fn connection_row(
     };
     Row::new(vec![
         Cell::from(connection.protocol.clone()),
-        Cell::from(util::truncate_width(&connection.local, 28)),
-        Cell::from(util::truncate_width(&connection.remote, 28)),
+        Cell::from(connection.local.clone()),
+        Cell::from(connection.remote.clone()),
         Cell::from(connection.state.clone()),
         Cell::from(connection.inode.to_string()),
     ])
@@ -426,7 +426,7 @@ fn connection_row(
 
 fn network_row(network: &NetInfo, selected: bool, theme: &Theme) -> Row<'static> {
     Row::new(vec![
-        Cell::from(util::truncate_width(&network.name, 18)),
+        Cell::from(network.name.clone()),
         Cell::from(Span::styled(
             network.state.clone(),
             Style::new().fg(theme.status_color(&network.state)),
@@ -522,10 +522,10 @@ fn draw_sensors_list(frame: &mut Frame, area: Rect, app: &mut App) {
         rows.push(
             Row::new(vec![
                 Cell::from(sensor.kind.label(lang)),
-                Cell::from(util::truncate_width(&sensor.label, 28)),
+                Cell::from(sensor.label.clone()),
                 Cell::from(limit),
                 Cell::from(Line::from(gauge)),
-                Cell::from(util::truncate_width(&sensor.source, 20)),
+                Cell::from(sensor.source.clone()),
             ])
             .style(if selected {
                 theme.selected_style()

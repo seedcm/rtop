@@ -8,7 +8,6 @@ use ratatui::widgets::{Cell, Paragraph, Row, Table};
 use crate::activity::{ActivityKind, ActivityMonitor};
 use crate::app::App;
 use crate::i18n::tr;
-use crate::util;
 
 use super::theme::Theme;
 use super::{header_row, panel, wrap_hint_text};
@@ -76,7 +75,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     .map(|pid| pid.to_string())
                     .unwrap_or_else(|| "—".into()),
             ),
-            Cell::from(util::truncate_width(&event.detail, 100)),
+            Cell::from(event.detail.clone()),
         ]));
     }
     let header = header_row(

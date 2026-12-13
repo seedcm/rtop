@@ -426,13 +426,13 @@ fn block_table(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
         rows.push(block_row(device, selected, lang, theme));
     }
     let widths = [
-        Constraint::Length(16),
+        Constraint::Min(14),
         Constraint::Length(10),
         Constraint::Min(14),
-        Constraint::Length(16),
+        Constraint::Min(14),
         Constraint::Length(10),
-        Constraint::Length(8),
-        Constraint::Length(9),
+        Constraint::Min(8),
+        Constraint::Min(8),
     ];
     let header = header_row(
         vec![
@@ -509,14 +509,11 @@ fn block_row(
     Row::new(vec![
         Cell::from(device.path.clone()),
         Cell::from(util::human_bytes(device.size_bytes)),
-        Cell::from(util::truncate_width(
-            device.model.as_deref().unwrap_or("—"),
-            32,
-        )),
-        Cell::from(util::truncate_width(&mount, 18)),
+        Cell::from(device.model.clone().unwrap_or_else(|| "—".into())),
+        Cell::from(mount),
         Cell::from(device.kind.clone()),
         Cell::from(device.fstype.clone().unwrap_or_else(|| "—".into())),
-        Cell::from(util::truncate_width(flags.join(" "), 9)),
+        Cell::from(flags.join(" ")),
     ])
     .style(if selected {
         theme.selected_style()
