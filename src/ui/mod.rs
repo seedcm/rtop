@@ -1,6 +1,7 @@
 //! ratatui rendering: frame layout, header, tabs, stats, footer and overlays.
 
 pub mod activity;
+pub mod filechanges;
 pub mod fileops;
 pub mod files;
 pub mod hardware;
@@ -309,10 +310,18 @@ fn draw_body(frame: &mut Frame, area: Rect, app: &mut App) {
             app.section,
             Section::Disks | Section::Network | Section::Services | Section::Hardware
         );
+    let show_global_files = app.section == Section::Disks
+        && app.watched_pid.is_none()
+        && !app.is_locked()
+        && area.height >= 18;
     if show_context {
         let rows = Layout::vertical([Constraint::Min(6), Constraint::Length(7)]).split(area);
         draw_section(frame, rows[0], app);
         watch_context::draw(frame, rows[1], app, app.section);
+    } else if show_global_files {
+        let rows = Layout::vertical([Constraint::Min(6), Constraint::Length(10)]).split(area);
+        draw_section(frame, rows[0], app);
+        filechanges::draw(frame, rows[1], app);
     } else {
         draw_section(frame, area, app);
     }

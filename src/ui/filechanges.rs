@@ -1,0 +1,95 @@
+//! Real-time global file changes shown in Disks when nothing is watched.
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Rect};
+use ratatui::text::Span;
+use ratatui::widgets::{Cell, Paragraph, Row, Table};
+
+use crate::app::App;
+use crate::i18n::tr;
+use crate::{timefmt, util};
+
+use super::theme::Theme;
+use super::{header_row, panel};
+
+pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = Theme::new(app.dark);
+    let lang = app.lang;
+    let visible = area.height.saturating_sub(3) as usize;
+    let mut rows = Vec::new();
+    for event in app.file_changes.events.iter().take(visible) {
+        let color = match event.kind {
+            crate::filemon::GlobalFileKind::Create => theme.ok_style(),
+            crate::filemon::GlobalFileKind::Modify => theme.warn_style(),
+            crate::filemon::GlobalFileKind::Read => theme.info_style(),
+            crate::filemon::GlobalFileKind::Write => theme.accent_style(),
+            crate::filemon::GlobalFileKind::Close => theme.muted_style(),
+        };
+        rows.push(Row::new(vec![
+            Cell::from(timefmt::format_clock(event.at)),
+            Cell::from(Span::styled(event.kind.label(lang), color)),
+            Cell::from(util::truncate_width(&event.app, 16)),
+            Cell::from(util::truncate_width(&event.process, 16)),
+            Cell::from(format!(
+                "{}{}",
+                if event.is_dir { "▸ " } else { "" },
+                util::truncate_width(&event.name, 24)
+            )),
+            Cell::from(util::human_bytes(event.size)),
+            Cell::from(util::truncate_width(&event.path, 60)),
+        ]));
+    }
+    let table = Table::new(
+        rows,
+        [
+            Constraint::Length(8),
+            Constraint::Length(7),
+            Constraint::Length(17),
+            Constraint::Length(17),
+            Constraint::Min(20),
+            Constraint::Length(9),
+            Constraint::Min(24),
+        ],
+    )
+    .header(header_row(
+        vec![
+            tr(lang, "时间", "TIME"),
+            tr(lang, "操作", "OP"),
+            tr(lang, "应用", "APP"),
+            tr(lang, "进程", "PROCESS"),
+            tr(lang, "文件/文件夹", "FILE"),
+            tr(lang, "大小", "SIZE"),
+            tr(lang, "路径", "PATH"),
+        ],
+        &theme,
+    ))
+    .column_spacing(1)
+    .block(panel(
+        format!(
+            "{} · {} · {}",
+            tr(lang, "实时文件变化", "live file changes"),
+            app.file_changes.events.len(),
+            tr(lang, "1 秒采样", "1s sampling")
+        ),
+        &theme,
+    ));
+    frame.render_widget(table, area);
+    if app.file_changes.events.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                tr(
+                    lang,
+                    "正在采样进程文件描述符；无监视进程时默认显示",
+                    "Sampling process file descriptors; shown when no process is watched",
+                ),
+                theme.muted_style(),
+            )),
+            Rect::new(
+                area.x + 2,
+                area.y + 3,
+                area.width.saturating_sub(4),
+                area.height.saturating_sub(4),
+            ),
+        );
+    }
+}

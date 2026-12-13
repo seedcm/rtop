@@ -443,6 +443,7 @@ pub struct App {
     /// Persistent sampler for the watched PID; feeds Disks/Network/Services/
     /// Hardware context panes without opening the Activity overlay.
     pub watch_activity: Option<crate::activity::ActivityMonitor>,
+    pub file_changes: crate::filemon::GlobalFileMonitor,
     pub activity_scroll: usize,
     pub privilege: Option<crate::privilege::PrivilegeReport>,
     pub action_return_mode: Option<Mode>,
@@ -529,6 +530,7 @@ impl App {
             fileops: None,
             activity: None,
             watch_activity: None,
+            file_changes: crate::filemon::GlobalFileMonitor::new(),
             activity_scroll: 0,
             privilege: None,
             action_return_mode: None,
@@ -4058,6 +4060,9 @@ impl App {
         self.ensure_watch_activity();
         if let Some(activity) = self.watch_activity.as_mut() {
             activity.tick(&self.snapshot);
+        }
+        if self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked() {
+            self.file_changes.tick(&self.snapshot);
         }
         if self.mode == Mode::Instances
             && self.instances_loaded.elapsed() >= Duration::from_millis(500)
