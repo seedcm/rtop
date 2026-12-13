@@ -20,6 +20,7 @@ check: fmt clippy test
 
 install:
 	cargo install --path . --locked
+	install -Dm755 target/release/rtop-audit-helper $(HOME)/.local/bin/rtop-audit-helper
 
 uninstall:
 	cargo uninstall rtop

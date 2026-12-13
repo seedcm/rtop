@@ -269,10 +269,51 @@ pub fn popup_locked_plan(
     terminal_plan(config, POPUP_APP_ID, &title, &argv)
 }
 
-/// Open a normal terminal that runs the one-time setcap command for the
-/// memory helper. This keeps sudo's password prompt out of the TUI.
-/// Open a file in a terminal editor. Root mode uses sudoedit so the editor
-/// runs as the user while the write is authorized by sudo.
+/// Locate the optional root fanotify helper next to the current binary.
+pub fn audit_helper_path() -> Option<std::path::PathBuf> {
+    let name = "rtop-audit-helper";
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        let candidate = parent.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+pub fn spawn_deep_audit(
+    config: &Config,
+    pid: u32,
+    output: &std::path::Path,
+    lang: Lang,
+) -> Result<u32> {
+    let helper = audit_helper_path()
+        .ok_or_else(|| Error::Unsupported("rtop-audit-helper is not installed".into()))?;
+    let argv = vec![
+        "sudo".to_string(),
+        helper.display().to_string(),
+        "--pid".to_string(),
+        pid.to_string(),
+        "--output".to_string(),
+        output.display().to_string(),
+    ];
+    terminal_plan(
+        config,
+        "rtop-audit",
+        &format!(
+            "rtop · {} PID {pid}",
+            tr(lang, "深度文件审计", "deep file audit")
+        ),
+        &argv,
+    )?
+    .spawn_detached()
+}
+
 pub fn spawn_editor(
     config: &Config,
     path: &std::path::Path,
@@ -293,6 +334,8 @@ pub fn spawn_editor(
     terminal_plan(config, "rtop-editor", &title, &argv)?.spawn_detached()
 }
 
+/// Open a normal terminal that runs the one-time setcap command for the
+/// memory helper. This keeps sudo's password prompt out of the TUI.
 pub fn spawn_memory_setup(config: &Config, _lang: Lang) -> Result<u32> {
     let helper = crate::memory::helper_path()
         .ok_or_else(|| Error::Unsupported("rtop-mem-helper is not installed".to_string()))?;

@@ -10,6 +10,7 @@
 //! * [`export`]/[`report`] — snapshots as JSON/CSV/Markdown/text.
 
 pub mod actions;
+pub mod activity;
 pub mod api;
 pub mod app;
 pub mod cli;
