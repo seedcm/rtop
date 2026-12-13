@@ -76,4 +76,3 @@ int trace_connect(struct sys_enter *ctx) {
 }
 
 char LICENSE[] SEC("license") = "GPL";
-
