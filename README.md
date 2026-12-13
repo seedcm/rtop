@@ -59,6 +59,7 @@ cd /DATA/GIT/repos/rtop
 cargo build --release
 install -Dm755 target/release/rtop ~/.local/bin/rtop
 install -Dm755 target/release/rtop-mem-helper ~/.local/bin/rtop-mem-helper
+install -Dm755 target/release/rtop-audit-helper ~/.local/bin/rtop-audit-helper
 # 或安装到 Cargo 的 bin 目录
 cargo install --path . --locked
 ~~~
@@ -129,6 +130,7 @@ rtop net show wlp0s20f3    # 网络/VPN/代理详情
 | <code>x</code> | 打开当前模块带说明的操作菜单 |
 | <code>o</code> | 打开 rtop 实例管理：所有 TUI/弹窗/watch、状态、暂停/最小化/关闭 |
 | <code>F</code> | 在磁盘/硬件分区打开选中挂载点的文件浏览器 |
+| <code>A</code> | 锁定/监视进程的活动记录；<code>D</code> 启动深度文件审计 |
 | <code>:files [目录]</code> | 从任意分区打开文件浏览器；<code>Tab</code> 切到文件对照 |
 | <code>w</code> | 监视选中进程（常驻监视条 + 行 <code>◉</code>/高亮，概览中固定显示） |
 | <code>W</code> | 跳到当前监视进程（必要时清除筛选） |
@@ -192,6 +194,14 @@ rtop disk repair-windows /dev/nvme0n1 --esp 1 --windows 2 --yes
 - 文件浏览器：默认显示隐藏文件，目录大小按 30 秒缓存估算（超时/超限前缀 <code>≥</code>）；<code>Enter</code> 打开目录，<code>Backspace</code> 返回上级，<code>n</code>/<code>N</code> 新建文件/目录，<code>r</code> 重命名，<code>d</code> 删除，<code>c</code> 改权限，<code>e</code> 在新终端编辑，<code>/</code> 过滤，<code>F</code> 递归查找，<code>a</code> 将选中文件/目录设为对照点，<code>S</code> 切换 ROOT 模式。直接操作遇到权限不足会自动请求 sudo 文件操作。
 - 文件对照：文件浏览器内按 <code>Tab</code>；<code>s</code> 停止/继续，<code>a</code> 把当前目录追加为对照点，<code>c</code> 重置基线，<code>m</code> 设置变化数量上限，<code>t</code> 设置记录时长上限，<code>r</code> 立即重扫；选中变化项按 <code>Enter</code> 查看具体内容差异（+/- 行）。基线文本最多 512 KiB/文件、32 MiB 总量；二进制或超限文件只提示类型/大小。对照的“是否修改”仍基于路径、大小、mtime、权限等元数据，不读取文件内容哈希，目录扫描上限为 20,000 项。
 - 锁定弹窗内文件浏览器、文件对照及 root 文件操作都限制在主进程 cwd/可执行目录内；不能通过 <code>:files /other</code>、符号链接、重命名或 sudo 绕过。
+
+### 进程活动记录
+
+- 锁定或监视一个进程后按 <code>A</code> 打开活动面板；1 秒采样。
+- 记录：当前打开的文件及读/写标志、写打开文件的 size/mtime 变化、新/关闭 TCP/UDP 连接、子进程启动/退出、目标家族执行 <code>systemctl stop/start/restart</code> 等命令。
+- 这是**尽力而为**：瞬时 open/read/write、极短子进程可能漏记；连接只显示本地/远端地址，不显示完整 HTTPS URL。
+- 按 <code>D</code> 可启动**深度文件审计**：需要 sudo 密码和已安装的 <code>rtop-audit-helper</code>（fanotify，root）。它会补充文件 open/access/read/write/close 事件及 PID/路径；关闭该 sudo 终端即可停止。深度审计仍不解析 HTTPS 内容，也不替代完整 syscall/audit。
+- 面板内 <code>p</code> 暂停/继续，<code>c</code> 清空，<code>r</code> 立即采样，<code>↑↓</code> 滚动。
 
 ### 网络配置
 
@@ -411,7 +421,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 173 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 174 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 
@@ -423,6 +433,7 @@ cargo build --release
 - 网络配置/VPN/代理依赖 NetworkManager（<code>nmcli</code>）与 Linux；软件源镜像只给出编辑命令，不自动替换。
 - 磁盘温度来自 sysfs/hwmon，部分 USB/SATA 硬盘没有可用温度节点会显示 —；读写速率来自 /proc/diskstats。
 - 文件对照基于路径、大小、mtime 和权限等元数据，不做内容哈希；目录扫描上限 20,000 项，超出会标记“扫描已截断”。文件浏览器在 Linux 上通过 sudo 终端处理权限不足；其他平台的文件操作/权限能力有限。
+- 活动面板是 1 秒 /proc 轮询，无法保证记录瞬时 syscall；深度文件审计使用 fanotify，仅补充文件事件，且需要 root/helper。完整网络 URL、HTTPS 内容和全部服务调用归因仍需 eBPF/audit/ptrace，当前未内置。
 - 没有原生 GUI 窗口；<code>rtop gui</code> 打开的是内置网页面板。
 - 焦点跟随目前支持 Hyprland（hyprctl）与 X11（xdotool）；其他 Wayland 合成器可用 <code>RTOP_FOCUS_PID</code> 指定。
 - 实例管理的窗口最小化/恢复依赖 Hyprland 的特殊工作区；其他桌面仍可暂停/关闭实例，但最小化会提示失败。热键去重与最小化切换在 Hyprland 上完整可用。
@@ -472,6 +483,12 @@ The helper is a separate binary, runs as your user, accepts one peer with the sa
 ### File comparison content
 
 In the comparison page, press <code>Enter</code> on a changed file to open a line-by-line diff (<code>+</code>/<code>-</code>). Baseline text up to 512 KiB per file and 32 MiB total is kept in memory; binary or oversized files show a notice instead. Modified detection still uses path, size, mtime and mode metadata, not content hashes.
+
+### Process activity
+
+Press <code>A</code> while a process is locked or watched for a 1-second /proc activity stream: open regular files and read/write flags, metadata changes on writable files, new/closed TCP/UDP connections, child process starts/exits, and <code>systemctl stop/start/restart</code> command lines. It is explicitly best-effort: transient syscalls may be missed and connections show endpoints, not full HTTPS URLs.
+
+Press <code>D</code> to start the optional deep file audit (<code>rtop-audit-helper</code>, fanotify, sudo). It adds file open/access/read/write/close events with PID and path. Close the privileged terminal to stop it. It does not decrypt HTTPS or replace full syscall/audit tracing.
 
 ### Popup, hotkeys and watch window
 

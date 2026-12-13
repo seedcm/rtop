@@ -44,6 +44,7 @@ pub enum Mode {
     Memory,
     Instances,
     Files,
+    Activity,
 }
 
 /// Severity of a footer toast.
@@ -419,6 +420,8 @@ pub struct App {
     pub network_details: Option<netops::NetworkDetails>,
     pub instance: Option<crate::instances::InstanceGuard>,
     pub files: Option<crate::files::FileBrowser>,
+    pub activity: Option<crate::activity::ActivityMonitor>,
+    pub activity_scroll: usize,
     pub action_return_mode: Option<Mode>,
     pub instances: Vec<crate::instances::InstanceRecord>,
     pub instance_selected: usize,
@@ -499,6 +502,8 @@ impl App {
             network_details: None,
             instance: None,
             files: None,
+            activity: None,
+            activity_scroll: 0,
             action_return_mode: None,
             instances: Vec::new(),
             instance_selected: 0,
@@ -2438,6 +2443,99 @@ impl App {
         self.instance = Some(instance);
     }
 
+    pub fn open_activity(&mut self) {
+        let target = self
+            .locked
+            .as_ref()
+            .map(|locked| locked.pid)
+            .or(self.watched_pid);
+        let Some(pid) = target else {
+            self.toast_warn(tr(
+                self.lang,
+                "请先锁定或监视一个进程，再打开活动记录",
+                "Lock or watch a process before opening activity",
+            ));
+            return;
+        };
+        let name = self
+            .snapshot
+            .process(pid)
+            .map(|process| process.name.clone())
+            .or_else(|| self.locked.as_ref().map(|locked| locked.app.clone()))
+            .unwrap_or_else(|| format!("PID {pid}"));
+        self.activity = Some(crate::activity::ActivityMonitor::new(pid, name));
+        self.activity_scroll = 0;
+        self.mode = Mode::Activity;
+    }
+
+    fn handle_activity_key(&mut self, key: KeyEvent) -> bool {
+        let Some(activity) = self.activity.as_mut() else {
+            self.mode = Mode::Normal;
+            return false;
+        };
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('A') | KeyCode::Char('q') => {
+                self.activity = None;
+                self.mode = Mode::Normal;
+            }
+            KeyCode::Char('p') => activity.toggle_pause(),
+            KeyCode::Char('D') => {
+                if activity.deep_active() {
+                    self.toast_info(tr(
+                        self.lang,
+                        "深度文件审计已在运行；关闭其 sudo 终端即可停止",
+                        "Deep file audit is already running; close its sudo terminal to stop",
+                    ));
+                } else {
+                    let output = crate::instances::runtime_dir().join("audit").join(format!(
+                        "{}-{}.jsonl",
+                        activity.target_pid,
+                        crate::timefmt::now()
+                    ));
+                    if let Some(parent) = output.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    match crate::desktop::spawn_deep_audit(
+                        &self.config,
+                        activity.target_pid,
+                        &output,
+                        self.lang,
+                    ) {
+                        Ok(_) => {
+                            activity.attach_deep(output);
+                            self.toast_info(tr(
+                                self.lang,
+                                "深度审计已启动：在新终端输入 sudo 密码",
+                                "Deep audit started; enter the sudo password in the new terminal",
+                            ));
+                        }
+                        Err(error) => self.toast_error(format!(
+                            "{}: {error}",
+                            tr(self.lang, "深度审计不可用", "Deep audit unavailable")
+                        )),
+                    }
+                }
+            }
+            KeyCode::Char('c') => {
+                activity.clear();
+                self.activity_scroll = 0;
+            }
+            KeyCode::Char('r') => activity.sample_now(&self.snapshot),
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.activity_scroll = self.activity_scroll.saturating_sub(1)
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.activity_scroll = self.activity_scroll.saturating_add(1)
+            }
+            KeyCode::PageUp => self.activity_scroll = self.activity_scroll.saturating_sub(20),
+            KeyCode::PageDown => self.activity_scroll = self.activity_scroll.saturating_add(20),
+            KeyCode::Char('g') => self.activity_scroll = 0,
+            KeyCode::Char('G') => self.activity_scroll = activity.events.len().saturating_sub(1),
+            _ => {}
+        }
+        false
+    }
+
     pub fn open_files(&mut self, path: impl Into<std::path::PathBuf>) {
         let path = path.into();
         if self.is_locked() {
@@ -3281,6 +3379,9 @@ impl App {
         if let Some(files) = self.files.as_mut() {
             files.tick();
         }
+        if let Some(activity) = self.activity.as_mut() {
+            activity.tick(&self.snapshot);
+        }
         if self.mode == Mode::Instances
             && self.instances_loaded.elapsed() >= Duration::from_millis(500)
         {
@@ -3365,6 +3466,7 @@ impl App {
         match self.mode {
             Mode::Instances => return self.handle_instances_key(key),
             Mode::Files => return self.handle_files_key(key),
+            Mode::Activity => return self.handle_activity_key(key),
             Mode::Help => {
                 match key.code {
                     KeyCode::Char('j') | KeyCode::Down => self.help_scroll += 1,
@@ -3650,6 +3752,7 @@ impl App {
             KeyCode::Char('W') => self.jump_to_watched(),
             KeyCode::Char('f') => self.toggle_follow_focus(),
             KeyCode::Char('F') => self.open_files_from_context(),
+            KeyCode::Char('A') => self.open_activity(),
             KeyCode::Char('L') => self.set_language(self.lang.toggle()),
             KeyCode::Char('T') => {
                 let theme = if self.dark { "light" } else { "dark" };
