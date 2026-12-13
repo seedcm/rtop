@@ -378,6 +378,7 @@ pub struct App {
     pub section: Section,
     pub mode: Mode,
     pub detail: bool,
+    pub detail_scroll: usize,
     pub selected: usize,
     pub scroll: usize,
     pub list_height: usize,
@@ -480,6 +481,7 @@ impl App {
             section: Section::Overview,
             mode: Mode::Normal,
             detail: false,
+            detail_scroll: 0,
             selected: 0,
             scroll: 0,
             list_height: 10,
@@ -847,6 +849,7 @@ impl App {
         let app = scope.app.clone();
         self.app_scope = Some(scope);
         self.detail = false;
+        self.detail_scroll = 0;
         self.pin_watch_selection = false;
         self.rebuild_views();
         self.toast_info(format!(
@@ -1128,6 +1131,7 @@ impl App {
         self.selected = 0;
         self.scroll = 0;
         self.detail = false;
+        self.detail_scroll = 0;
         if section == Section::Processes {
             self.reveal_watched(false);
         } else if section == Section::Network {
@@ -1195,6 +1199,7 @@ impl App {
     }
 
     pub fn move_selection(&mut self, delta: isize) {
+        self.detail_scroll = 0;
         self.pin_watch_selection = false;
         let len = self.list_len();
         let network_before = self.selected;
@@ -4481,8 +4486,20 @@ impl App {
             KeyCode::BackTab | KeyCode::Left => self.previous_section(),
             KeyCode::Char('j') | KeyCode::Down => self.move_selection(1),
             KeyCode::Char('k') | KeyCode::Up => self.move_selection(-1),
-            KeyCode::PageDown => self.move_page(1),
-            KeyCode::PageUp => self.move_page(-1),
+            KeyCode::PageDown => {
+                if self.detail {
+                    self.detail_scroll = self.detail_scroll.saturating_add(10);
+                } else {
+                    self.move_page(1);
+                }
+            }
+            KeyCode::PageUp => {
+                if self.detail {
+                    self.detail_scroll = self.detail_scroll.saturating_sub(10);
+                } else {
+                    self.move_page(-1);
+                }
+            }
             KeyCode::Home | KeyCode::Char('g') => self.select_first(),
             KeyCode::End | KeyCode::Char('G') => self.select_last(),
             KeyCode::Char('1') => self.set_section(Section::Overview),
@@ -4533,6 +4550,11 @@ impl App {
                 }
             }
             KeyCode::Char('W') => self.open_watch_popup(),
+            KeyCode::Char('a') => {
+                if self.section == Section::Processes {
+                    let _ = self.enter_app_scope();
+                }
+            }
             KeyCode::Char('f') => self.toggle_follow_focus(),
             KeyCode::Char('F') => self.open_files_from_context(),
             KeyCode::Char('A') => self.open_activity(),
@@ -4561,20 +4583,8 @@ impl App {
             KeyCode::Enter => match self.section {
                 Section::Overview => self.set_section(Section::Processes),
                 Section::Processes => {
-                    let same_app = self.app_scope.is_some()
-                        && self
-                            .selected_process()
-                            .and_then(|process| self.app_scope_for_pid(process.pid))
-                            .is_some_and(|scope| {
-                                self.app_scope
-                                    .as_ref()
-                                    .is_some_and(|current| current.root_pid == scope.root_pid)
-                            });
-                    // Enter opens the application tree; a second Enter
-                    // toggles details for the selected related process.
-                    if same_app || !self.enter_app_scope() {
-                        self.detail = !self.detail;
-                    }
+                    self.detail = !self.detail;
+                    self.detail_scroll = 0;
                 }
                 Section::Services
                 | Section::Disks
@@ -4585,14 +4595,17 @@ impl App {
                         self.refresh_network_details();
                     }
                     self.detail = !self.detail;
+                    self.detail_scroll = 0;
                 }
             },
             KeyCode::Esc => {
                 if self.clear_app_scope() {
                     self.detail = false;
+                    self.detail_scroll = 0;
                     return self.should_quit;
                 }
                 self.detail = false;
+                self.detail_scroll = 0;
                 if !self.current_filter().is_empty() {
                     self.clear_filter();
                 }
@@ -4642,6 +4655,7 @@ impl App {
                             )
                         {
                             self.detail = !self.detail;
+                            self.detail_scroll = 0;
                         } else {
                             self.selected = index;
                             self.pin_watch_selection = false;
@@ -4949,7 +4963,7 @@ mod tests {
             .iter()
             .position(|process| process.pid == 9)
             .unwrap();
-        app.handle_key(key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Char('a')));
         assert_eq!(app.app_scope.as_ref().map(|scope| scope.root_pid), Some(2));
         assert!(app.process_view.iter().any(|process| process.pid == 2));
         assert!(app.process_view.iter().any(|process| process.pid == 9));

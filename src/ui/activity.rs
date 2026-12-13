@@ -76,7 +76,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     .map(|pid| pid.to_string())
                     .unwrap_or_else(|| "—".into()),
             ),
-            Cell::from(util::marquee_width(&event.detail, 100)),
+            Cell::from(util::truncate_width(&event.detail, 100)),
         ]));
     }
     let header = header_row(

@@ -28,15 +28,15 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         rows.push(Row::new(vec![
             Cell::from(timefmt::format_clock(event.at)),
             Cell::from(Span::styled(event.kind.label(lang), color)),
-            Cell::from(util::marquee_width(&event.app, 16)),
-            Cell::from(util::marquee_width(&event.process, 16)),
+            Cell::from(util::truncate_width(&event.app, 16)),
+            Cell::from(util::truncate_width(&event.process, 16)),
             Cell::from(format!(
                 "{}{}",
                 if event.is_dir { "▸ " } else { "" },
-                util::marquee_width(&event.name, 24)
+                util::truncate_width(&event.name, 24)
             )),
             Cell::from(util::human_bytes(event.size)),
-            Cell::from(util::marquee_width(&event.path, 60)),
+            Cell::from(util::truncate_width(&event.path, 60)),
         ]));
     }
     let table = Table::new(

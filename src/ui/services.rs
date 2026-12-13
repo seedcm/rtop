@@ -49,7 +49,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     };
     let lock = app
         .locked_label()
-        .map(|label| format!("🔒 {}  ·  ", util::marquee_width(&label, 34)))
+        .map(|label| format!("🔒 {}  ·  ", util::truncate_width(&label, 34)))
         .unwrap_or_default();
     let total = if app.is_locked() {
         app.service_view.len()
@@ -65,7 +65,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         tr(lang, "失败", "failed"),
         failed,
         tr(lang, "筛选", "filter"),
-        util::marquee_width(&filter, 16),
+        util::truncate_width(&filter, 16),
         tr(lang, "显示", "showing"),
         app.service_view.len(),
         total,
@@ -73,7 +73,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     );
     frame.render_widget(
         Paragraph::new(Span::styled(
-            util::marquee_width(&summary, area.width as usize),
+            util::truncate_width(&summary, area.width as usize),
             theme.muted_style(),
         )),
         rows_area[0],
@@ -120,7 +120,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
                 tr(lang, "服务", "Services"),
                 app.service_view.len(),
                 app.locked_label()
-                    .map(|label| format!(" · 🔒 {}", util::marquee_width(&label, 30)))
+                    .map(|label| format!(" · 🔒 {}", util::truncate_width(&label, 30)))
                     .unwrap_or_default()
             ),
             &theme,
@@ -179,7 +179,7 @@ fn service_row(
     theme: &Theme,
 ) -> Row<'static> {
     Row::new(vec![
-        Cell::from(util::marquee_width(&service.name, 32)),
+        Cell::from(util::truncate_width(&service.name, 32)),
         Cell::from(service.scope.label(lang)),
         Cell::from(Span::styled(
             service.active_state.clone(),
@@ -212,14 +212,14 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
         );
         return;
     };
-    let width = inner.width.saturating_sub(2) as usize;
+    let _width = inner.width.saturating_sub(2) as usize;
     let mut lines = vec![
         Line::from(Span::styled(
-            util::marquee_width(&service.name, width),
+            service.name.clone(),
             theme.text_style().add_modifier(Modifier::BOLD),
         )),
         Line::from(Span::styled(
-            util::marquee_width(&service.description, width),
+            service.description.clone(),
             theme.muted_style(),
         )),
         Line::from(""),
@@ -273,5 +273,10 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
         ),
         theme.info_style(),
     )));
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((app.detail_scroll.min(u16::MAX as usize) as u16, 0)),
+        inner,
+    );
 }

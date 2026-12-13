@@ -4,7 +4,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Cell, Paragraph, Row, Table};
+use ratatui::widgets::{Cell, Paragraph, Row, Table, Wrap};
 
 use crate::app::App;
 use crate::i18n::tr;
@@ -38,7 +38,7 @@ fn draw_disks_list(frame: &mut Frame, area: Rect, app: &mut App) {
     let total_size: u64 = disks.iter().map(|disk| disk.total_bytes).sum();
     let lock = app
         .locked_label()
-        .map(|label| format!("🔒 {}  ·  ", util::marquee_width(&label, 34)))
+        .map(|label| format!("🔒 {}  ·  ", util::truncate_width(&label, 34)))
         .unwrap_or_default();
     let summary = format!(
         "{lock}{} {} / {}  ·  {} {}  ·  {}",
@@ -63,7 +63,7 @@ fn draw_disks_list(frame: &mut Frame, area: Rect, app: &mut App) {
     );
     frame.render_widget(
         Paragraph::new(Span::styled(
-            util::marquee_width(&summary, area.width as usize),
+            util::truncate_width(&summary, area.width as usize),
             theme.muted_style(),
         )),
         rows_area[0],
@@ -110,7 +110,7 @@ fn draw_disks_list(frame: &mut Frame, area: Rect, app: &mut App) {
                 tr(lang, "磁盘", "Disks"),
                 disks.len(),
                 app.locked_label()
-                    .map(|label| format!(" · 🔒 {}", util::marquee_width(&label, 32)))
+                    .map(|label| format!(" · 🔒 {}", util::truncate_width(&label, 32)))
                     .unwrap_or_default()
             ),
             &theme,
@@ -156,8 +156,8 @@ fn disk_row(disk: &DiskInfo, selected: bool, theme: &Theme) -> Row<'static> {
         Style::new().fg(theme.level(disk.used_percent())),
     ));
     Row::new(vec![
-        Cell::from(util::marquee_width(&disk.name, 24)),
-        Cell::from(util::marquee_width(&disk.mount_point, 20)),
+        Cell::from(util::truncate_width(&disk.name, 24)),
+        Cell::from(util::truncate_width(&disk.mount_point, 20)),
         Cell::from(disk.fs.clone()),
         Cell::from(util::human_bytes(disk.total_bytes)),
         Cell::from(util::human_bytes(disk.used_bytes)),
@@ -207,7 +207,7 @@ fn draw_network_list(frame: &mut Frame, area: Rect, app: &mut App) {
         .sum();
     let lock = app
         .locked_label()
-        .map(|label| format!("🔒 {}  ·  ", util::marquee_width(&label, 34)))
+        .map(|label| format!("🔒 {}  ·  ", util::truncate_width(&label, 34)))
         .unwrap_or_default();
     let summary = format!(
         "{lock}↓ {}  ↑ {}  ·  {} {}  ·  {}",
@@ -223,7 +223,7 @@ fn draw_network_list(frame: &mut Frame, area: Rect, app: &mut App) {
     );
     frame.render_widget(
         Paragraph::new(Span::styled(
-            util::marquee_width(&summary, area.width as usize),
+            util::truncate_width(&summary, area.width as usize),
             theme.muted_style(),
         )),
         rows_area[0],
@@ -305,7 +305,7 @@ fn draw_locked_connections(frame: &mut Frame, area: Rect, app: &mut App) {
     let rows_area = Layout::vertical([Constraint::Length(1), Constraint::Min(3)]).split(area);
     let lock = app
         .locked_label()
-        .map(|label| format!("🔒 {}  ·  ", util::marquee_width(&label, 34)))
+        .map(|label| format!("🔒 {}  ·  ", util::truncate_width(&label, 34)))
         .unwrap_or_default();
     let summary = format!(
         "{lock}{} {}  ·  {}  ·  {}",
@@ -324,7 +324,7 @@ fn draw_locked_connections(frame: &mut Frame, area: Rect, app: &mut App) {
     );
     frame.render_widget(
         Paragraph::new(Span::styled(
-            util::marquee_width(&summary, area.width as usize),
+            util::truncate_width(&summary, area.width as usize),
             theme.muted_style(),
         )),
         rows_area[0],
@@ -369,7 +369,7 @@ fn draw_locked_connections(frame: &mut Frame, area: Rect, app: &mut App) {
                 tr(lang, "锁定进程网络", "Locked process network"),
                 connections.len(),
                 app.locked_label()
-                    .map(|label| format!(" · 🔒 {}", util::marquee_width(&label, 30)))
+                    .map(|label| format!(" · 🔒 {}", util::truncate_width(&label, 30)))
                     .unwrap_or_default()
             ),
             &theme,
@@ -416,8 +416,8 @@ fn connection_row(
     };
     Row::new(vec![
         Cell::from(connection.protocol.clone()),
-        Cell::from(util::marquee_width(&connection.local, 28)),
-        Cell::from(util::marquee_width(&connection.remote, 28)),
+        Cell::from(util::truncate_width(&connection.local, 28)),
+        Cell::from(util::truncate_width(&connection.remote, 28)),
         Cell::from(connection.state.clone()),
         Cell::from(connection.inode.to_string()),
     ])
@@ -426,7 +426,7 @@ fn connection_row(
 
 fn network_row(network: &NetInfo, selected: bool, theme: &Theme) -> Row<'static> {
     Row::new(vec![
-        Cell::from(util::marquee_width(&network.name, 18)),
+        Cell::from(util::truncate_width(&network.name, 18)),
         Cell::from(Span::styled(
             network.state.clone(),
             Style::new().fg(theme.status_color(&network.state)),
@@ -470,7 +470,7 @@ fn draw_sensors_list(frame: &mut Frame, area: Rect, app: &mut App) {
         .count();
     let lock = app
         .locked_label()
-        .map(|label| format!("🔒 {}  ·  ", util::marquee_width(&label, 30)))
+        .map(|label| format!("🔒 {}  ·  ", util::truncate_width(&label, 30)))
         .unwrap_or_default();
     let summary = format!(
         "{lock}{} {}  ·  {} {}  ·  {}",
@@ -486,7 +486,7 @@ fn draw_sensors_list(frame: &mut Frame, area: Rect, app: &mut App) {
     );
     frame.render_widget(
         Paragraph::new(Span::styled(
-            util::marquee_width(&summary, area.width as usize),
+            util::truncate_width(&summary, area.width as usize),
             theme.muted_style(),
         )),
         rows_area[0],
@@ -523,10 +523,10 @@ fn draw_sensors_list(frame: &mut Frame, area: Rect, app: &mut App) {
         rows.push(
             Row::new(vec![
                 Cell::from(sensor.kind.label(lang)),
-                Cell::from(util::marquee_width(&sensor.label, 28)),
+                Cell::from(util::truncate_width(&sensor.label, 28)),
                 Cell::from(limit),
                 Cell::from(Line::from(gauge)),
-                Cell::from(util::marquee_width(&sensor.source, 20)),
+                Cell::from(util::truncate_width(&sensor.source, 20)),
             ])
             .style(if selected {
                 theme.selected_style()
@@ -595,15 +595,12 @@ fn draw_sensors_list(frame: &mut Frame, area: Rect, app: &mut App) {
 fn detail_line(
     label: &str,
     value: impl Into<String>,
-    width: usize,
+    _width: usize,
     theme: &Theme,
 ) -> Line<'static> {
     Line::from(vec![
         Span::styled(util::fit_width(label, 14), theme.muted_style()),
-        Span::styled(
-            util::marquee_width(value.into(), width.saturating_sub(14)),
-            theme.text_style(),
-        ),
+        Span::styled(value.into(), theme.text_style()),
     ])
 }
 
@@ -625,10 +622,7 @@ fn draw_disk_detail(frame: &mut Frame, area: Rect, app: &App) {
     };
     let width = inner.width as usize;
     let mut lines = vec![
-        Line::from(Span::styled(
-            util::marquee_width(&disk.name, width),
-            theme.accent_style(),
-        )),
+        Line::from(Span::styled(disk.name.clone(), theme.accent_style())),
         detail_line(
             tr(lang, "挂载点", "Mount"),
             &disk.mount_point,
@@ -760,15 +754,15 @@ fn draw_disk_detail(frame: &mut Frame, area: Rect, app: &App) {
             theme.muted_style(),
         )),
         Line::from(Span::styled(
-            util::marquee_width(format!(":disk table {}", disk.name), width),
+            util::truncate_width(format!(":disk table {}", disk.name), width),
             theme.accent_style(),
         )),
         Line::from(Span::styled(
-            util::marquee_width(format!(":disk resize {} <N> <END>", disk.name), width),
+            util::truncate_width(format!(":disk resize {} <N> <END>", disk.name), width),
             theme.accent_style(),
         )),
         Line::from(Span::styled(
-            util::marquee_width(format!(":disk repair-windows {}", disk.name), width),
+            util::truncate_width(format!(":disk repair-windows {}", disk.name), width),
             theme.accent_style(),
         )),
     ];
@@ -816,7 +810,12 @@ fn draw_disk_detail(frame: &mut Frame, area: Rect, app: &App) {
             &theme,
         ));
     }
-    frame.render_widget(Paragraph::new(lines), inner);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((app.detail_scroll.min(u16::MAX as usize) as u16, 0)),
+        inner,
+    );
 }
 
 fn draw_network_detail(frame: &mut Frame, area: Rect, app: &App) {
@@ -1017,7 +1016,7 @@ fn draw_network_detail(frame: &mut Frame, area: Rect, app: &App) {
             ":net proxy show".to_string(),
         ] {
             lines.push(Line::from(Span::styled(
-                util::marquee_width(command, width),
+                util::truncate_width(command, width),
                 theme.accent_style(),
             )));
         }
@@ -1027,7 +1026,12 @@ fn draw_network_detail(frame: &mut Frame, area: Rect, app: &App) {
             theme.muted_style(),
         )));
     }
-    frame.render_widget(Paragraph::new(lines), inner);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((app.detail_scroll.min(u16::MAX as usize) as u16, 0)),
+        inner,
+    );
 }
 
 fn draw_sensor_detail(frame: &mut Frame, area: Rect, app: &App) {
@@ -1054,10 +1058,7 @@ fn draw_sensor_detail(frame: &mut Frame, area: Rect, app: &App) {
         Style::new().fg(theme.text),
     ));
     let lines = vec![
-        Line::from(Span::styled(
-            util::marquee_width(&sensor.label, width),
-            theme.accent_style(),
-        )),
+        Line::from(Span::styled(sensor.label.clone(), theme.accent_style())),
         detail_line(
             tr(lang, "类型", "Kind"),
             sensor.kind.label(lang),
@@ -1105,7 +1106,12 @@ fn draw_sensor_detail(frame: &mut Frame, area: Rect, app: &App) {
             theme.muted_style(),
         )),
     ];
-    frame.render_widget(Paragraph::new(lines), inner);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((app.detail_scroll.min(u16::MAX as usize) as u16, 0)),
+        inner,
+    );
 }
 
 fn sensor_percent(kind: SensorKind, value: f64, max: Option<f64>) -> f32 {
