@@ -158,7 +158,6 @@ impl PrivilegeReport {
             ("nmcli", "网络配置"),
             ("systemctl", "systemd 服务"),
             ("hyprctl", "Hyprland 窗口/最小化"),
-            ("ss", "TCP 字节统计"),
             ("nvidia-smi", "NVIDIA GPU"),
             ("lsblk", "块设备枚举"),
             ("setcap", "helper capability"),

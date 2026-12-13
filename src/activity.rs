@@ -10,7 +10,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
-use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::model::Snapshot;
@@ -456,64 +455,46 @@ impl ActivityMonitor {
     }
 
     fn scan_network_bytes(&mut self, pids: &HashSet<u32>) {
-        let Ok(output) = Command::new("ss").args(["-tinp"]).output() else {
-            return;
-        };
-        if !output.status.success() {
+        let sockets = crate::netdiag::tcp_sockets();
+        if sockets.is_empty() {
+            self.known_network_bytes.clear();
             return;
         }
-        let text = String::from_utf8_lossy(&output.stdout);
+        let inode_pid = socket_inode_pids(pids);
         let mut current = HashMap::new();
-        let mut pending: Option<(u32, String, String)> = None;
-        for line in text.lines() {
-            if !line.starts_with(char::is_whitespace) {
-                pending = None;
-                let fields: Vec<&str> = line.split_whitespace().collect();
-                if fields.len() < 5 {
-                    continue;
-                }
-                let Some(pid) = line
-                    .split("pid=")
-                    .nth(1)
-                    .and_then(|rest| rest.split(|ch: char| !ch.is_ascii_digit()).next())
-                    .and_then(|pid| pid.parse::<u32>().ok())
-                else {
-                    continue;
-                };
-                if pids.contains(&pid) {
-                    pending = Some((pid, fields[3].to_string(), fields[4].to_string()));
-                }
-                continue;
-            }
-            let Some((pid, _local, remote)) = &pending else {
+        for socket in sockets {
+            let Some(pid) = inode_pid.get(&socket.inode).copied() else {
                 continue;
             };
-            let sent = field_u64(line, "bytes_sent:");
-            let received = field_u64(line, "bytes_received:");
-            if sent == 0 && received == 0 {
+            if !pids.contains(&pid) {
                 continue;
             }
-            let key = format!("{pid}|{_local}|{remote}");
-            current.insert(key.clone(), (sent, received));
+            let key = format!("{pid}|{}|{}", socket.local, socket.remote);
+            current.insert(key.clone(), (socket.bytes_sent, socket.bytes_received));
             if self.initialized
                 && let Some((old_sent, old_received)) = self.known_network_bytes.get(&key)
             {
-                let delta_sent = sent.saturating_sub(*old_sent);
-                let delta_received = received.saturating_sub(*old_received);
+                let delta_sent = socket.bytes_sent.saturating_sub(*old_sent);
+                let delta_received = socket.bytes_received.saturating_sub(*old_received);
                 if delta_sent > 0 {
                     self.push(
                         ActivityKind::Network,
-                        Some(*pid),
-                        format!("发送 {} → {remote}", crate::util::human_bytes(delta_sent)),
+                        Some(pid),
+                        format!(
+                            "发送 {} → {}",
+                            crate::util::human_bytes(delta_sent),
+                            socket.remote
+                        ),
                     );
                 }
                 if delta_received > 0 {
                     self.push(
                         ActivityKind::Network,
-                        Some(*pid),
+                        Some(pid),
                         format!(
-                            "接收 {} ← {remote}",
-                            crate::util::human_bytes(delta_received)
+                            "接收 {} ← {}",
+                            crate::util::human_bytes(delta_received),
+                            socket.remote
                         ),
                     );
                 }
@@ -602,11 +583,26 @@ impl ActivityMonitor {
     }
 }
 
-fn field_u64(line: &str, prefix: &str) -> u64 {
-    line.split_whitespace()
-        .find_map(|field| field.strip_prefix(prefix))
-        .and_then(|value| value.trim_end_matches(',').parse::<u64>().ok())
-        .unwrap_or(0)
+fn socket_inode_pids(pids: &HashSet<u32>) -> HashMap<u64, u32> {
+    let mut out = HashMap::new();
+    for pid in pids {
+        let Ok(entries) = fs::read_dir(format!("/proc/{pid}/fd")) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(target) = fs::read_link(entry.path()) else {
+                continue;
+            };
+            let text = target.to_string_lossy();
+            if let Some(inode) = text
+                .strip_prefix("socket:[")
+                .and_then(|rest| rest.trim_end_matches(']').parse::<u64>().ok())
+            {
+                out.entry(inode).or_insert(*pid);
+            }
+        }
+    }
+    out
 }
 
 fn stat_path(path: &std::path::Path) -> Option<(u64, u64)> {

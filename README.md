@@ -198,7 +198,7 @@ rtop disk repair-windows /dev/nvme0n1 --esp 1 --windows 2 --yes
 
 ### 权限与依赖中心
 
-- 任意界面按 <code>Y</code> 打开权限中心：检测 root/sudo/polkit、三个 Rust helper、capability 以及 parted/sfdisk/nmcli/systemctl/hyprctl/ss 等外部能力。
+- 任意界面按 <code>Y</code> 打开权限中心：检测 root/sudo/polkit、三个 Rust helper、capability 以及 parted/sfdisk/nmcli/systemctl/hyprctl 等外部能力；TCP 字节统计已改用 Rust netlink，不再依赖 ss。
 - <code>S</code> 打开 sudo 授权终端，<code>P</code> 查看 polkit 通道，<code>M</code> 为内存 helper 执行 setcap，<code>I</code> 查看安装 helper/依赖的命令，<code>R</code> 刷新。
 - 遇到权限不足时，磁盘/网络/文件/审计等功能都会打开授权终端或保留可重试操作；sysctl 写入在非 root 时自动回退到 sudo 终端。权限中心不会让功能静默失败。
 
@@ -429,7 +429,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 174 个库单元测试 + 2 个 helper 单元测试 + 2 个端到端 CLI 冒烟测试；权限中心与 sudo 回退已做界面/命令验证；eBPF 后端仍待接入。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 175 个库单元测试 + 2 个 helper 单元测试 + 2 个端到端 CLI 冒烟测试；权限中心与 sudo 回退已做界面/命令验证；eBPF 后端仍待接入。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 
