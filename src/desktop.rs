@@ -286,6 +286,17 @@ pub fn audit_helper_path() -> Option<std::path::PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+pub fn spawn_sudo_check(config: &Config, lang: Lang) -> Result<u32> {
+    let argv = vec!["sudo".to_string(), "-v".to_string()];
+    terminal_plan(
+        config,
+        "rtop-privilege",
+        &tr(lang, "rtop · sudo 授权", "rtop · sudo authorization"),
+        &argv,
+    )?
+    .spawn_detached()
+}
+
 pub fn netcap_helper_path() -> Option<std::path::PathBuf> {
     helper_path("rtop-netcap-helper")
 }
@@ -1027,6 +1038,29 @@ pub fn is_root() -> bool {
 
 /// Open a terminal that will run a privileged rtop disk command with sudo and
 /// stay open for the password prompt and the result.
+
+pub fn spawn_root_command(
+    config: &Config,
+    lang: Lang,
+    argv: &[String],
+    title: &str,
+) -> Result<u32> {
+    let prefix = if is_root() { "" } else { "sudo " };
+    let command = format!(
+        "{prefix}{}",
+        argv.iter()
+            .map(|arg| shell_quote(arg))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    let script = format!(
+        "{command}; status=$?; echo; printf '%s\\n' \"{} $status\"; read -r _",
+        tr(lang, "退出码", "exit code")
+    );
+    let argv = vec!["sh".to_string(), "-lc".to_string(), script];
+    terminal_plan(config, "rtop-task", title, &argv)?.spawn_detached()
+}
+
 pub fn spawn_root_rtop_command(config: &Config, lang: Lang, args: &[String]) -> Result<u32> {
     let executable = shell_quote(&rtop_executable()?.display().to_string());
     let prefix = if is_root() { "" } else { "sudo " };
