@@ -18,7 +18,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let theme = Theme::new(app.dark);
     let snapshot = &app.snapshot;
 
-    let show_gpu = !snapshot.hardware.gpus.is_empty() && area.height >= 28;
+    let gpus = app.visible_gpus();
+    let show_gpu = !gpus.is_empty() && area.height >= 28;
     let rows = if show_gpu {
         Layout::vertical([
             Constraint::Length(11),
@@ -46,19 +47,24 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         memory_card(frame, top[1], snapshot, app, &theme);
     }
     if show_gpu {
-        gpu_strip(frame, rows[1], snapshot, app, &theme);
+        gpu_strip(frame, rows[1], &gpus, app, &theme);
         bottom(frame, rows[2], app, &theme);
     } else {
         bottom(frame, rows[1], app, &theme);
     }
 }
 
-fn gpu_strip(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, theme: &Theme) {
+fn gpu_strip(
+    frame: &mut Frame,
+    area: Rect,
+    gpus: &[&crate::model::GpuInfo],
+    app: &App,
+    theme: &Theme,
+) {
     let lang = app.lang;
     let block = panel(tr(lang, "GPU", "GPU"), theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let gpus = &snapshot.hardware.gpus;
     if gpus.is_empty() {
         return;
     }
@@ -69,6 +75,7 @@ fn gpu_strip(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, them
     )
     .split(inner);
     for (index, gpu) in gpus.iter().enumerate() {
+        let gpu = *gpu;
         let width = columns[index].width.saturating_sub(2) as usize;
         let mut lines = Vec::new();
         lines.push(Line::from(Span::styled(
@@ -355,15 +362,13 @@ fn system_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, th
 fn top_processes(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let lang = app.lang;
     let snapshot = &app.snapshot;
-    let locked = app.locked_process();
-    let title = if locked.is_some() {
+    let title = if let Some(locked) = &app.locked {
         format!(
-            "{} · {}",
-            tr(lang, "锁定进程", "Locked process"),
-            app.locked
-                .as_ref()
-                .map(|locked| locked.short_title())
-                .unwrap_or_default()
+            "{} · {} · {} {}",
+            tr(lang, "关联进程", "Related processes"),
+            util::truncate_width(locked.short_title(), 30),
+            app.process_view.len(),
+            tr(lang, "个", "total")
         )
     } else {
         format!("{} · Top 8", tr(lang, "进程", "Processes"))
@@ -382,21 +387,36 @@ fn top_processes(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         ),
         theme.muted_style().add_modifier(Modifier::BOLD),
     )));
-    let processes: Vec<&crate::model::ProcessInfo> = match locked {
-        Some(process) => vec![process],
-        None => snapshot.top_processes(8),
+    let processes: Vec<&crate::model::ProcessInfo> = if app.is_locked() {
+        app.process_view.iter().take(8).collect()
+    } else {
+        snapshot.top_processes(8)
     };
+    let main_pid = app.locked.as_ref().map(|locked| locked.pid);
     for process in processes {
+        let is_main = main_pid == Some(process.pid);
         let name_width = inner.width.saturating_sub(27) as usize;
+        let name = format!("{}{}", if is_main { "★ " } else { "" }, process.name);
         lines.push(Line::from(vec![
-            Span::styled(format!(" {:>6}  ", process.pid), theme.muted_style()),
+            Span::styled(
+                format!(" {:>6}  ", process.pid),
+                if is_main {
+                    theme.accent_style()
+                } else {
+                    theme.muted_style()
+                },
+            ),
             Span::styled(
                 format!(
                     "{:<width$} ",
-                    util::truncate_width(&process.name, name_width.max(4)),
+                    util::truncate_width(&name, name_width.max(4)),
                     width = name_width.max(4)
                 ),
-                theme.text_style(),
+                if is_main {
+                    theme.accent_style().add_modifier(Modifier::BOLD)
+                } else {
+                    theme.text_style()
+                },
             ),
             Span::styled(
                 format!("{:>6.1} ", process.cpu_percent),
@@ -414,19 +434,20 @@ fn top_processes(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             theme.muted_style(),
         )));
     }
-    lines.push(Line::from(Span::styled(
+    let hint = if app.is_locked() {
         format!(
-            " {}",
-            if app.is_locked() {
-                tr(
-                    lang,
-                    "仅显示锁定进程 · ←→ 切换分区",
-                    "locked process only · ←→ section",
-                )
-            } else {
-                tr(lang, "按 2 查看全部进程", "press 2 for all processes")
-            }
-        ),
+            "{} {} {} · ★ {} · ←→ {}",
+            tr(lang, "关联", "related"),
+            app.process_view.len(),
+            tr(lang, "个进程", "processes"),
+            tr(lang, "主进程", "main"),
+            tr(lang, "切换分区", "section")
+        )
+    } else {
+        tr(lang, "按 2 查看全部进程", "press 2 for all processes").to_string()
+    };
+    lines.push(Line::from(Span::styled(
+        format!(" {hint}"),
         theme.info_style(),
     )));
     frame.render_widget(Paragraph::new(lines), inner);

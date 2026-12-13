@@ -1,6 +1,7 @@
 //! ratatui rendering: frame layout, header, tabs, stats, footer and overlays.
 
 pub mod hardware;
+pub mod memory;
 pub mod modals;
 pub mod overview;
 pub mod processes;
@@ -24,6 +25,10 @@ use theme::Theme;
 pub fn draw(frame: &mut Frame, app: &mut App) {
     app.hit = HitAreas::default();
     let area = frame.area();
+    if app.mode == Mode::Memory {
+        memory::draw(frame, app);
+        return;
+    }
     if area.height < 6 || area.width < 32 {
         frame.render_widget(
             Paragraph::new(tr(
@@ -77,7 +82,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Mode::Export => modals::export(frame, app),
         Mode::Text => modals::text_modal(frame, app),
         Mode::Input => modals::input(frame, app),
-        Mode::Normal => {}
+        Mode::Memory | Mode::Normal => {}
     }
 }
 
@@ -316,6 +321,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             ("Enter", tr(lang, "确认", "confirm")),
             ("Esc", tr(lang, "取消", "cancel")),
         ],
+        Mode::Memory => vec![],
     };
     frame.render_widget(Paragraph::new(hint_line(&hints, &theme)), rows[0]);
 
@@ -371,6 +377,7 @@ fn normal_hints(section: Section, lang: Lang) -> Vec<(&'static str, &'static str
         ("1-7", tr(lang, "分区", "sections")),
         ("←→", tr(lang, "切换分区", "switch section")),
         ("↑↓", tr(lang, "选择", "select")),
+        ("m", tr(lang, "内存编辑", "memory")),
     ];
     match section {
         Section::Overview => {
@@ -864,6 +871,27 @@ mod render_tests {
         assert!(text.contains("TCP/UDP"));
         assert!(text.contains("ESTABLISHED"));
         assert!(text.contains("127.0.0.1:8080"));
+    }
+
+    #[test]
+    fn renders_memory_workspace() {
+        let mut app = App::demo(fixture(), crate::i18n::Lang::Zh);
+        app.lock_focus(crate::model::LockedFocus {
+            pid: 2,
+            app: "kitty".into(),
+            title: "term".into(),
+            class: "kitty".into(),
+        });
+        app.open_memory();
+        assert_eq!(app.mode, Mode::Memory);
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("rtopmemory"));
+        for page in crate::memory_view::MemoryPage::ALL {
+            app.memory.as_mut().unwrap().page = page;
+            let _ = render(&mut app, 120, 40);
+        }
+        app.close_memory();
+        assert_eq!(app.mode, Mode::Normal);
     }
 
     #[test]

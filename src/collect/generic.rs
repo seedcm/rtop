@@ -93,6 +93,10 @@ pub fn process_connections(_pid: u32) -> Vec<crate::model::ProcessConnection> {
     Vec::new()
 }
 
+pub fn process_gpu_pci(_pid: u32) -> Vec<String> {
+    Vec::new()
+}
+
 pub fn collect_services(
     _cache: &mut Option<ServiceCache>,
     _ttl: Duration,

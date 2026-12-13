@@ -962,6 +962,42 @@ pub fn collect_hardware() -> HardwareInfo {
     hardware
 }
 
+/// GPUs this process actually opened (DRM render/card nodes). Used to hide the
+/// GPU section for processes that do not use a GPU.
+pub fn process_gpu_pci(pid: u32) -> Vec<String> {
+    use std::collections::BTreeSet;
+
+    let mut found = BTreeSet::new();
+    if let Ok(entries) = fs::read_dir(format!("/proc/{pid}/fd")) {
+        for entry in entries.flatten() {
+            let Ok(target) = fs::read_link(entry.path()) else {
+                continue;
+            };
+            let resolved = fs::canonicalize(&target).unwrap_or(target);
+            if let Some(pci) = drm_node_pci(&resolved) {
+                found.insert(pci);
+            }
+        }
+    }
+    found.into_iter().collect()
+}
+
+fn drm_node_pci(node: &Path) -> Option<String> {
+    let name = node.file_name()?.to_string_lossy();
+    if !(name.starts_with("renderD") || name.starts_with("card")) {
+        return None;
+    }
+    let uevent = fs::read_to_string(format!("/sys/class/drm/{name}/device/uevent")).ok()?;
+    parse_pci_uevent(&uevent)
+}
+
+fn parse_pci_uevent(text: &str) -> Option<String> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("PCI_SLOT_NAME="))
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
 /// Best-effort list of TCP/UDP sockets owned by a process. Reads the process'
 /// fd table for socket inodes, then filters its network namespace's tables.
 pub fn process_connections(pid: u32) -> Vec<crate::model::ProcessConnection> {
@@ -1544,6 +1580,20 @@ SwapTotal:       8192000 kB
         assert!(!part.children_mounted);
         assert!(!disk.is_system);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pci_uevent_and_gpu_fds_are_understood() {
+        assert_eq!(
+            parse_pci_uevent(
+                "DRIVER=i915
+PCI_CLASS=30000
+PCI_SLOT_NAME=0000:00:02.0
+"
+            ),
+            Some("0000:00:02.0".into())
+        );
+        assert_eq!(parse_pci_uevent("DRIVER=nvidia\n"), None);
     }
 
     #[test]

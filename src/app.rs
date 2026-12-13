@@ -1,8 +1,9 @@
 //! TUI application state: sections, selection, guided commands, actions and
 //! mouse/keyboard handling. Rendering lives in [\`crate::ui\`].
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{
@@ -19,9 +20,10 @@ use crate::diskops::{self, Filesystem};
 use crate::error::Result;
 use crate::export::{self, ExportFormat};
 use crate::i18n::{Lang, tr};
+use crate::memory_view::MemoryState;
 use crate::model::{
-    DiskInfo, FocusInfo, LockedFocus, ProcessConnection, ProcessInfo, Section, ServiceInfo,
-    ServiceScope, Snapshot,
+    DiskInfo, FocusInfo, GpuInfo, LockedFocus, ProcessConnection, ProcessInfo, Section,
+    ServiceInfo, ServiceScope, Snapshot,
 };
 use crate::util::{self, ProcessSort};
 
@@ -37,6 +39,7 @@ pub enum Mode {
     Export,
     Text,
     Input,
+    Memory,
 }
 
 /// Severity of a footer toast.
@@ -209,6 +212,7 @@ pub enum MenuAction {
     ToggleFollow,
     SetSection(Section),
     DiskImage(String),
+    Memory,
 }
 
 #[derive(Debug, Clone)]
@@ -316,6 +320,27 @@ impl HitAreas {
 }
 
 /// Everything the UI needs.
+/// Background sampler request: collection options plus a one-shot cache reset.
+#[derive(Debug, Clone)]
+pub struct SamplerRequest {
+    pub options: CollectOptions,
+    pub invalidate_services: bool,
+}
+
+#[derive(Debug)]
+pub struct SamplerResult {
+    pub snapshot: Snapshot,
+    pub elapsed: Duration,
+}
+
+/// Channels to a dedicated sampling thread. The UI never blocks on /proc,
+/// nvidia-smi or hwmon again.
+#[derive(Debug)]
+pub struct SamplerHandle {
+    pub requests: Sender<SamplerRequest>,
+    pub results: Receiver<SamplerResult>,
+}
+
 pub struct App {
     pub snapshot: Snapshot,
     pub config: Config,
@@ -337,6 +362,8 @@ pub struct App {
     pub service_view: Vec<ServiceInfo>,
     /// TCP/UDP sockets of the locked process (empty when unlocked).
     pub connections: Vec<ProcessConnection>,
+    /// PCI addresses of GPUs used by the locked process family.
+    pub locked_gpu_pci: Vec<String>,
 
     pub palette_input: TextInput,
     pub palette_selected: usize,
@@ -368,6 +395,9 @@ pub struct App {
     pub force_services: bool,
     pub desktop_enabled: bool,
     pub collector: Option<Collector>,
+    pub sampler: Option<SamplerHandle>,
+    pub collecting: bool,
+    pub memory: Option<MemoryState>,
 }
 
 impl std::fmt::Debug for App {
@@ -407,6 +437,7 @@ impl App {
             process_view: Vec::new(),
             service_view: Vec::new(),
             connections: Vec::new(),
+            locked_gpu_pci: Vec::new(),
             palette_input: TextInput::default(),
             palette_selected: 0,
             input: TextInput::default(),
@@ -433,11 +464,28 @@ impl App {
             force_services: false,
             desktop_enabled: false,
             collector,
+            sampler: None,
+            collecting: false,
+            memory: None,
         };
         app.rebuild_views();
         app.push_history();
         app.toast_info(app.section_guide(Section::Overview));
         app
+    }
+
+    pub fn attach_sampler(&mut self, sampler: SamplerHandle) {
+        self.sampler = Some(sampler);
+    }
+
+    fn collect_options(&self) -> CollectOptions {
+        CollectOptions {
+            processes: true,
+            services: true,
+            include_kernel_threads: self.config.show_kernel_threads,
+            process_limit: self.config.process_limit,
+            lang: self.lang,
+        }
     }
 
     /// Pin this app to a process captured before the popup opened.
@@ -450,7 +498,7 @@ impl App {
         self.config.watch_pid = Some(pid);
         self.locked = Some(locked);
         self.detail = true;
-        self.connections = crate::collect::process_connections(pid);
+        self.refresh_locked_process_data();
         self.rebuild_views();
         if let Some(index) = self
             .process_view
@@ -473,6 +521,93 @@ impl App {
 
     pub fn is_locked(&self) -> bool {
         self.locked.is_some()
+    }
+
+    pub fn open_memory(&mut self) {
+        let Some(locked) = &self.locked else {
+            self.toast_warn(tr(
+                self.lang,
+                "请先在焦点窗口上呼出锁定面板，再打开内存编辑",
+                "Open a locked panel first, then open the memory editor",
+            ));
+            return;
+        };
+        let name = self
+            .snapshot
+            .process(locked.pid)
+            .map(|process| process.name.clone())
+            .unwrap_or_else(|| locked.app.clone());
+        self.memory = Some(MemoryState::open(locked.pid, name));
+        self.mode = Mode::Memory;
+        self.toast_warn(tr(
+            self.lang,
+            "内存修改可能导致目标进程崩溃；写入前请确认地址与类型",
+            "Memory edits can crash the target process; verify address and type",
+        ));
+    }
+
+    pub fn close_memory(&mut self) {
+        self.memory = None;
+        self.mode = Mode::Normal;
+    }
+
+    /// Descendants of a pid in the currently loaded process table.
+    pub fn related_pids(&self, root: u32) -> Vec<u32> {
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for process in &self.snapshot.processes {
+            if let Some(parent) = process.parent_pid {
+                children.entry(parent).or_default().push(process.pid);
+            }
+        }
+        let mut out = Vec::new();
+        let mut seen = HashSet::from([root]);
+        let mut queue = VecDeque::from([root]);
+        while let Some(parent) = queue.pop_front() {
+            if let Some(list) = children.get(&parent) {
+                for &child in list {
+                    if seen.insert(child) {
+                        out.push(child);
+                        queue.push_back(child);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn refresh_locked_process_data(&mut self) {
+        self.connections.clear();
+        self.locked_gpu_pci.clear();
+        let Some(pid) = self.locked.as_ref().map(|locked| locked.pid) else {
+            return;
+        };
+        self.connections = crate::collect::process_connections(pid);
+        // GPU association is intentionally based on the locked process itself.
+        // Aggregating all descendants would make a locked PID 1 show every GPU
+        // on the machine; a process that does not open a DRM node does not use
+        // a GPU for our purposes.
+        let mut gpus = crate::collect::process_gpu_pci(pid);
+        gpus.sort();
+        gpus.dedup();
+        self.locked_gpu_pci = gpus;
+    }
+
+    /// GPUs the locked process family actually uses. Empty in a locked panel if
+    /// none of its processes opened a DRM render/card node.
+    pub fn visible_gpus(&self) -> Vec<&GpuInfo> {
+        if !self.is_locked() {
+            return self.snapshot.hardware.gpus.iter().collect();
+        }
+        self.snapshot
+            .hardware
+            .gpus
+            .iter()
+            .filter(|gpu| {
+                gpu.pci_address
+                    .as_ref()
+                    .is_some_and(|pci| self.locked_gpu_pci.iter().any(|used| used == pci))
+            })
+            .collect()
     }
 
     pub fn locked_process(&self) -> Option<&ProcessInfo> {
@@ -568,16 +703,31 @@ impl App {
 
     pub fn rebuild_views(&mut self) {
         let locked_pid = self.locked.as_ref().map(|locked| locked.pid);
+        let family: Option<HashSet<u32>> = locked_pid.map(|pid| {
+            let mut family = HashSet::from([pid]);
+            family.extend(self.related_pids(pid));
+            family
+        });
         let filter = self.process_filter.to_lowercase();
         let mut processes: Vec<ProcessInfo> = self
             .snapshot
             .processes
             .iter()
-            .filter(|process| locked_pid.is_none_or(|pid| process.pid == pid))
-            .filter(|process| process.matches(&filter))
+            .filter(|process| {
+                family
+                    .as_ref()
+                    .is_none_or(|family| family.contains(&process.pid))
+            })
+            .filter(|process| locked_pid == Some(process.pid) || process.matches(&filter))
             .cloned()
             .collect();
         util::sort_processes(&mut processes, self.sort, self.sort_desc);
+        if let Some(pid) = locked_pid
+            && let Some(index) = processes.iter().position(|process| process.pid == pid)
+        {
+            let main = processes.remove(index);
+            processes.insert(0, main);
+        }
         self.process_view = processes;
 
         let locked_unit = if self.locked.is_some() {
@@ -886,6 +1036,18 @@ impl App {
             .to_string(),
             action: MenuAction::Watch(Some(process.pid)),
         });
+        if self.is_locked() {
+            choices.push(MenuChoice {
+                label: tr(lang, "内存编辑…", "memory editor…").to_string(),
+                description: tr(
+                    lang,
+                    "查看映射、扫描数值、修改和冻结内存",
+                    "maps, scans, writes and freezes for the locked process",
+                )
+                .to_string(),
+                action: MenuAction::Memory,
+            });
+        }
         MenuState {
             title: format!(
                 "{} PID {} · {}",
@@ -1161,6 +1323,7 @@ impl App {
             MenuAction::ToggleFollow => self.toggle_follow_focus(),
             MenuAction::SetSection(section) => self.set_section(section),
             MenuAction::DiskImage(device) => self.open_disk_image_input(&device),
+            MenuAction::Memory => self.open_memory(),
         }
     }
 
@@ -1937,28 +2100,29 @@ impl App {
     }
 
     pub fn refresh(&mut self) {
+        let options = self.collect_options();
+        let invalidate_services = self.force_services;
         if let Some(collector) = self.collector.as_mut() {
-            let options = CollectOptions {
-                processes: true,
-                services: true,
-                include_kernel_threads: self.config.show_kernel_threads,
-                process_limit: self.config.process_limit,
-                lang: self.lang,
-            };
-            if self.force_services {
+            if invalidate_services {
                 collector.invalidate_services();
             }
             let started = Instant::now();
-            self.snapshot = collector.collect(&options);
-            self.last_sample_ms = started.elapsed().as_millis();
+            let snapshot = collector.collect(&options);
+            self.apply_snapshot(snapshot, started.elapsed());
         }
+    }
+
+    fn apply_snapshot(&mut self, snapshot: Snapshot, elapsed: Duration) {
+        self.snapshot = snapshot;
+        self.last_sample_ms = elapsed.as_millis();
+        self.collecting = false;
         self.force_services = false;
         if let Some(pid) = self.locked.as_ref().map(|locked| locked.pid) {
             self.watched_pid = Some(pid);
             self.config.watch_pid = Some(pid);
             self.follow_focus = false;
             self.config.follow_focus = false;
-            self.connections = crate::collect::process_connections(pid);
+            self.refresh_locked_process_data();
         } else if self.follow_focus
             && let Some(pid) = self.snapshot.focus.as_ref().and_then(|focus| focus.pid)
         {
@@ -1978,12 +2142,59 @@ impl App {
     }
 
     pub fn tick(&mut self) {
+        if let Some(memory) = self.memory.as_mut() {
+            memory.tick();
+            if memory.setup_requested {
+                memory.setup_requested = false;
+                match desktop::spawn_memory_setup(&self.config, self.lang) {
+                    Ok(_) => self.toast_info(tr(
+                        self.lang,
+                        "已在新终端打开权限设置；完成后按 R 重试",
+                        "Opened permission setup in a terminal; press R afterwards",
+                    )),
+                    Err(error) => self.toast_error(format!(
+                        "{}: {error}",
+                        tr(
+                            self.lang,
+                            "无法打开权限设置",
+                            "Cannot open permission setup"
+                        )
+                    )),
+                }
+            }
+        }
         if let Some(toast) = &self.toast
             && !toast.visible()
         {
             self.toast = None;
         }
-        if !self.paused && self.last_refresh.elapsed() >= Duration::from_millis(self.interval_ms) {
+        // Pick up completed background samples without blocking the event loop.
+        let results: Vec<SamplerResult> = self
+            .sampler
+            .as_ref()
+            .map(|sampler| sampler.results.try_iter().collect())
+            .unwrap_or_default();
+        for result in results {
+            self.apply_snapshot(result.snapshot, result.elapsed);
+        }
+        if self.paused || self.last_refresh.elapsed() < Duration::from_millis(self.interval_ms) {
+            return;
+        }
+        if let Some(sampler) = &self.sampler {
+            if self.collecting {
+                return;
+            }
+            let request = SamplerRequest {
+                options: self.collect_options(),
+                invalidate_services: self.force_services,
+            };
+            if sampler.requests.send(request).is_ok() {
+                self.collecting = true;
+                self.last_refresh = Instant::now();
+            }
+            return;
+        }
+        if self.collector.is_some() {
             self.refresh();
         }
     }
@@ -2211,6 +2422,20 @@ impl App {
                 }
                 return self.should_quit;
             }
+            Mode::Memory => {
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C'))
+                {
+                    self.should_quit = true;
+                    return true;
+                }
+                if let Some(memory) = self.memory.as_mut()
+                    && memory.handle_key(key)
+                {
+                    self.close_memory();
+                }
+                return self.should_quit;
+            }
             Mode::Normal => {}
         }
 
@@ -2245,6 +2470,7 @@ impl App {
             KeyCode::Char('s') => self.cycle_sort(),
             KeyCode::Char('v') => self.toggle_sort_direction(),
             KeyCode::Char('x') => self.open_action_menu(),
+            KeyCode::Char('m') => self.open_memory(),
             KeyCode::Char('e') => self.open_export(),
             KeyCode::Char('w') => {
                 let pid = match self.section {
@@ -2461,6 +2687,12 @@ mod tests {
             fs: "ext4".into(),
             ..Default::default()
         });
+        snapshot.processes.push(crate::model::ProcessInfo {
+            pid: 9,
+            parent_pid: Some(2),
+            name: "beta-child".into(),
+            ..Default::default()
+        });
         let mut app = App::demo(snapshot, Lang::Zh);
         app.lock_focus(LockedFocus {
             pid: 2,
@@ -2469,8 +2701,9 @@ mod tests {
             class: "kitty".into(),
         });
         assert!(app.is_locked());
-        assert_eq!(app.process_view.len(), 1);
+        assert_eq!(app.process_view.len(), 2);
         assert_eq!(app.process_view[0].pid, 2);
+        assert_eq!(app.process_view[1].pid, 9);
         assert_eq!(app.selected, 0);
         assert_eq!(app.visible_disks().len(), 1);
         assert_eq!(app.visible_disks()[0].mount_point, "/home");
@@ -2683,6 +2916,29 @@ mod tests {
             device_label: "/dev/sdb1".into(),
         });
         assert_eq!(app.mode, Mode::Confirm);
+    }
+
+    #[test]
+    fn background_sampler_does_not_block_tick() {
+        use std::sync::mpsc;
+        let mut app = App::demo(fixture(), Lang::Zh);
+        let (requests, request_rx) = mpsc::channel();
+        let (result_tx, results) = mpsc::channel();
+        app.attach_sampler(SamplerHandle { requests, results });
+        app.last_refresh = Instant::now() - Duration::from_secs(5);
+        app.tick();
+        let request = request_rx.try_recv().expect("sample request");
+        assert!(request.options.processes);
+        assert!(app.collecting);
+        result_tx
+            .send(SamplerResult {
+                snapshot: fixture(),
+                elapsed: Duration::from_millis(7),
+            })
+            .unwrap();
+        app.tick();
+        assert!(!app.collecting);
+        assert_eq!(app.last_sample_ms, 7);
     }
 
     #[test]
