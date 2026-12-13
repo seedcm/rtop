@@ -310,7 +310,8 @@ fn draw_body(frame: &mut Frame, area: Rect, app: &mut App) {
             app.section,
             Section::Disks | Section::Network | Section::Services | Section::Hardware
         );
-    let show_global_files = app.section == Section::Disks
+    let show_global_files = !app.detail
+        && app.section == Section::Disks
         && app.watched_pid.is_none()
         && !app.is_locked()
         && area.height >= 18;
@@ -432,11 +433,7 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         && app.watched_pid.is_none()
         && !app.is_locked()
     {
-        hints.push(("Enter", tr(lang, "查看", "view")));
-        hints.push(("o", tr(lang, "新窗口", "new window")));
-        hints.push(("e", tr(lang, "编辑", "edit")));
-        hints.push(("d", tr(lang, "删除", "delete")));
-        hints.push(("x", tr(lang, "执行", "execute")));
+        hints.push(("Enter", tr(lang, "详情/操作", "details/actions")));
     } else if app.detail {
         hints.push(("PgUp/PgDn", tr(lang, "滚动详情", "scroll details")));
     }
@@ -649,6 +646,36 @@ pub fn wrap_hint_text(width: usize, text: &str) -> Vec<String> {
     for line in &mut lines {
         *line = util::truncate_width(line.as_str(), width);
     }
+    lines
+}
+
+pub fn detail_action_lines(app: &App, lang: Lang, theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    if app.detail_actions.is_empty() {
+        return lines;
+    }
+    lines.push(Line::from(Span::styled(
+        tr(
+            lang,
+            "操作 · ↑↓ 选择 · Enter 执行",
+            "Actions · ↑↓ select · Enter run",
+        ),
+        theme.title_style(),
+    )));
+    for (index, choice) in app.detail_actions.iter().enumerate() {
+        let selected = index == app.detail_action_index;
+        let style = if selected {
+            theme.selected_style()
+        } else {
+            theme.text_style()
+        };
+        lines.push(Line::from(vec![
+            Span::styled(if selected { "▶ " } else { "  " }, theme.accent_style()),
+            Span::styled(choice.label.clone(), style),
+            Span::styled(format!("  {}", choice.description), theme.muted_style()),
+        ]));
+    }
+    lines.push(Line::from(""));
     lines
 }
 

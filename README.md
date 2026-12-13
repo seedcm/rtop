@@ -41,11 +41,11 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 - **Rust 内存编辑器**：锁定面板按 <code>m</code> 打开映射、十六进制读写、精确/未知/再次扫描、结果表、冻结、保存/加载；独立 helper 提供窄权限 CAP_SYS_PTRACE。
 - **GPU 实时信息**：概览新增 GPU 卡片，显示利用率、显存与温度（Linux 通过 libnvidia-ml（动态加载）或 sysfs；暂无数据时显示 —）。
 - **后台采样**：/proc、hwmon、NVML 和网络/磁盘刷新在独立线程完成；传感器/GPU/块设备使用短 TTL 缓存，TUI 事件循环不再被采样阻塞。
-- **模块详情**：磁盘、网络、传感器、硬件（以及进程/服务）按 <code>Enter</code> 打开详情；磁盘详情实时显示读写速率、IOPS、温度、容量与挂载信息；详情内直接列出该对象可用的操作命令，窄终端会整屏显示详情。
+- **模块详情**：磁盘、网络、传感器、硬件（以及进程/服务）按 <code>Enter</code> 打开详情；详情顶部列出该对象可用动作，<code>↑↓</code> 选择、<code>Enter</code> 执行、<code>Esc</code> 返回；磁盘详情实时显示读写速率、IOPS、温度、容量与挂载信息，窄终端会整屏显示详情。
 - **文件浏览器与文件对照**：磁盘/硬件分区按 <code>F</code>（或 <code>:files [目录]</code>）打开全屏文件浏览器；默认显示隐藏文件，并为子目录计算/缓存大小（约 30 秒缓存，超时/超限显示 <code>≥</code> 估算值）。支持进入目录、创建文件/目录、重命名、删除、编辑、递归查找、修改八进制权限；进程/文件列表支持视口滚动，选中项移出屏幕时自动上滚。文件对照除新增/删除/修改摘要外，选中变化项按 <code>Enter</code> 可查看逐行内容差异（+/- 行、二进制/过大提示）。按 <code>Tab</code> 建立当前目录的对照基线，实时显示新增/删除/修改文件和路径；可添加多个对照点、手动停止/继续、设置变化数量或时长上限。权限不足会自动弹出 sudo 文件操作确认。
-- **未监视时的实时文件变化**：主程序磁盘模块在未设置监视进程时，底部默认显示全局文件变化表：时间、创建/修改/读取/写入标识、应用名、PID、进程名、文件名/目录名、大小、完整路径；基于 1 秒 /proc fd 采样，不需要 root，权限不足的进程自动略过。Tab 切到该窗格后可用 ↑↓ 移动光标；Enter 查看，o 新窗口打开，e 编辑，d 删除，x 执行。<code>s</code> 保存到默认记录目录，<code>S</code> 编辑保存路径。
+- **未监视时的实时文件变化**：主程序磁盘模块在未设置监视进程时，底部默认显示全局文件变化表：时间、创建/修改/读取/写入标识、应用名、PID、进程名、文件名/目录名、大小、完整路径；基于 1 秒 /proc fd 采样，不需要 root，权限不足的进程自动略过。Tab 切到该窗格后可用 ↑↓ 移动光标；Enter 打开文件详情动作菜单，再按 ↑↓ 选择“查看内容 / 新窗口打开 / 编辑 / 删除 / 执行”，Enter 执行。<code>s</code> 保存到默认记录目录，<code>S</code> 编辑保存路径。
 - **可调信息面板高度**：<code>[</code>/<code>]</code> 减少/增加当前磁盘/网络/服务/硬件底部实时信息面板行数，并自动写入配置；也可手动设置 <code>[ui] context_rows</code>（4–30，默认 10）和 <code>file_changes_rows</code>（4–30，默认 12）。减少面板后，对应列表自动获得更多行。
-- **详情完整显示**：列表放不下时仍使用省略号；选中对象按 <code>Enter</code> 打开详情，详情文本自动换行显示完整内容，<code>PgUp/PgDn</code> 可滚动长详情。
+- **详情动作页**：列表放不下时使用省略号；选中对象按 <code>Enter</code> 打开详情，顶部列出可用动作，<code>↑↓</code> 选择、<code>Enter</code> 执行、<code>Esc</code> 返回；详情信息自动换行，<code>PgUp/PgDn</code> 滚动长信息。
 - **磁盘操作与分区编辑**：硬件/磁盘分区可挂载/卸载、格式化、用 dd 制作启动 U 盘；分区表支持查看/备份/新建、创建/删除/调整/合并分区、设置类型/ESP 标志，以及修复 Windows NTFS/ESP 类型。所有破坏性操作在新终端中通过 sudo 确认，并自动备份分区表。
 - **网络配置**：查看连接/网关/DNS/地址、重启/启停接口、修改 DNS/MTU、DHCP/静态 IPv4、VPN/WireGuard 启停、连接级代理以及软件源镜像提示；CLI 为 <code>rtop net</code>。
 - **真实可用的修改能力**：信号、nice、CPU 亲和性、systemd 启停/自启、sysctl 读写；默认全部二次确认。
@@ -134,7 +134,7 @@ rtop net show wlp0s20f3    # 网络/VPN/代理详情
 | <code>/</code> | 搜索（进程、服务） |
 | <code>c</code> / <code>Esc</code> | 清除搜索 / 关闭详情 |
 | <code>s</code> / <code>v</code> | 切换排序字段 / 方向（进程） |
-| <code>Enter</code> | 所有模块打开/关闭详情；进程详情自动换行，PgUp/PgDn 滚动 |
+| <code>Enter</code> | 所有模块打开动作详情；↑↓ 选择动作，Enter 执行，Esc 返回；PgUp/PgDn 滚动详情信息 |
 | <code>a</code> | 进程区进入窗口所属应用视图 |
 | <code>x</code> | 打开当前模块带说明的操作菜单 |
 | <code>o</code> | 打开 rtop 实例管理：所有 TUI/弹窗/watch、状态、暂停/最小化/关闭 |
@@ -487,7 +487,7 @@ cargo build --release
 
 ### Keys
 
-<code>1</code>–<code>7</code> sections · <code>←/→</code> previous/next section · <code>m</code> memory editor · <code>Tab</code> pane · <code>↑↓/jk</code> move · <code>Enter</code> details · <code>x</code> action menu · <code>o</code> rtop instances · <code>/</code> search · <code>s/v</code> sort · <code>w</code> watch · <code>f</code> follow focus · <code>e</code> export · <code>:</code> command palette · <code>?</code> help · <code>p</code> pause · <code>L</code> language · <code>T</code> theme · <code>q</code> quit. Mouse: click tabs/rows, wheel to scroll.
+<code>1</code>–<code>7</code> sections · <code>←/→</code> previous/next section · <code>m</code> memory editor · <code>Tab</code> pane · <code>↑↓/jk</code> move · <code>Enter</code> action details · <code>x</code> action menu · <code>o</code> rtop instances · <code>/</code> search · <code>s/v</code> sort · <code>w</code> watch · <code>f</code> follow focus · <code>e</code> export · <code>:</code> command palette · <code>?</code> help · <code>p</code> pause · <code>L</code> language · <code>T</code> theme · <code>q</code> quit. Mouse: click tabs/rows, wheel to scroll.
 
 ### CLI
 

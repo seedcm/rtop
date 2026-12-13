@@ -11,7 +11,7 @@ use crate::i18n::tr;
 use crate::{timefmt, util};
 
 use super::theme::Theme;
-use super::{header_row, pane_title, panel, visible_window};
+use super::{detail_action_lines, header_row, pane_title, panel, visible_window};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let detail = app.detail && area.width >= 100;
@@ -444,11 +444,15 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
     lines.push(Line::from(Span::styled(
         tr(
             lang,
-            "x 操作 · w 监视 · Enter 关闭详情",
-            "x actions · w watch · Enter close",
+            "↑↓ 选择操作 · Enter 执行 · PgUp/PgDn 信息 · Esc 关闭",
+            "↑↓ select · Enter run · PgUp/PgDn info · Esc close",
         ),
         theme.info_style(),
     )));
+    let lines: Vec<Line> = detail_action_lines(app, lang, &theme)
+        .into_iter()
+        .chain(lines)
+        .collect();
     frame.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
