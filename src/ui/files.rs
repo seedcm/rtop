@@ -146,11 +146,11 @@ fn draw_browse(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, 
                     util::truncate_width(&label, 48)
                 )),
                 Cell::from(kind),
-                Cell::from(if entry.is_dir {
-                    "—".to_string()
-                } else {
+                Cell::from(format!(
+                    "{}{}",
+                    if entry.size_approximate { "≥" } else { "" },
                     util::human_bytes(entry.size)
-                }),
+                )),
                 Cell::from(format!("{:04o}", entry.mode)),
                 Cell::from(modified),
             ])
