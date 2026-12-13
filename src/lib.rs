@@ -24,6 +24,7 @@ pub mod error;
 pub mod export;
 pub mod files;
 pub mod focus;
+pub mod hypr;
 pub mod i18n;
 pub mod instances;
 pub mod memory;

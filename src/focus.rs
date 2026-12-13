@@ -112,14 +112,17 @@ pub fn detect() -> Option<FocusInfo> {
 
 #[cfg(target_os = "linux")]
 fn hyprland() -> Option<FocusInfo> {
-    let output = Command::new("hyprctl")
-        .args(["activewindow", "-j"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    parse_hyprland(&String::from_utf8_lossy(&output.stdout))
+    let json = crate::hypr::activewindow_json().or_else(|| {
+        let output = Command::new("hyprctl")
+            .args(["activewindow", "-j"])
+            .output()
+            .ok()?;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    })?;
+    parse_hyprland(&json)
 }
 
 /// Parse \`hyprctl activewindow -j\` output. Kept public for tests.
