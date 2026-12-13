@@ -85,6 +85,8 @@ pub struct ActivityMonitor {
     last_denied: Option<Instant>,
     pub deep_output: Option<PathBuf>,
     deep_offset: u64,
+    pub net_output: Option<PathBuf>,
+    net_offset: u64,
 }
 
 impl ActivityMonitor {
@@ -105,7 +107,23 @@ impl ActivityMonitor {
             last_denied: None,
             deep_output: None,
             deep_offset: 0,
+            net_output: None,
+            net_offset: 0,
         }
+    }
+
+    pub fn attach_netcap(&mut self, path: PathBuf) {
+        self.net_output = Some(path.clone());
+        self.net_offset = 0;
+        self.push(
+            ActivityKind::Info,
+            Some(self.target_pid),
+            format!("网络抓包审计已请求（sudo）：{}", path.display()),
+        );
+    }
+
+    pub fn netcap_active(&self) -> bool {
+        self.net_output.is_some()
     }
 
     pub fn attach_deep(&mut self, path: PathBuf) {
@@ -228,6 +246,7 @@ impl ActivityMonitor {
 
     pub fn tick(&mut self, snapshot: &Snapshot) {
         self.poll_deep();
+        self.poll_netcap();
         if self.paused || self.last_sample.elapsed() < Duration::from_secs(1) {
             return;
         }
@@ -385,6 +404,55 @@ impl ActivityMonitor {
         self.known_connections = current_connections;
         self.known_pids = pids;
         self.initialized = true;
+    }
+
+    fn poll_netcap(&mut self) {
+        let Some(path) = self.net_output.clone() else {
+            return;
+        };
+        let Ok(mut file) = fs::File::open(&path) else {
+            return;
+        };
+        if file.seek(SeekFrom::Start(self.net_offset)).is_err() {
+            return;
+        }
+        let mut text = String::new();
+        if file.read_to_string(&mut text).is_err() {
+            return;
+        }
+        let consumed = text.len();
+        for line in text.lines() {
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+                continue;
+            };
+            let kind = value
+                .get("kind")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            let host = value
+                .get("host")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            let remote = value
+                .get("remote")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            let pid = value
+                .get("pid")
+                .and_then(|value| value.as_u64())
+                .map(|value| value as u32);
+            if host.is_empty() {
+                continue;
+            }
+            let detail = match kind {
+                "dns" => format!("DNS 查询 {host} → {remote}"),
+                "sni" => format!("TLS SNI {host} → {remote}"),
+                "http" => format!("HTTP Host {host} → {remote}"),
+                _ => continue,
+            };
+            self.push(ActivityKind::Network, pid, detail);
+        }
+        self.net_offset = self.net_offset.saturating_add(consumed as u64);
     }
 
     fn scan_network_bytes(&mut self, pids: &HashSet<u32>) {

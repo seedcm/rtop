@@ -286,6 +286,53 @@ pub fn audit_helper_path() -> Option<std::path::PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+pub fn netcap_helper_path() -> Option<std::path::PathBuf> {
+    helper_path("rtop-netcap-helper")
+}
+
+fn helper_path(name: &str) -> Option<std::path::PathBuf> {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        let candidate = parent.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+pub fn spawn_netcap(
+    config: &Config,
+    pid: u32,
+    output: &std::path::Path,
+    lang: Lang,
+) -> Result<u32> {
+    let helper = netcap_helper_path()
+        .ok_or_else(|| Error::Unsupported("rtop-netcap-helper is not installed".into()))?;
+    let argv = vec![
+        "sudo".to_string(),
+        helper.display().to_string(),
+        "--pid".to_string(),
+        pid.to_string(),
+        "--output".to_string(),
+        output.display().to_string(),
+    ];
+    terminal_plan(
+        config,
+        "rtop-netcap",
+        &format!(
+            "rtop · {} PID {pid}",
+            tr(lang, "网络抓包审计", "network capture audit")
+        ),
+        &argv,
+    )?
+    .spawn_detached()
+}
+
 pub fn spawn_deep_audit(
     config: &Config,
     pid: u32,
