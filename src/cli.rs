@@ -15,8 +15,9 @@ use crate::desktop;
 use crate::diskops::{self, Filesystem};
 use crate::error::{Error, Result};
 use crate::export::{self, ExportFormat};
+use crate::focus;
 use crate::i18n::{Lang, tr};
-use crate::model::{Section, Snapshot};
+use crate::model::{LockedFocus, Section, Snapshot};
 use crate::report::{self, ReportOptions};
 use crate::service::{self, UnitOptions};
 use crate::tui::{self, TuiOptions};
@@ -54,11 +55,11 @@ pub enum CliCommand {
     Daemon(DaemonArgs),
     /// 启动守护并打开网页面板 / open the web dashboard
     Gui(DaemonArgs),
-    /// 呼出/切换悬浮面板 / open or toggle the floating panel
+    /// 打开锁定焦点进程的悬浮面板 / open a floating panel locked to the focused process
     Popup(PopupArgs),
     /// 打开焦点监视窗口 / open the focus-watch window
     Watch(WatchArgs),
-    /// 安装/检查全局快捷键 / install or check global hotkeys
+    /// 安装/检查弹窗快捷键 / install or check the panel shortcut
     Hotkey(HotkeyArgs),
     /// 磁盘列表、挂载、格式化、写入镜像 / disk list, mount, format, dd
     Disk(DiskArgs),
@@ -88,9 +89,24 @@ pub struct PopupArgs {
     /// 启动分区 / starting section
     #[arg(short, long, value_name = "NAME|1-7")]
     pub section: Option<String>,
-    /// 切换已有悬浮窗（按快捷键时使用）/ toggle the existing floating window
-    #[arg(long)]
+    /// 切换已有悬浮窗 / toggle the existing floating window
+    #[arg(long, conflicts_with = "lock_focus")]
     pub toggle: bool,
+    /// 锁定当前焦点窗口并打开新面板（可重复）/ capture the focused window and open a new locked panel (repeatable)
+    #[arg(long)]
+    pub lock_focus: bool,
+    /// 内部参数：锁定 PID / internal: locked pid
+    #[arg(long, hide = true)]
+    pub locked_pid: Option<u32>,
+    /// 内部参数：锁定窗口标题 / internal: locked title
+    #[arg(long, hide = true)]
+    pub locked_title: Option<String>,
+    /// 内部参数：锁定窗口应用 / internal: locked app
+    #[arg(long, hide = true)]
+    pub locked_app: Option<String>,
+    /// 内部参数：锁定窗口类名 / internal: locked class
+    #[arg(long, hide = true)]
+    pub locked_class: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -364,6 +380,7 @@ pub fn run() -> Result<()> {
                     refresh_ms: args.refresh,
                     watch_pid: args.watch,
                     lang,
+                    locked: None,
                 },
             )
         }
@@ -571,6 +588,55 @@ fn parse_section(value: Option<&str>) -> Result<Option<Section>> {
 
 fn run_popup(config: Config, lang: Lang, args: PopupArgs) -> Result<()> {
     let section = parse_section(args.section.as_deref())?;
+
+    // Child process launched by --lock-focus: run the TUI in this terminal.
+    if let Some(pid) = args.locked_pid {
+        let locked = LockedFocus {
+            pid,
+            app: args.locked_app.unwrap_or_default(),
+            title: args.locked_title.unwrap_or_default(),
+            class: args.locked_class.unwrap_or_default(),
+        };
+        return run_tui(
+            config,
+            TuiOptions {
+                section,
+                lang,
+                locked: Some(locked),
+                ..Default::default()
+            },
+        );
+    }
+
+    if args.lock_focus {
+        let focus = focus::detect().ok_or_else(|| {
+            Error::invalid(
+                "no focused window detected; focus a normal window and try again / 未检测到焦点窗口，请先聚焦普通窗口",
+            )
+        })?;
+        let pid = focus.pid.ok_or_else(|| {
+            Error::invalid("the focused window has no pid / 焦点窗口没有可用 PID")
+        })?;
+        let mut focus = focus;
+        if focus.app.is_empty() {
+            focus.app = focus::process_name(pid).unwrap_or_default();
+        }
+        if focus.class.is_empty() {
+            focus.class = focus.app.clone();
+        }
+        desktop::spawn_popup_locked(&config, section, lang, &focus)?;
+        let label = if focus.title.is_empty() {
+            focus.app.clone()
+        } else {
+            focus.title.clone()
+        };
+        return write_stdout(&format!(
+            "{} PID {pid} · {}\n",
+            tr(lang, "已打开锁定面板", "Opened locked panel"),
+            util::truncate_width(&label, 64)
+        ));
+    }
+
     if args.toggle {
         let outcome = desktop::toggle_popup(&config, section, lang)?;
         let message = match outcome {

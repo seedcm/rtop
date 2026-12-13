@@ -6,27 +6,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::i18n::Lang;
-use crate::model::Section;
 
 pub const MIN_REFRESH_MS: u64 = 200;
 pub const MAX_REFRESH_MS: u64 = 60_000;
 pub const DEFAULT_REFRESH_MS: u64 = 1_500;
 
-/// Global desktop shortcut configuration. Bindings are installed into the
-/// desktop's keybinding file by `rtop hotkey install` (Omarchy/Hyprland Lua).
+/// The single desktop shortcut that opens a new locked panel. It is installed
+/// into the desktop's keybinding file by `rtop hotkey install`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HotkeyConfig {
     pub enabled: bool,
-    /// Toggle the floating rtop panel.
+    /// Open a new locked panel for the focused window.
     pub popup: String,
-    pub overview: String,
-    pub processes: String,
-    pub disks: String,
-    pub network: String,
-    pub sensors: String,
-    pub services: String,
-    pub hardware: String,
 }
 
 impl Default for HotkeyConfig {
@@ -34,51 +26,19 @@ impl Default for HotkeyConfig {
         Self {
             enabled: true,
             popup: "SUPER + ALT + R".to_string(),
-            overview: "SUPER + F1".to_string(),
-            processes: "SUPER + F2".to_string(),
-            disks: "SUPER + F3".to_string(),
-            network: "SUPER + F4".to_string(),
-            sensors: "SUPER + F5".to_string(),
-            services: "SUPER + F6".to_string(),
-            hardware: "SUPER + F7".to_string(),
         }
     }
 }
 
 impl HotkeyConfig {
-    pub fn for_section(&self, section: Section) -> &str {
-        match section {
-            Section::Overview => &self.overview,
-            Section::Processes => &self.processes,
-            Section::Disks => &self.disks,
-            Section::Network => &self.network,
-            Section::Sensors => &self.sensors,
-            Section::Services => &self.services,
-            Section::Hardware => &self.hardware,
-        }
-    }
-
-    pub fn section_bindings(&self) -> Vec<(Section, &str)> {
-        Section::ALL
-            .iter()
-            .map(|section| (*section, self.for_section(*section)))
-            .collect()
-    }
-
     pub fn sanitized(mut self) -> Self {
         let defaults = HotkeyConfig::default();
-        let clean = |value: String, fallback: String| {
-            let value = value.trim().to_string();
-            if value.is_empty() { fallback } else { value }
-        };
-        self.popup = clean(self.popup, defaults.popup);
-        self.overview = clean(self.overview, defaults.overview);
-        self.processes = clean(self.processes, defaults.processes);
-        self.disks = clean(self.disks, defaults.disks);
-        self.network = clean(self.network, defaults.network);
-        self.sensors = clean(self.sensors, defaults.sensors);
-        self.services = clean(self.services, defaults.services);
-        self.hardware = clean(self.hardware, defaults.hardware);
+        let value = self.popup.trim().to_string();
+        if value.is_empty() {
+            self.popup = defaults.popup;
+        } else {
+            self.popup = value;
+        }
         self
     }
 }
@@ -454,13 +414,11 @@ popup_width = 100
         )
         .unwrap();
         assert_eq!(config.hotkeys.popup, "CTRL + ALT + P");
-        assert_eq!(config.hotkeys.processes, "SUPER + F2");
         assert_eq!(config.watch.fields, vec!["process.cpu", "gpu"]);
         assert_eq!(config.watch.interval_ms, 300);
         assert!(!config.watch.auto_window);
         assert_eq!(config.desktop.terminal.as_deref(), Some("foot"));
         assert_eq!(config.desktop.popup_width, 480);
-        assert_eq!(config.hotkeys.for_section(Section::Hardware), "SUPER + F7");
         assert!(config.watch.fields.iter().all(|field| !field.is_empty()));
     }
 
@@ -470,7 +428,6 @@ popup_width = 100
         assert!(config.hotkeys.enabled);
         assert!(config.watch.auto_window);
         assert!(config.watch.fields.iter().any(|field| field == "gpu"));
-        assert!(config.hotkeys.section_bindings().len() == 7);
         let roundtrip = Config::from_toml(&config.to_toml().unwrap()).unwrap();
         assert_eq!(roundtrip.hotkeys.popup, config.hotkeys.popup);
         assert_eq!(roundtrip.watch.fields, config.watch.fields);

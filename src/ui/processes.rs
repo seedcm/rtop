@@ -31,14 +31,22 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
     let rows_area = Layout::vertical([Constraint::Length(1), Constraint::Min(3)]).split(area);
-    let total = app.snapshot.processes.len();
+    let total = if app.is_locked() {
+        app.process_view.len()
+    } else {
+        app.snapshot.processes.len()
+    };
     let filter = if app.process_filter.is_empty() {
         tr(lang, "无", "none").to_string()
     } else {
         app.process_filter.clone()
     };
+    let lock = app
+        .locked_label()
+        .map(|label| format!("🔒 {}  ·  ", util::truncate_width(&label, 42)))
+        .unwrap_or_default();
     let info = format!(
-        "{}: {}  ·  {}: {} {}  ·  {} {}/{}  ·  {}",
+        "{lock}{}: {}  ·  {}: {} {}  ·  {} {}/{}  ·  {}",
         tr(lang, "筛选", "filter"),
         util::truncate_width(&filter, 24),
         tr(lang, "排序", "sort"),
@@ -131,11 +139,19 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         ],
         &theme,
     );
-    let title = format!(
-        "{} · {}",
-        tr(lang, "进程", "Processes"),
-        app.process_view.len()
-    );
+    let title = if let Some(locked) = &app.locked {
+        format!(
+            "{} · {}",
+            tr(lang, "锁定进程", "Locked process"),
+            util::truncate_width(locked.short_title(), 42)
+        )
+    } else {
+        format!(
+            "{} · {}",
+            tr(lang, "进程", "Processes"),
+            app.process_view.len()
+        )
+    };
     let table = Table::new(rows, widths)
         .header(header)
         .block(panel(title, &theme))
@@ -152,7 +168,20 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     app.hit.row_count = end.saturating_sub(start);
 
     if app.process_view.is_empty() {
-        let message = if app.process_filter.is_empty() {
+        let message = if app.is_locked() {
+            format!(
+                "{} {}",
+                tr(
+                    lang,
+                    "锁定的进程已退出或不可见:",
+                    "the locked process exited or is not visible:"
+                ),
+                app.locked
+                    .as_ref()
+                    .map(|locked| locked.label())
+                    .unwrap_or_default()
+            )
+        } else if app.process_filter.is_empty() {
             tr(lang, "没有进程数据", "no process data").to_string()
         } else {
             format!(

@@ -293,6 +293,17 @@ impl DiskInfo {
     }
 }
 
+/// One socket owned by a locked process, decoded from /proc/PID/net.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProcessConnection {
+    pub protocol: String,
+    pub local: String,
+    pub remote: String,
+    pub state: String,
+    pub inode: u64,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NetInfo {
@@ -609,6 +620,51 @@ impl FocusInfo {
             app
         } else {
             format!("{app} — {}", self.title)
+        }
+    }
+
+    pub fn locked(&self) -> Option<LockedFocus> {
+        Some(LockedFocus {
+            pid: self.pid?,
+            app: self.app.clone(),
+            title: self.title.clone(),
+            class: self.class.clone(),
+        })
+    }
+}
+
+/// The window/process a floating panel is pinned to. Captured before the
+/// popup opens, because opening the terminal changes the compositor focus.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LockedFocus {
+    pub pid: u32,
+    pub app: String,
+    pub title: String,
+    pub class: String,
+}
+
+impl LockedFocus {
+    pub fn label(&self) -> String {
+        let app = if !self.app.is_empty() {
+            self.app.as_str()
+        } else if !self.class.is_empty() {
+            self.class.as_str()
+        } else {
+            "process"
+        };
+        if self.title.is_empty() {
+            format!("{app} · PID {}", self.pid)
+        } else {
+            format!("{app} — {} · PID {}", self.title, self.pid)
+        }
+    }
+
+    pub fn short_title(&self) -> String {
+        if self.title.is_empty() {
+            format!("{} [{}]", self.app, self.pid)
+        } else {
+            format!("{} [{}]", self.title, self.pid)
         }
     }
 }
