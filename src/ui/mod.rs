@@ -996,7 +996,7 @@ mod render_tests {
         let text = render(&mut app, 120, 40);
         assert!(text.contains("◉"));
         assert!(text.contains("监视2"));
-        assert!(text.contains("锁定弹窗"));
+        assert!(text.contains("锁定监视弹窗"));
     }
 
     #[test]
