@@ -12,6 +12,7 @@ pub mod processes;
 pub mod resources;
 pub mod services;
 pub mod theme;
+pub mod watch_context;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -283,6 +284,22 @@ fn draw_warning(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 fn draw_body(frame: &mut Frame, area: Rect, app: &mut App) {
+    let show_context = app.watched_pid.is_some()
+        && area.height >= 18
+        && matches!(
+            app.section,
+            Section::Disks | Section::Network | Section::Services | Section::Hardware
+        );
+    if show_context {
+        let rows = Layout::vertical([Constraint::Min(6), Constraint::Length(7)]).split(area);
+        draw_section(frame, rows[0], app);
+        watch_context::draw(frame, rows[1], app, app.section);
+    } else {
+        draw_section(frame, area, app);
+    }
+}
+
+fn draw_section(frame: &mut Frame, area: Rect, app: &mut App) {
     match app.section {
         Section::Overview => overview::draw(frame, area, app),
         Section::Processes => processes::draw(frame, area, app),

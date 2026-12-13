@@ -76,6 +76,10 @@ pub struct ActivityMonitor {
     pub initialized: bool,
     pub open_files: usize,
     pub connections: usize,
+    /// Currently open regular files, deduplicated by path (access 0=read, 1=write, 2=rw).
+    pub active_files: Vec<(String, u8)>,
+    /// Current sockets with real local/remote endpoints.
+    pub current_connections: Vec<crate::model::ProcessConnection>,
     known_fds: HashMap<(u32, i32), FdState>,
     known_connections: HashSet<String>,
     known_network_bytes: HashMap<String, (u64, u64)>,
@@ -100,6 +104,8 @@ impl ActivityMonitor {
             initialized: false,
             open_files: 0,
             connections: 0,
+            active_files: Vec::new(),
+            current_connections: Vec::new(),
             known_fds: HashMap::new(),
             known_connections: HashSet::new(),
             known_network_bytes: HashMap::new(),
@@ -277,11 +283,13 @@ impl ActivityMonitor {
         let pids: HashSet<u32> = family.iter().map(|(pid, _)| *pid).collect();
         let mut current_fds = HashMap::new();
         let mut current_connections = HashSet::new();
+        let mut connection_records = Vec::new();
 
         for (pid, name) in &family {
             self.scan_fds(*pid, &mut current_fds);
             let connections = crate::collect::process_connections(*pid);
             for connection in connections {
+                connection_records.push(connection.clone());
                 let key = format!(
                     "{pid}|{}|{}|{}|{}",
                     connection.protocol, connection.local, connection.remote, connection.state
@@ -418,6 +426,14 @@ impl ActivityMonitor {
 
         self.open_files = current_fds.len();
         self.connections = current_connections.len();
+        let mut active: Vec<(String, u8)> = current_fds
+            .values()
+            .map(|state| (state.path.display().to_string(), state.access))
+            .collect();
+        active.sort();
+        active.dedup();
+        self.active_files = active;
+        self.current_connections = connection_records;
         self.known_fds = current_fds;
         self.known_connections = current_connections;
         self.known_pids = pids;
