@@ -120,8 +120,12 @@ pub fn draw(frame: &mut Frame, app: &App) {
 fn draw_browse(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, theme: &Theme) {
     let lang = app.lang;
     let entries = browser.visible();
+    // Block borders (2) + table header (1). Keep the selected row inside the
+    // viewport instead of rendering every row and clipping below the fold.
+    let visible_height = area.height.saturating_sub(3).max(1) as usize;
+    let (start, end) = browse_window(entries.len(), browser.selected, visible_height);
     let mut rows = Vec::new();
-    for (index, entry) in entries.iter().enumerate() {
+    for (index, entry) in entries.iter().enumerate().skip(start).take(end - start) {
         let selected = index == browser.selected;
         let style = if selected {
             theme.selected_style()
@@ -207,6 +211,15 @@ fn draw_browse(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, 
         .column_spacing(1)
         .block(panel(title, theme));
     frame.render_widget(table, area);
+}
+
+fn browse_window(len: usize, selected: usize, height: usize) -> (usize, usize) {
+    let height = height.max(1);
+    let start = selected
+        .saturating_sub(height.saturating_sub(1))
+        .min(len.saturating_sub(1));
+    let end = (start + height).min(len);
+    (start, end)
 }
 
 fn draw_content(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, theme: &Theme) {
@@ -385,5 +398,19 @@ fn draw_diff(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, th
                 1,
             ),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::browse_window;
+
+    #[test]
+    fn browse_window_scrolls_selected_row_into_view() {
+        assert_eq!(browse_window(50, 0, 20), (0, 20));
+        assert_eq!(browse_window(50, 19, 20), (0, 20));
+        assert_eq!(browse_window(50, 20, 20), (1, 21));
+        assert_eq!(browse_window(50, 49, 20), (30, 50));
+        assert_eq!(browse_window(0, 0, 20), (0, 0));
     }
 }
