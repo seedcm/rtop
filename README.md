@@ -38,7 +38,8 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 - **Rust 内存编辑器**：锁定面板按 <code>m</code> 打开映射、十六进制读写、精确/未知/再次扫描、结果表、冻结、保存/加载；独立 helper 提供窄权限 CAP_SYS_PTRACE。
 - **GPU 实时信息**：概览新增 GPU 卡片，显示利用率、显存与温度（Linux 使用 nvidia-smi 或 sysfs；暂无数据时显示 —）。
 - **后台采样**：/proc、hwmon、nvidia-smi 和网络/磁盘刷新在独立线程完成；传感器/GPU/块设备使用短 TTL 缓存，TUI 事件循环不再被采样阻塞。
-- **模块详情**：磁盘、网络、传感器、硬件（以及进程/服务）按 <code>Enter</code> 打开详情；详情内直接列出该对象可用的操作命令，窄终端会整屏显示详情。
+- **模块详情**：磁盘、网络、传感器、硬件（以及进程/服务）按 <code>Enter</code> 打开详情；磁盘详情实时显示读写速率、IOPS、温度、容量与挂载信息；详情内直接列出该对象可用的操作命令，窄终端会整屏显示详情。
+- **文件浏览器与文件对照**：磁盘/硬件分区按 <code>F</code>（或 <code>:files [目录]</code>）打开全屏文件浏览器；支持进入目录、创建文件/目录、重命名、删除、编辑、递归查找、修改八进制权限。按 <code>Tab</code> 建立当前目录的对照基线，实时显示新增/删除/修改文件和路径；可添加多个对照点、手动停止/继续、设置变化数量或时长上限。权限不足会自动弹出 sudo 文件操作确认。
 - **磁盘操作与分区编辑**：硬件/磁盘分区可挂载/卸载、格式化、用 dd 制作启动 U 盘；分区表支持查看/备份/新建、创建/删除/调整/合并分区、设置类型/ESP 标志，以及修复 Windows NTFS/ESP 类型。所有破坏性操作在新终端中通过 sudo 确认，并自动备份分区表。
 - **网络配置**：查看连接/网关/DNS/地址、重启/启停接口、修改 DNS/MTU、DHCP/静态 IPv4、VPN/WireGuard 启停、连接级代理以及软件源镜像提示；CLI 为 <code>rtop net</code>。
 - **真实可用的修改能力**：信号、nice、CPU 亲和性、systemd 启停/自启、sysctl 读写；默认全部二次确认。
@@ -90,6 +91,7 @@ rtop disk list             # 查看磁盘与分区
 rtop disk table /dev/nvme0n1        # 分区表（只读）
 rtop disk repair-windows /dev/nvme0n1 --dry-run  # 预览 Windows/ESP 修复
 rtop net show wlp0s20f3    # 网络/VPN/代理详情
+:files /var/log            # TUI 内打开文件浏览器（Tab 切文件对照）
 ~~~
 
 当标准输出不是终端时，直接执行 <code>rtop</code> 会自动输出文本报告，方便 <code>rtop | less</code> 或脚本调用；显式 <code>rtop tui</code> 在非交互终端会报错。
@@ -126,6 +128,8 @@ rtop net show wlp0s20f3    # 网络/VPN/代理详情
 | <code>Enter</code> | 打开/关闭当前对象详情（七个模块都支持） |
 | <code>x</code> | 打开当前模块带说明的操作菜单 |
 | <code>o</code> | 打开 rtop 实例管理：所有 TUI/弹窗/watch、状态、暂停/最小化/关闭 |
+| <code>F</code> | 在磁盘/硬件分区打开选中挂载点的文件浏览器 |
+| <code>:files [目录]</code> | 从任意分区打开文件浏览器；<code>Tab</code> 切到文件对照 |
 | <code>w</code> | 监视选中进程（常驻监视条 + 行 <code>◉</code>/高亮，概览中固定显示） |
 | <code>W</code> | 跳到当前监视进程（必要时清除筛选） |
 | <code>f</code> | 跟随焦点窗口 |
@@ -184,6 +188,8 @@ rtop disk repair-windows /dev/nvme0n1 --esp 1 --windows 2 --yes
 - 修复 Windows 会修正 NTFS/ESP 的分区类型和 ESP 标志并 <code>partprobe</code>；它不会替你改写 GRUB/systemd-boot 配置。若分区能识别但仍无法启动，仍需要 <code>update-grub</code> / <code>bootctl</code> / <code>os-prober</code> 等引导器操作。
 - 格式化和 dd 会在新的终端窗口中通过 sudo 执行，便于输入密码、查看 dd 进度；完成后 TUI 会自动刷新。已挂载设备、系统盘、以及仍有分区挂载的整盘会被拒绝格式化；非可移动设备只能通过 CLI 的 <code>--force</code> 显式放行。
 - 分区编辑会修改真实分区表；请先备份并确认目标盘。合并只支持“前一个分区 + 紧跟其后的分区”，且会删除后一个分区中的数据。系统盘也可被显式指定，风险由操作者承担。
+- 文件浏览器：<code>Enter</code> 打开目录，<code>Backspace</code> 返回上级，<code>n</code>/<code>N</code> 新建文件/目录，<code>r</code> 重命名，<code>d</code> 删除，<code>c</code> 改权限，<code>e</code> 在新终端编辑，<code>/</code> 过滤，<code>F</code> 递归查找，<code>a</code> 将选中文件/目录设为对照点，<code>S</code> 切换 ROOT 模式。直接操作遇到权限不足会自动请求 sudo 文件操作。
+- 文件对照：文件浏览器内按 <code>Tab</code>；<code>s</code> 停止/继续，<code>a</code> 把当前目录追加为对照点，<code>c</code> 重置基线，<code>m</code> 设置变化数量上限，<code>t</code> 设置记录时长上限，<code>r</code> 立即重扫。对照基于路径、大小、mtime、权限等元数据；不读取文件内容哈希，目录扫描上限为 20,000 项。
 
 ### 网络配置
 
@@ -243,6 +249,7 @@ rtop [--lang auto|zh|en] [COMMAND]
 | <code>rtop hotkey</code> | 全局快捷键：<code>print</code> / <code>install [--force]</code> / <code>uninstall</code> / <code>check</code> |
 | <code>rtop disk</code> | 磁盘/分区：<code>list</code> / <code>table</code> / <code>backup</code> / <code>mount</code> / <code>unmount</code> / <code>format --fs ... --yes</code> / <code>add</code> / <code>delete</code> / <code>resize</code> / <code>flag</code> / <code>type</code> / <code>merge</code> / <code>repair-windows</code> / <code>probe</code> / <code>dd</code> |
 | <code>rtop net</code> | 网络：<code>show</code> / <code>up</code> / <code>down</code> / <code>restart</code> / <code>dns</code> / <code>mtu</code> / <code>dhcp</code> / <code>static</code> / <code>vpn-list</code> / <code>vpn-up</code> / <code>vpn-down</code> / <code>vpn-edit</code> / <code>proxy-show</code> / <code>proxy-set</code> / <code>proxy-off</code> / <code>networking-on</code> / <code>networking-off</code> / <code>mirror</code> / <code>mirror-edit</code> |
+| <code>rtop file</code> | root 文件操作：<code>mkdir</code> / <code>touch</code> / <code>rm --yes</code> / <code>mv</code> / <code>chmod</code>；供文件浏览器 sudo 流程调用 |
 | <code>rtop daemon</code> | 后台采样 + HTTP API（<code>-b ADDR</code>、<code>--token</code>、<code>--open</code>） |
 | <code>rtop gui</code> | 守护进程 + 打开网页面板 |
 | <code>rtop service</code> | systemd 用户服务：<code>install [--print] [--bind]</code> / <code>uninstall</code> / <code>status</code> |
@@ -402,7 +409,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、内存访问/扫描、TUI 状态与渲染）覆盖 166 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、磁盘列表/安全校验/命令预览、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 169 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 
@@ -412,6 +419,8 @@ cargo build --release
 - 磁盘格式化/dd 依赖 Linux 的 udisksctl、mkfs.* 与 dd；分区编辑依赖 parted/sfdisk/partprobe，需要 root。TUI 只对可移动设备开放格式化和 dd；分区编辑允许显式选择任意盘，请先备份。
 - 分区编辑只修正分区类型/ESP 标志，不自动改写 GRUB/systemd-boot；Windows 仍无法启动时需运行 <code>update-grub</code>、<code>bootctl</code> 或 <code>os-prober</code>。
 - 网络配置/VPN/代理依赖 NetworkManager（<code>nmcli</code>）与 Linux；软件源镜像只给出编辑命令，不自动替换。
+- 磁盘温度来自 sysfs/hwmon，部分 USB/SATA 硬盘没有可用温度节点会显示 —；读写速率来自 /proc/diskstats。
+- 文件对照基于路径、大小、mtime 和权限等元数据，不做内容哈希；目录扫描上限 20,000 项，超出会标记“扫描已截断”。文件浏览器在 Linux 上通过 sudo 终端处理权限不足；其他平台的文件操作/权限能力有限。
 - 没有原生 GUI 窗口；<code>rtop gui</code> 打开的是内置网页面板。
 - 焦点跟随目前支持 Hyprland（hyprctl）与 X11（xdotool）；其他 Wayland 合成器可用 <code>RTOP_FOCUS_PID</code> 指定。
 - 实例管理的窗口最小化/恢复依赖 Hyprland 的特殊工作区；其他桌面仍可暂停/关闭实例，但最小化会提示失败。热键去重与最小化切换在 Hyprland 上完整可用。
@@ -446,7 +455,7 @@ cargo build --release
 
 ### CLI
 
-Command help is bilingual: <code>rtop --help</code>. Main commands: <code>tui</code>, <code>info</code>, <code>processes</code>, <code>export</code>, <code>daemon</code>, <code>gui</code>, <code>popup</code>, <code>watch</code>, <code>hotkey</code>, <code>disk</code>, <code>net</code>, <code>service</code>, <code>doctor</code>, <code>config</code>. Global <code>--lang auto|zh|en</code>. Every section supports <code>Enter</code> details; disk/partition edits and network changes require root and are confirmed in a sudo terminal.
+Command help is bilingual: <code>rtop --help</code>. Main commands: <code>tui</code>, <code>info</code>, <code>processes</code>, <code>export</code>, <code>daemon</code>, <code>gui</code>, <code>popup</code>, <code>watch</code>, <code>hotkey</code>, <code>disk</code>, <code>net</code>, <code>file</code>, <code>service</code>, <code>doctor</code>, <code>config</code>. Global <code>--lang auto|zh|en</code>. Every section supports <code>Enter</code> details; disk/partition edits and network changes require root and are confirmed in a sudo terminal. Press <code>F</code> in Disks/Hardware (or run <code>:files [path]</code>) for the file browser; <code>Tab</code> opens live change comparison. Disk details show live read/write throughput, IOPS and temperature.
 
 ### Memory editor
 

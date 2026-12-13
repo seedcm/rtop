@@ -1,5 +1,6 @@
 //! ratatui rendering: frame layout, header, tabs, stats, footer and overlays.
 
+pub mod files;
 pub mod hardware;
 pub mod instances;
 pub mod memory;
@@ -28,6 +29,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     if app.mode == Mode::Memory {
         memory::draw(frame, app);
+        return;
+    }
+    if app.mode == Mode::Files {
+        files::draw(frame, app);
         return;
     }
     if area.height < 6 || area.width < 32 {
@@ -84,7 +89,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Mode::Text => modals::text_modal(frame, app),
         Mode::Input => modals::input(frame, app),
         Mode::Instances => instances::draw(frame, app),
-        Mode::Memory | Mode::Normal => {}
+        Mode::Files | Mode::Memory | Mode::Normal => {}
     }
 }
 
@@ -331,7 +336,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             ("r", tr(lang, "刷新", "refresh")),
             ("Esc", tr(lang, "关闭", "close")),
         ],
-        Mode::Memory => vec![],
+        Mode::Memory | Mode::Files => vec![],
     };
     frame.render_widget(Paragraph::new(hint_line(&hints, &theme)), rows[0]);
 
@@ -410,6 +415,7 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         Section::Disks => {
             hints.push(("Enter", tr(lang, "详情", "details")));
             hints.push(("x", tr(lang, "磁盘/分区操作", "disk/partition actions")));
+            hints.push(("F", tr(lang, "文件", "files")));
             hints.push(("r", tr(lang, "刷新", "refresh")));
         }
         Section::Network => {
@@ -430,6 +436,7 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         Section::Hardware => {
             hints.push(("Enter", tr(lang, "详情", "details")));
             hints.push(("x", tr(lang, "磁盘/分区操作", "disk/partition actions")));
+            hints.push(("F", tr(lang, "文件", "files")));
             hints.push(("r", tr(lang, "刷新", "refresh")));
         }
     }
@@ -835,6 +842,13 @@ mod render_tests {
         assert!(text.contains("rtop实例"));
         assert!(text.contains("当前系统所有rtop交互进程"));
 
+        app.mode = Mode::Files;
+        app.files = Some(crate::files::FileBrowser::open("/tmp"));
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("rtopfiles"));
+        app.files = None;
+        app.mode = Mode::Normal;
+
         app.mode = Mode::Normal;
         app.request_action(PendingKind::Signal {
             pid: 2,
@@ -979,6 +993,10 @@ mod render_tests {
         let _ = render(&mut app, 70, 12);
         app.mode = Mode::Instances;
         let _ = render(&mut app, 40, 12);
+        app.mode = Mode::Files;
+        app.files = Some(crate::files::FileBrowser::open("/tmp"));
+        let _ = render(&mut app, 40, 12);
+        app.files = None;
         app.mode = Mode::Normal;
         let _ = render(&mut app, 100, 24);
     }

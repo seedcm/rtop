@@ -67,6 +67,8 @@ pub enum CliCommand {
     Disk(DiskArgs),
     /// 网络配置、VPN、代理与启停 / network configuration, VPN, proxy, up/down
     Net(NetArgs),
+    /// 文件操作（供 sudo 文件管理器调用）/ file operations for the sudo file browser
+    File(FileArgs),
     /// 安装/管理 systemd 用户服务 / manage the systemd user unit
     Service(ServiceArgs),
     /// 环境自检 / environment diagnostics
@@ -141,6 +143,29 @@ pub struct DiskArgs {
     pub command: DiskCmd,
 }
 
+#[derive(Debug, Args)]
+pub struct FileArgs {
+    #[command(subcommand)]
+    pub command: FileCmd,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FileCmd {
+    /// 创建目录 / create a directory
+    Mkdir { path: String },
+    /// 创建空文件 / create an empty file
+    Touch { path: String },
+    /// 删除文件或目录 / remove a file or directory
+    Rm {
+        path: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// 移动/重命名 / move or rename
+    Mv { from: String, to: String },
+    /// 修改权限 / change permissions
+    Chmod { mode: String, path: String },
+}
 #[derive(Debug, Args)]
 pub struct NetArgs {
     #[command(subcommand)]
@@ -579,6 +604,7 @@ pub fn run() -> Result<()> {
         Some(CliCommand::Hotkey(args)) => run_hotkey(&config, lang, args),
         Some(CliCommand::Disk(args)) => run_disk(&config, lang, args),
         Some(CliCommand::Net(args)) => run_net(&config, lang, args),
+        Some(CliCommand::File(args)) => run_file(lang, args),
         Some(CliCommand::Service(args)) => run_service(&config, lang, args),
         Some(CliCommand::Doctor) => run_doctor(&config, lang),
         Some(CliCommand::Config(args)) => run_config(&config, lang, args),
@@ -1180,6 +1206,78 @@ fn run_disk(config: &Config, lang: Lang, args: DiskArgs) -> Result<()> {
             false,
             false,
         ),
+    }
+}
+
+fn run_file(lang: Lang, args: FileArgs) -> Result<()> {
+    if !desktop::is_root() {
+        return Err(Error::Command(
+            "file operations require root; use the TUI root mode or sudo".into(),
+        ));
+    }
+    match args.command {
+        FileCmd::Mkdir { path } => {
+            std::fs::create_dir_all(&path)
+                .map_err(|error| Error::Command(format!("mkdir {path}: {error}")))?;
+            write_stdout(&format!(
+                "{} {path}\\n",
+                tr(lang, "已创建目录", "created directory")
+            ))
+        }
+        FileCmd::Touch { path } => {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)
+                .map_err(|error| Error::Command(format!("touch {path}: {error}")))?;
+            write_stdout(&format!(
+                "{} {path}\\n",
+                tr(lang, "已创建文件", "created file")
+            ))
+        }
+        FileCmd::Rm { path, yes } => {
+            if !yes {
+                return Err(Error::invalid(
+                    "refusing rm without --yes / 需要 --yes 确认",
+                ));
+            }
+            let metadata = std::fs::symlink_metadata(&path);
+            let result = if metadata
+                .as_ref()
+                .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+            {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
+            result.map_err(|error| Error::Command(format!("rm {path}: {error}")))?;
+            write_stdout(&format!("{} {path}\\n", tr(lang, "已删除", "removed")))
+        }
+        FileCmd::Mv { from, to } => {
+            std::fs::rename(&from, &to)
+                .map_err(|error| Error::Command(format!("mv {from} {to}: {error}")))?;
+            write_stdout(&format!("{}\\n", tr(lang, "已移动", "moved")))
+        }
+        FileCmd::Chmod { mode, path } => {
+            let mode = u32::from_str_radix(&mode, 8)
+                .map_err(|_| Error::invalid("mode must be octal, e.g. 644"))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))
+                    .map_err(|error| Error::Command(format!("chmod {path}: {error}")))?;
+                write_stdout(&format!(
+                    "{}\\n",
+                    tr(lang, "权限已修改", "permissions changed")
+                ))
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (mode, path);
+                Err(Error::Unsupported("chmod is Unix-only".into()))
+            }
+        }
     }
 }
 

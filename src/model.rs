@@ -285,6 +285,11 @@ pub struct DiskInfo {
     pub available_bytes: u64,
     pub removable: bool,
     pub read_only: bool,
+    pub read_bytes_per_sec: f64,
+    pub write_bytes_per_sec: f64,
+    pub read_ops_per_sec: f64,
+    pub write_ops_per_sec: f64,
+    pub temperature_c: Option<f64>,
 }
 
 impl DiskInfo {

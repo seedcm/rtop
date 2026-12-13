@@ -1,0 +1,326 @@
+//! Full-screen file browser and directory comparison workspace.
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Cell, Paragraph, Row, Table};
+
+use crate::app::App;
+use crate::files::{ChangeKind, FileBrowser, FilePage};
+use crate::i18n::tr;
+use crate::util;
+
+use super::theme::Theme;
+use super::{header_row, panel};
+
+pub fn draw(frame: &mut Frame, app: &App) {
+    let Some(browser) = app.files.as_ref() else {
+        return;
+    };
+    let theme = Theme::new(app.dark);
+    let lang = app.lang;
+    let area = frame.area();
+    let rows = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(3),
+        Constraint::Length(2),
+    ])
+    .split(area);
+
+    let mut header = vec![
+        Span::styled(" rtop files ", theme.accent_style()),
+        Span::styled(
+            util::truncate_width(browser.cwd.display().to_string(), 70),
+            theme.text_style(),
+        ),
+        Span::styled("  ·  ", theme.muted_style()),
+    ];
+    let tabs = [
+        (FilePage::Browse, tr(lang, "1 文件", "1 files")),
+        (FilePage::Diff, tr(lang, "2 对照", "2 compare")),
+    ];
+    for (index, (page, label)) in tabs.iter().enumerate() {
+        if index > 0 {
+            header.push(Span::styled(" │ ", theme.muted_style()));
+        }
+        let style = if browser.page == *page {
+            theme.accent_style()
+        } else {
+            theme.muted_style()
+        };
+        header.push(Span::styled(format!(" {label} "), style));
+    }
+    if browser.root_mode {
+        header.push(Span::styled(
+            "  ROOT  ".to_string(),
+            Style::new().fg(theme.error).add_modifier(Modifier::BOLD),
+        ));
+    }
+    frame.render_widget(Paragraph::new(Line::from(header)), rows[0]);
+
+    if browser.page == FilePage::Browse {
+        draw_browse(frame, rows[1], browser, app, &theme);
+    } else {
+        draw_diff(frame, rows[1], browser, app, &theme);
+    }
+
+    let mut footer = Vec::new();
+    if let Some(text) = browser.prompt_text() {
+        footer.push(Line::from(Span::styled(
+            format!(" {text}▌  Enter 确认 · Esc 取消"),
+            theme.warn_style(),
+        )));
+    } else if let Some(text) = browser.confirm_text() {
+        footer.push(Line::from(Span::styled(
+            format!(" {text}"),
+            theme.error_style(),
+        )));
+    } else if !browser.status.is_empty() {
+        footer.push(Line::from(Span::styled(
+            format!(" {}", browser.status),
+            theme.muted_style(),
+        )));
+    }
+    let hints = if browser.page == FilePage::Browse {
+        tr(
+            lang,
+            "Enter 打开 · n 文件 · N 目录 · r 重命名 · d 删除 · c 权限 · e 编辑 · / 过滤 · F 查找 · a 对照选中 · S root · Tab 对照 · Esc 关闭",
+            "Enter open · n file · N dir · r rename · d delete · c mode · e edit · / filter · F find · a compare selected · S root · Tab compare · Esc close",
+        )
+    } else {
+        tr(
+            lang,
+            "s 停止/继续 · a 添加当前目录 · c 重置基线 · m 变化上限 · t 时长 · r 刷新 · Tab 文件",
+            "s stop/resume · a add cwd · c reset baseline · m max changes · t duration · r refresh · Tab files",
+        )
+    };
+    footer.push(Line::from(Span::styled(
+        format!(" {hints}"),
+        theme.info_style(),
+    )));
+    frame.render_widget(Paragraph::new(footer), rows[2]);
+}
+
+fn draw_browse(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, theme: &Theme) {
+    let lang = app.lang;
+    let entries = browser.visible();
+    let mut rows = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let selected = index == browser.selected;
+        let style = if selected {
+            theme.selected_style()
+        } else {
+            Style::new()
+        };
+        let kind = if entry.is_symlink {
+            tr(lang, "链接", "link")
+        } else if entry.is_dir {
+            tr(lang, "目录", "dir")
+        } else {
+            tr(lang, "文件", "file")
+        };
+        let modified = entry
+            .modified
+            .map(|seconds| {
+                let now = crate::timefmt::now();
+                util::human_duration((now - seconds as i64).max(0) as u64, lang)
+            })
+            .unwrap_or_else(|| "—".into());
+        let label = if browser.search_results_active() {
+            entry.path.display().to_string()
+        } else {
+            entry.name.clone()
+        };
+        rows.push(
+            Row::new(vec![
+                Cell::from(format!(
+                    "{}{}",
+                    if entry.is_dir { "▸ " } else { "  " },
+                    util::truncate_width(&label, 48)
+                )),
+                Cell::from(kind),
+                Cell::from(if entry.is_dir {
+                    "—".to_string()
+                } else {
+                    util::human_bytes(entry.size)
+                }),
+                Cell::from(format!("{:04o}", entry.mode)),
+                Cell::from(modified),
+            ])
+            .style(style),
+        );
+    }
+    let header = header_row(
+        vec![
+            tr(lang, "名称", "NAME"),
+            tr(lang, "类型", "TYPE"),
+            tr(lang, "大小", "SIZE"),
+            tr(lang, "权限", "MODE"),
+            tr(lang, "修改", "MODIFIED"),
+        ],
+        theme,
+    );
+    let widths = [
+        Constraint::Min(28),
+        Constraint::Length(7),
+        Constraint::Length(10),
+        Constraint::Length(6),
+        Constraint::Length(12),
+    ];
+    let title = if browser.search_results_active() {
+        format!(
+            "{} · {} · {}",
+            tr(lang, "查找结果", "search results"),
+            entries.len(),
+            util::truncate_width(&browser.filter, 30)
+        )
+    } else {
+        format!(
+            "{} · {} · {}",
+            tr(lang, "目录", "directory"),
+            entries.len(),
+            if browser.show_hidden {
+                tr(lang, "含隐藏", "hidden shown")
+            } else {
+                tr(lang, "隐藏已略", "hidden skipped")
+            }
+        )
+    };
+    let table = Table::new(rows, widths)
+        .header(header)
+        .column_spacing(1)
+        .block(panel(title, theme));
+    frame.render_widget(table, area);
+}
+
+fn draw_diff(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, theme: &Theme) {
+    let lang = app.lang;
+    let Some(diff) = browser.diff.as_ref() else {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                tr(
+                    lang,
+                    "尚未启动文件对照：按 Tab 或 a 以当前目录为对照点",
+                    "No comparison yet: press Tab or a to baseline the current directory",
+                ),
+                theme.muted_style(),
+            )),
+            area,
+        );
+        return;
+    };
+    let state = if diff.running {
+        tr(lang, "记录中", "recording")
+    } else {
+        tr(lang, "已停止", "stopped")
+    };
+    let roots = diff
+        .roots
+        .iter()
+        .map(|root| root.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut rules = Vec::new();
+    if let Some(max) = diff.max_changes {
+        rules.push(format!("{} {max}", tr(lang, "变化上限", "max changes")));
+    }
+    if let Some(secs) = diff.max_secs {
+        rules.push(format!("{} {secs}s", tr(lang, "时长", "duration")));
+    }
+    let rule_text = if rules.is_empty() {
+        tr(lang, "无自动停止规则", "no auto-stop rule").to_string()
+    } else {
+        rules.join(" · ")
+    };
+    let summary = format!(
+        "{}: {state} · {} {} · {} {} · {rule_text}{}",
+        tr(lang, "状态", "state"),
+        tr(lang, "变化", "changes"),
+        diff.changes.len(),
+        tr(lang, "对照点", "roots"),
+        diff.roots.len(),
+        if diff.truncated {
+            tr(lang, " · 扫描已截断", " · scan truncated")
+        } else {
+            ""
+        }
+    );
+    let title = format!(
+        "{} · {}",
+        tr(lang, "文件对照", "Directory comparison"),
+        util::truncate_width(&roots, 54)
+    );
+    let mut rows = Vec::new();
+    for (index, change) in diff.changes.iter().enumerate() {
+        let selected = index == browser.selected;
+        let style = if selected {
+            theme.selected_style()
+        } else {
+            Style::new()
+        };
+        let color = match change.kind {
+            ChangeKind::Added => theme.ok_style(),
+            ChangeKind::Deleted => theme.error_style(),
+            ChangeKind::Modified => theme.warn_style(),
+        };
+        let size = match (change.old_size, change.new_size) {
+            (None, Some(new)) => format!("+{}", util::human_bytes(new)),
+            (Some(old), None) => format!("-{}", util::human_bytes(old)),
+            (Some(old), Some(new)) if old != new => {
+                format!("{} → {}", util::human_bytes(old), util::human_bytes(new))
+            }
+            _ => "—".to_string(),
+        };
+        rows.push(
+            Row::new(vec![
+                Cell::from(Span::styled(change.kind.label(lang), color)),
+                Cell::from(util::truncate_width(change.path.display().to_string(), 80)),
+                Cell::from(size),
+            ])
+            .style(style),
+        );
+    }
+    let header = header_row(
+        vec![
+            tr(lang, "变化", "CHANGE"),
+            tr(lang, "路径", "PATH"),
+            tr(lang, "大小", "SIZE"),
+        ],
+        theme,
+    );
+    let table = Table::new(
+        rows,
+        [
+            Constraint::Length(8),
+            Constraint::Min(40),
+            Constraint::Length(18),
+        ],
+    )
+    .header(header)
+    .column_spacing(1)
+    .block(panel(title, theme));
+    let layout = Layout::vertical([Constraint::Length(1), Constraint::Min(3)]).split(area);
+    frame.render_widget(
+        Paragraph::new(Span::styled(
+            util::truncate_width(&summary, area.width as usize),
+            theme.muted_style(),
+        )),
+        layout[0],
+    );
+    frame.render_widget(table, layout[1]);
+    if let Some(reason) = &diff.stopped_reason {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                format!("{}: {reason}", tr(lang, "自动停止", "auto-stopped")),
+                theme.warn_style(),
+            )),
+            Rect::new(
+                area.x + 2,
+                area.y + area.height.saturating_sub(1),
+                area.width.saturating_sub(4),
+                1,
+            ),
+        );
+    }
+}

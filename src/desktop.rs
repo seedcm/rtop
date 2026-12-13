@@ -271,6 +271,28 @@ pub fn popup_locked_plan(
 
 /// Open a normal terminal that runs the one-time setcap command for the
 /// memory helper. This keeps sudo's password prompt out of the TUI.
+/// Open a file in a terminal editor. Root mode uses sudoedit so the editor
+/// runs as the user while the write is authorized by sudo.
+pub fn spawn_editor(
+    config: &Config,
+    path: &std::path::Path,
+    sudo: bool,
+    lang: Lang,
+) -> Result<u32> {
+    let path = path.display().to_string();
+    let argv = if sudo {
+        vec!["sudoedit".to_string(), path.clone()]
+    } else {
+        let editor = std::env::var("EDITOR")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "vi".to_string());
+        vec![editor, path.clone()]
+    };
+    let title = format!("rtop · {} {path}", tr(lang, "编辑", "edit"));
+    terminal_plan(config, "rtop-editor", &title, &argv)?.spawn_detached()
+}
+
 pub fn spawn_memory_setup(config: &Config, _lang: Lang) -> Result<u32> {
     let helper = crate::memory::helper_path()
         .ok_or_else(|| Error::Unsupported("rtop-mem-helper is not installed".to_string()))?;
