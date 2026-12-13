@@ -320,21 +320,18 @@ fn system_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, th
         ),
         theme.muted_style(),
     )));
-    let user_line = if host.shell.is_empty() {
+    let mut user_line = if host.shell.is_empty() {
         host.user.clone()
     } else {
         format!("{} · {}", host.user, host.shell)
     };
+    if !host.desktop.is_empty() {
+        user_line.push_str(&format!(" · {}", host.desktop));
+    }
     lines.push(Line::from(Span::styled(
         util::truncate_width(user_line, width),
         theme.muted_style(),
     )));
-    if !host.desktop.is_empty() {
-        lines.push(Line::from(Span::styled(
-            util::truncate_width(&host.desktop, width),
-            theme.muted_style(),
-        )));
-    }
     lines.push(Line::from(Span::styled(
         util::truncate_width(
             format!("{} {}", tr(lang, "时区", "tz"), host.timezone),
@@ -353,6 +350,55 @@ fn system_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, th
         ),
         theme.muted_style(),
     )));
+    if let Some(network) = snapshot
+        .networks
+        .iter()
+        .filter(|network| network.name != "lo" && !network.addresses.is_empty())
+        .max_by_key(|network| network.total_bytes())
+    {
+        let address = network
+            .addresses
+            .iter()
+            .find(|address| {
+                address
+                    .split('/')
+                    .next()
+                    .and_then(|value| value.parse::<std::net::IpAddr>().ok())
+                    .is_some_and(|address| address.is_ipv4())
+            })
+            .or_else(|| {
+                network
+                    .addresses
+                    .iter()
+                    .find(|address| !address.starts_with("fe80:"))
+            })
+            .or_else(|| network.addresses.first())
+            .cloned()
+            .unwrap_or_default();
+        lines.push(Line::from(Span::styled(
+            util::truncate_width(
+                &format!(
+                    "{} {} {}",
+                    tr(lang, "网络", "net"),
+                    network.name,
+                    address.split('/').next().unwrap_or(&address)
+                ),
+                width,
+            ),
+            theme.accent_style(),
+        )));
+        lines.push(Line::from(Span::styled(
+            util::truncate_width(
+                &format!(
+                    "↓ {}  ↑ {}",
+                    util::human_rate(network.received_per_sec),
+                    util::human_rate(network.transmitted_per_sec)
+                ),
+                width,
+            ),
+            theme.muted_style(),
+        )));
+    }
     frame.render_widget(
         Paragraph::new(lines).block(panel(tr(lang, "系统", "System"), theme)),
         area,

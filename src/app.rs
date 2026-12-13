@@ -431,6 +431,9 @@ pub struct App {
     pub instance: Option<crate::instances::InstanceGuard>,
     pub files: Option<crate::files::FileBrowser>,
     pub activity: Option<crate::activity::ActivityMonitor>,
+    /// Persistent sampler for the watched PID; feeds Disks/Network/Services/
+    /// Hardware context panes without opening the Activity overlay.
+    pub watch_activity: Option<crate::activity::ActivityMonitor>,
     pub activity_scroll: usize,
     pub privilege: Option<crate::privilege::PrivilegeReport>,
     pub action_return_mode: Option<Mode>,
@@ -515,6 +518,7 @@ impl App {
             instance: None,
             files: None,
             activity: None,
+            watch_activity: None,
             activity_scroll: 0,
             privilege: None,
             action_return_mode: None,
@@ -2510,6 +2514,34 @@ impl App {
         }
     }
 
+    fn ensure_watch_activity(&mut self) {
+        let Some(pid) = self.watched_pid else {
+            self.watch_activity = None;
+            return;
+        };
+        // If Enter/w put the process in an application scope, sample the
+        // window-owning application root so network/files include renderers
+        // and helper processes, not just the selected child.
+        let target = self
+            .app_scope
+            .as_ref()
+            .map(|scope| scope.root_pid)
+            .unwrap_or(pid);
+        if self
+            .watch_activity
+            .as_ref()
+            .is_some_and(|activity| activity.target_pid == target)
+        {
+            return;
+        }
+        let name = self
+            .snapshot
+            .process(target)
+            .map(|process| process.name.clone())
+            .unwrap_or_else(|| format!("PID {target}"));
+        self.watch_activity = Some(crate::activity::ActivityMonitor::new(target, name));
+    }
+
     pub fn set_watch(&mut self, pid: Option<u32>) {
         self.pin_watch_selection = pid.is_some();
         if let Some(locked) = &self.locked {
@@ -2537,6 +2569,7 @@ impl App {
         }
         self.app_scope = pid.and_then(|pid| self.app_scope_for_pid(pid));
         self.rebuild_views();
+        self.ensure_watch_activity();
         match pid {
             Some(pid) => {
                 let name = self
@@ -3802,6 +3835,10 @@ impl App {
         if let Some(activity) = self.activity.as_mut() {
             activity.tick(&self.snapshot);
         }
+        self.ensure_watch_activity();
+        if let Some(activity) = self.watch_activity.as_mut() {
+            activity.tick(&self.snapshot);
+        }
         if self.mode == Mode::Instances
             && self.instances_loaded.elapsed() >= Duration::from_millis(500)
         {
@@ -4620,6 +4657,20 @@ mod tests {
         app.process_filter = "firefox".into();
         app.rebuild_views();
         assert!(app.process_view.iter().any(|process| process.pid == 2));
+    }
+
+    #[test]
+    fn set_watch_starts_context_sampler() {
+        let mut app = App::demo(fixture(), Lang::Zh);
+        app.set_watch(Some(3));
+        assert_eq!(
+            app.watch_activity
+                .as_ref()
+                .map(|activity| activity.target_pid),
+            Some(3)
+        );
+        app.set_watch(None);
+        assert!(app.watch_activity.is_none());
     }
 
     #[test]
