@@ -1,0 +1,768 @@
+//! Command-line interface. All flags have bilingual help; rtop without a
+//! subcommand starts the TUI (or prints a report when stdout is not a TTY).
+
+use std::fmt::Write as _;
+use std::io::{IsTerminal, Write};
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+
+use crate::VERSION;
+use crate::collect::{self, CollectOptions};
+use crate::config::Config;
+use crate::daemon;
+use crate::error::{Error, Result};
+use crate::export::{self, ExportFormat};
+use crate::i18n::{Lang, tr};
+use crate::model::{Section, Snapshot};
+use crate::report::{self, ReportOptions};
+use crate::service::{self, UnitOptions};
+use crate::tui::{self, TuiOptions};
+use crate::util::{self, ProcessSort};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "rtop",
+    version,
+    about = "rtop — 系统信息查看、监视与修改 / human-friendly system monitor",
+    long_about = "rtop — 系统信息查看、监视与修改工具 / system information viewer, monitor and modifier\n\n以 top 风格实时查看 CPU、内存、进程、磁盘、网络、传感器、systemd 服务与硬件，\n并可通过指导式快捷键、命令面板、鼠标、CLI 参数和 HTTP API 操作。\nA top-style live view of CPU, memory, processes, disks, network, sensors, systemd\nservices and hardware, with guided keys, a command palette, mouse support, a\nfull CLI and an HTTP API.",
+    after_help = "示例 / Examples:\n  rtop                                 启动 TUI / start the TUI\n  rtop info --format json              JSON 快照 / JSON snapshot\n  rtop info --lang en --no-services    英文报告 / English report\n  rtop processes --sort mem -n 20      内存 Top 20 / top 20 by memory\n  rtop export --format markdown -o ~/rtop.md\n  rtop daemon --bind 127.0.0.1:8642 --open\n  rtop service install                 安装 systemd 用户服务 / install a user unit\n  rtop doctor                          环境自检 / environment checks"
+)]
+pub struct Cli {
+    /// 界面语言：auto / zh / en · UI language: auto, zh, en
+    #[arg(long, global = true, value_name = "auto|zh|en")]
+    pub lang: Option<String>,
+
+    #[command(subcommand)]
+    pub command: Option<CliCommand>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CliCommand {
+    /// 启动 TUI / start the TUI
+    Tui(TuiArgs),
+    /// 输出当前系统快照 / print a system snapshot
+    Info(InfoArgs),
+    /// 列出进程 / list processes
+    Processes(ProcessArgs),
+    /// 导出快照到文件 / export a snapshot
+    Export(ExportArgs),
+    /// 启动后台守护与 API / run the background daemon and API
+    Daemon(DaemonArgs),
+    /// 启动守护并打开网页面板 / open the web dashboard
+    Gui(DaemonArgs),
+    /// 安装/管理 systemd 用户服务 / manage the systemd user unit
+    Service(ServiceArgs),
+    /// 环境自检 / environment diagnostics
+    Doctor,
+    /// 配置查看与管理 / inspect and manage configuration
+    Config(ConfigArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct TuiArgs {
+    /// 启动分区（例如 processes 或 2）· starting section (name or 1-7)
+    #[arg(short, long, value_name = "NAME|1-7")]
+    pub section: Option<String>,
+    /// 刷新间隔毫秒 / refresh interval in milliseconds
+    #[arg(long, value_name = "MS")]
+    pub refresh: Option<u64>,
+    /// 启动时监视的进程 PID / process pid to watch on start
+    #[arg(short, long, value_name = "PID")]
+    pub watch: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum InfoFormat {
+    Text,
+    Json,
+    Markdown,
+    Csv,
+}
+
+#[derive(Debug, Args)]
+pub struct InfoArgs {
+    /// 输出格式 / output format
+    #[arg(short, long, value_enum, default_value_t = InfoFormat::Text)]
+    pub format: InfoFormat,
+    /// 不读取 systemd 服务 / skip systemd services
+    #[arg(long)]
+    pub no_services: bool,
+    /// 不输出硬件详情 / skip hardware details
+    #[arg(long)]
+    pub no_hardware: bool,
+    /// 进程列表条数 / number of processes
+    #[arg(short = 'n', long, default_value_t = 15, value_name = "N")]
+    pub top: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ProcessOutput {
+    Table,
+    Json,
+    Csv,
+}
+
+#[derive(Debug, Args)]
+pub struct ProcessArgs {
+    /// 排序字段 / sort field (cpu, mem, pid, name, user, start)
+    #[arg(short, long, default_value = "cpu", value_name = "FIELD")]
+    pub sort: String,
+    /// 显示条数 / row limit
+    #[arg(short = 'l', long, default_value_t = 30, value_name = "N")]
+    pub limit: usize,
+    /// 过滤字符串 / filter substring
+    #[arg(short = 'f', long, value_name = "TEXT")]
+    pub filter: Option<String>,
+    /// 输出格式 / output format
+    #[arg(short = 'o', long, value_enum, default_value_t = ProcessOutput::Table)]
+    pub output: ProcessOutput,
+}
+
+#[derive(Debug, Args)]
+pub struct ExportArgs {
+    /// 格式 / format: json, csv, markdown, text
+    #[arg(short, long, default_value = "json", value_name = "FORMAT")]
+    pub format: String,
+    /// 输出路径，- 表示标准输出 / output path, - for stdout
+    #[arg(short = 'o', long, value_name = "PATH")]
+    pub output: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct DaemonArgs {
+    /// 监听地址 / listen address (default from config)
+    #[arg(short, long, value_name = "ADDR")]
+    pub bind: Option<String>,
+    /// Bearer 令牌 / bearer token (overrides config)
+    #[arg(long, value_name = "TOKEN")]
+    pub token: Option<String>,
+    /// 启动后打开浏览器 / open the dashboard in a browser
+    #[arg(long)]
+    pub open: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ServiceArgs {
+    #[command(subcommand)]
+    pub command: ServiceCmd,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ServiceCmd {
+    /// 安装并启动 systemd 用户服务 / install and start the user service
+    Install {
+        /// 只打印 unit 文件 / print the unit instead of installing it
+        #[arg(long)]
+        print: bool,
+        /// 守护监听地址 / listen address for the daemon
+        #[arg(long, value_name = "ADDR")]
+        bind: Option<String>,
+    },
+    /// 停止并移除用户服务 / stop and remove the user service
+    Uninstall,
+    /// 查看服务状态 / show service status
+    Status,
+}
+
+#[derive(Debug, Args)]
+pub struct ConfigArgs {
+    #[command(subcommand)]
+    pub command: ConfigCmd,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ConfigCmd {
+    /// 打印配置文件路径 / print the config file path
+    Path,
+    /// 打印当前配置 / print the current configuration
+    Show,
+    /// 写入默认配置 / write a default configuration
+    Init {
+        /// 覆盖已有文件 / overwrite an existing file
+        #[arg(long)]
+        force: bool,
+    },
+    /// 校验配置文件 / validate the config file
+    Check,
+}
+
+/// Entry point used by main.
+pub fn run() -> Result<()> {
+    let cli = Cli::parse();
+    let config = match Config::load() {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("rtop: {error}");
+            Config::default()
+        }
+    };
+    let lang = resolve_lang(cli.lang.as_deref(), &config)?;
+
+    match cli.command {
+        None => {
+            if std::io::stdout().is_terminal() && std::io::stdin().is_terminal() {
+                run_tui(
+                    config,
+                    TuiOptions {
+                        lang,
+                        ..Default::default()
+                    },
+                )
+            } else {
+                print_info(&config, lang, InfoFormat::Text, false, false, 15)
+            }
+        }
+        Some(CliCommand::Tui(args)) => {
+            let section = match args.section.as_deref() {
+                Some(value) => Some(
+                    Section::parse(value)
+                        .ok_or_else(|| Error::invalid(format!("unknown section: {value:?}")))?,
+                ),
+                None => None,
+            };
+            run_tui(
+                config,
+                TuiOptions {
+                    section,
+                    refresh_ms: args.refresh,
+                    watch_pid: args.watch,
+                    lang,
+                },
+            )
+        }
+        Some(CliCommand::Info(args)) => print_info(
+            &config,
+            lang,
+            args.format,
+            args.no_services,
+            args.no_hardware,
+            args.top,
+        ),
+        Some(CliCommand::Processes(args)) => print_processes(&config, lang, args),
+        Some(CliCommand::Export(args)) => run_export(&config, lang, args),
+        Some(CliCommand::Daemon(args)) => run_daemon(config, lang, args, false),
+        Some(CliCommand::Gui(args)) => run_daemon(config, lang, args, true),
+        Some(CliCommand::Service(args)) => run_service(&config, lang, args),
+        Some(CliCommand::Doctor) => run_doctor(&config, lang),
+        Some(CliCommand::Config(args)) => run_config(&config, lang, args),
+    }
+}
+
+fn resolve_lang(value: Option<&str>, config: &Config) -> Result<Lang> {
+    match value {
+        None => Ok(config.lang()),
+        Some("auto") => Ok(Lang::resolve("auto")),
+        Some(value) => Lang::parse(value)
+            .ok_or_else(|| Error::invalid(format!("unknown language {value:?} (use auto/zh/en)"))),
+    }
+}
+
+fn run_tui(config: Config, options: TuiOptions) -> Result<()> {
+    if !std::io::stdout().is_terminal() || !std::io::stdin().is_terminal() {
+        return Err(Error::invalid(
+            "TUI requires an interactive terminal; use rtop info for pipes/scripts / TUI 需要交互式终端，管道中请使用 rtop info",
+        ));
+    }
+    tui::run(config, options)
+}
+
+fn collect_snapshot(config: &Config, lang: Lang, services: bool, limit: usize) -> Snapshot {
+    let options = CollectOptions {
+        processes: true,
+        services,
+        include_kernel_threads: config.show_kernel_threads,
+        process_limit: limit.max(50),
+        lang,
+    };
+    match collect::snapshot_once(&options) {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            eprintln!("rtop: {error}");
+            Snapshot::new()
+        }
+    }
+}
+
+fn print_info(
+    config: &Config,
+    lang: Lang,
+    format: InfoFormat,
+    no_services: bool,
+    no_hardware: bool,
+    top: usize,
+) -> Result<()> {
+    let snapshot = collect_snapshot(config, lang, !no_services, 5_000);
+    let options = ReportOptions {
+        process_limit: top,
+        include_services: !no_services,
+        include_hardware: !no_hardware,
+        lang,
+    };
+    let text = match format {
+        InfoFormat::Text => report::render_text(&snapshot, &options),
+        InfoFormat::Markdown => report::render_markdown(&snapshot, &options),
+        InfoFormat::Json => serde_json::to_string_pretty(&snapshot)?,
+        InfoFormat::Csv => export::render_csv(&snapshot),
+    };
+    write_stdout(&format!("{text}\n"))
+}
+
+fn print_processes(config: &Config, lang: Lang, args: ProcessArgs) -> Result<()> {
+    let snapshot = collect_snapshot(config, lang, false, 5_000);
+    let sort = ProcessSort::parse(&args.sort)
+        .ok_or_else(|| Error::invalid(format!("unknown sort field: {:?}", args.sort)))?;
+    let filter = args.filter.unwrap_or_default().to_lowercase();
+    let mut processes: Vec<crate::model::ProcessInfo> = snapshot
+        .processes
+        .iter()
+        .filter(|process| process.matches(&filter))
+        .cloned()
+        .collect();
+    util::sort_processes(&mut processes, sort, sort != ProcessSort::Name);
+    processes.truncate(args.limit.max(1));
+
+    match args.output {
+        ProcessOutput::Json => {
+            let body = serde_json::json!({
+                "count": processes.len(),
+                "total": snapshot.processes.len(),
+                "processes": processes,
+            });
+            write_stdout(&format!("{}\n", serde_json::to_string_pretty(&body)?))
+        }
+        ProcessOutput::Csv => {
+            let mut view = snapshot.clone();
+            view.processes = processes;
+            write_stdout(&export::render_csv(&view))
+        }
+        ProcessOutput::Table => {
+            let mut out = String::new();
+            let _ = writeln!(
+                out,
+                "rtop {VERSION} · {} {} · {} {:?} · {} {} {}",
+                snapshot.processes.len(),
+                tr(lang, "进程", "processes"),
+                tr(lang, "过滤", "filter"),
+                filter,
+                tr(lang, "排序", "sort"),
+                sort.label(lang),
+                if sort == ProcessSort::Name {
+                    "↑"
+                } else {
+                    "↓"
+                }
+            );
+            let _ = writeln!(
+                out,
+                "  {:>7} {:<12} {:>4} {:<2} {:>6} {:>6} {:>10} {:>9}  {}",
+                "PID",
+                tr(lang, "用户", "USER"),
+                "NI",
+                "S",
+                "CPU%",
+                "MEM%",
+                "RSS",
+                "TIME+",
+                tr(lang, "命令", "COMMAND")
+            );
+            for process in &processes {
+                let _ = writeln!(
+                    out,
+                    "  {:>7} {:<12} {:>4} {:<2} {:>6.1} {:>6.1} {:>10} {:>9}  {}",
+                    process.pid,
+                    util::truncate_width(process.user.as_deref().unwrap_or("—"), 12),
+                    process.nice.map(util::signed).unwrap_or_else(|| "-".into()),
+                    process.status_letter(),
+                    util::finite(process.cpu_percent),
+                    process.mem_percent(snapshot.total_memory()),
+                    util::human_bytes(process.memory_bytes),
+                    util::process_time(process.run_time_secs),
+                    util::truncate_width(process.command_line(), 120)
+                );
+            }
+            if processes.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "  {}",
+                    tr(lang, "没有匹配的进程", "no matching processes")
+                );
+            }
+            write_stdout(&out)
+        }
+    }
+}
+
+fn run_export(config: &Config, lang: Lang, args: ExportArgs) -> Result<()> {
+    let format = ExportFormat::parse(&args.format)
+        .ok_or_else(|| Error::invalid(format!("unknown format: {:?}", args.format)))?;
+    let snapshot = collect_snapshot(config, lang, true, 5_000);
+    if args.output.as_deref() == Some(std::path::Path::new("-")) {
+        let text = export::render(&snapshot, format, lang)?;
+        return write_stdout(&format!("{text}\n"));
+    }
+    let target = args
+        .output
+        .unwrap_or_else(|| config.export_dir().join(export::default_filename(format)));
+    let path = export::export_to(&snapshot, format, &target, lang)?;
+    write_stdout(&format!(
+        "{}: {}\n",
+        tr(lang, "已导出", "Exported"),
+        path.display()
+    ))
+}
+
+fn run_daemon(config: Config, lang: Lang, args: DaemonArgs, force_open: bool) -> Result<()> {
+    let mut config = config;
+    config.language = lang.code().to_string();
+    daemon::run(config, args.bind, args.token, args.open || force_open)
+}
+
+fn run_service(config: &Config, lang: Lang, args: ServiceArgs) -> Result<()> {
+    match args.command {
+        ServiceCmd::Install { print, bind } => {
+            let executable = std::env::current_exe()?;
+            let options = UnitOptions {
+                executable,
+                bind: bind.unwrap_or_else(|| config.api_bind.clone()),
+                config: Some(Config::path()),
+            };
+            let unit = service::unit_contents(&options);
+            let path = service::user_unit_path();
+            if print {
+                return write_stdout(&format!(
+                    "{unit}\n# {}: {}\n",
+                    tr(lang, "安装路径", "install path"),
+                    path.display()
+                ));
+            }
+            let installed = service::install_user_unit(&options)?;
+            write_stdout(&format!(
+                "{} {}\n{}\n{}\n",
+                tr(lang, "已安装并启动:", "Installed and started:"),
+                installed.display(),
+                tr(
+                    lang,
+                    "查看状态: systemctl --user status rtop-daemon.service",
+                    "Check status: systemctl --user status rtop-daemon.service"
+                ),
+                tr(
+                    lang,
+                    "查看日志: journalctl --user -u rtop-daemon.service -f",
+                    "Follow logs: journalctl --user -u rtop-daemon.service -f"
+                )
+            ))
+        }
+        ServiceCmd::Uninstall => {
+            service::uninstall_user_unit()?;
+            write_stdout(&format!(
+                "{}\n",
+                tr(
+                    lang,
+                    "已停止并移除 rtop 用户服务",
+                    "Stopped and removed the rtop user service"
+                )
+            ))
+        }
+        ServiceCmd::Status => {
+            let status = service::user_unit_status()?;
+            write_stdout(&format!("{status}\n"))
+        }
+    }
+}
+
+fn run_config(config: &Config, lang: Lang, args: ConfigArgs) -> Result<()> {
+    match args.command {
+        ConfigCmd::Path => write_stdout(&format!("{}\n", Config::path().display())),
+        ConfigCmd::Show => {
+            let current = Config::load()?;
+            write_stdout(&current.to_toml()?)
+        }
+        ConfigCmd::Init { force } => {
+            let path = Config::path();
+            if path.exists() && !force {
+                return Err(Error::invalid(format!(
+                    "config already exists: {} (use --force) / 配置已存在（使用 --force 覆盖）",
+                    path.display()
+                )));
+            }
+            config.save_to(&path)?;
+            write_stdout(&format!(
+                "{} {}\n",
+                tr(lang, "已写入默认配置:", "Wrote default configuration to:"),
+                path.display()
+            ))
+        }
+        ConfigCmd::Check => match Config::load() {
+            Ok(loaded) => write_stdout(&format!(
+                "{} {}\n  {}: {} · {}: {} · {}: {}\n  {}: {}\n",
+                tr(lang, "配置有效:", "Configuration OK:"),
+                Config::path().display(),
+                tr(lang, "语言", "language"),
+                loaded.language,
+                tr(lang, "刷新", "refresh"),
+                format!("{} ms", loaded.refresh_ms),
+                tr(lang, "监听", "bind"),
+                loaded.api_bind,
+                tr(lang, "令牌", "token"),
+                if loaded.api_token.is_some() {
+                    "configured"
+                } else {
+                    "none"
+                }
+            )),
+            Err(error) => Err(error),
+        },
+    }
+}
+
+fn run_doctor(config: &Config, lang: Lang) -> Result<()> {
+    let mut out = String::new();
+    let _ = writeln!(out, "rtop {VERSION} · {}", tr(lang, "环境自检", "doctor"));
+    let _ = writeln!(
+        out,
+        "{}: {}",
+        tr(lang, "平台", "platform"),
+        std::env::consts::OS
+    );
+    let _ = writeln!(
+        out,
+        "{}: {}",
+        tr(lang, "架构", "arch"),
+        std::env::consts::ARCH
+    );
+    let _ = writeln!(
+        out,
+        "{}: {}",
+        tr(lang, "配置", "config"),
+        Config::path().display()
+    );
+    let _ = writeln!(
+        out,
+        "  {} {}",
+        if Config::load().is_ok() {
+            "[ok]"
+        } else {
+            "[!!]"
+        },
+        tr(lang, "配置可读取", "config readable")
+    );
+    let _ = writeln!(
+        out,
+        "{}: {} ({})",
+        tr(lang, "语言", "language"),
+        lang.name(),
+        lang.code()
+    );
+    let _ = writeln!(
+        out,
+        "{}: {}",
+        tr(lang, "终端", "terminal"),
+        if std::io::stdout().is_terminal() {
+            tr(lang, "交互式", "interactive")
+        } else {
+            tr(
+                lang,
+                "非交互式（TUI 不可用）",
+                "not interactive (TUI unavailable)",
+            )
+        }
+    );
+    let _ = writeln!(
+        out,
+        "{}: {} · token {}",
+        tr(lang, "API", "API"),
+        config.api_bind,
+        if config.api_token.is_some() {
+            "configured"
+        } else {
+            "none"
+        }
+    );
+
+    let checks = [
+        (
+            "systemctl",
+            which("systemctl").map(|path| path.display().to_string()),
+        ),
+        (
+            "hyprctl",
+            which("hyprctl").map(|path| path.display().to_string()),
+        ),
+        (
+            "xdotool",
+            which("xdotool").map(|path| path.display().to_string()),
+        ),
+        (
+            "lspci",
+            which("lspci").map(|path| path.display().to_string()),
+        ),
+        (
+            "hwmon",
+            Some("/sys/class/hwmon".to_string()).filter(|path| std::path::Path::new(path).exists()),
+        ),
+        (
+            "DMI",
+            Some("/sys/class/dmi/id".to_string())
+                .filter(|path| std::path::Path::new(path).exists()),
+        ),
+        (
+            "sysctl",
+            Some("/proc/sys".to_string()).filter(|path| std::path::Path::new(path).exists()),
+        ),
+        (
+            "proc",
+            Some("/proc/stat".to_string()).filter(|path| std::path::Path::new(path).exists()),
+        ),
+    ];
+    for (name, found) in checks {
+        let _ = writeln!(
+            out,
+            "  {} {}: {}",
+            if found.is_some() { "[ok]" } else { "[--]" },
+            name,
+            found.as_deref().unwrap_or(tr(lang, "未找到", "not found"))
+        );
+    }
+
+    let export_dir = config.export_dir();
+    let writable = std::fs::create_dir_all(&export_dir).is_ok()
+        && std::fs::write(export_dir.join(".rtop-write-test"), b"ok").is_ok();
+    let _ = std::fs::remove_file(export_dir.join(".rtop-write-test"));
+    let _ = writeln!(
+        out,
+        "  {} {}: {}",
+        if writable { "[ok]" } else { "[!!]" },
+        tr(lang, "导出目录可写", "export dir writable"),
+        export_dir.display()
+    );
+
+    match collect::Collector::new() {
+        Ok(mut collector) => {
+            collector.warm_up();
+            let snapshot = collector.collect(&CollectOptions::from_config(config));
+            let _ = writeln!(
+                out,
+                "  [ok] {}: {} · {} {} · CPU {} · {} {} · {} {}",
+                tr(lang, "采集", "sampler"),
+                snapshot.host.hostname,
+                snapshot.cpu.logical_cores,
+                tr(lang, "核心", "cores"),
+                util::format_percent(snapshot.cpu.usage_percent),
+                tr(lang, "内存", "memory"),
+                util::format_percent(snapshot.memory.used_percent()),
+                snapshot.processes.len(),
+                tr(lang, "进程", "processes")
+            );
+            let _ = writeln!(
+                out,
+                "  [{}] {}: {}",
+                if snapshot.focus.is_some() { "ok" } else { "--" },
+                tr(lang, "焦点窗口", "focused window"),
+                snapshot
+                    .focus
+                    .as_ref()
+                    .map(|focus| focus.label())
+                    .unwrap_or_else(|| tr(lang, "未检测到", "not detected").to_string())
+            );
+        }
+        Err(error) => {
+            let _ = writeln!(out, "  [!!] {}: {error}", tr(lang, "采集", "sampler"));
+        }
+    }
+    let _ = writeln!(
+        out,
+        "  [ok] {}: signals={} nice={} affinity={} services={} sensors={} sysctl={}",
+        tr(lang, "能力", "capabilities"),
+        true,
+        cfg!(unix),
+        cfg!(target_os = "linux"),
+        cfg!(target_os = "linux"),
+        cfg!(target_os = "linux"),
+        cfg!(target_os = "linux")
+    );
+    write_stdout(&out)
+}
+
+fn which(program: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .flat_map(|dir| {
+            #[allow(unused_mut)]
+            let mut candidates = vec![dir.join(program)];
+            #[cfg(windows)]
+            candidates.push(dir.join(format!("{program}.exe")));
+            candidates
+        })
+        .find(|candidate| candidate.is_file())
+}
+
+fn write_stdout(text: &str) -> Result<()> {
+    let mut output = std::io::stdout().lock();
+    match output
+        .write_all(text.as_bytes())
+        .and_then(|_| output.flush())
+    {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(Error::Io(error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_help_parses_bilingual_flags() {
+        let cli = Cli::try_parse_from(["rtop", "--lang", "en", "info", "--format", "json"])
+            .expect("parse");
+        assert_eq!(cli.lang.as_deref(), Some("en"));
+        match cli.command {
+            Some(CliCommand::Info(args)) => {
+                assert_eq!(args.format, InfoFormat::Json);
+            }
+            _ => panic!("expected info command"),
+        }
+    }
+
+    #[test]
+    fn cli_parses_processes_and_export() {
+        let cli = Cli::try_parse_from([
+            "rtop",
+            "processes",
+            "--sort",
+            "mem",
+            "--limit",
+            "10",
+            "--output",
+            "json",
+        ])
+        .expect("parse");
+        match cli.command {
+            Some(CliCommand::Processes(args)) => {
+                assert_eq!(args.sort, "mem");
+                assert_eq!(args.limit, 10);
+                assert_eq!(args.output, ProcessOutput::Json);
+            }
+            _ => panic!("expected processes"),
+        }
+        let cli =
+            Cli::try_parse_from(["rtop", "export", "-f", "md", "-o", "/tmp/a.md"]).expect("parse");
+        match cli.command {
+            Some(CliCommand::Export(args)) => {
+                assert_eq!(args.format, "md");
+                assert_eq!(args.output, Some(PathBuf::from("/tmp/a.md")));
+            }
+            _ => panic!("expected export"),
+        }
+    }
+
+    #[test]
+    fn language_resolution() {
+        let config = Config::default();
+        assert_eq!(resolve_lang(Some("en"), &config).unwrap(), Lang::En);
+        assert_eq!(resolve_lang(Some("zh"), &config).unwrap(), Lang::Zh);
+        assert!(resolve_lang(Some("de"), &config).is_err());
+    }
+}

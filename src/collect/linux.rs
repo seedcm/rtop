@@ -1,0 +1,1123 @@
+//! Linux collectors: /proc, /sys, DMI, hwmon, systemd and sysctl.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use sysinfo::Components;
+
+use super::ServiceCache;
+use crate::error::{Error, Result};
+use crate::model::{
+    BatteryInfo, BlockDevice, CpuInfo, GpuInfo, HardwareInfo, HostInfo, MemoryInfo, Sensor,
+    SensorKind, ServiceInfo, ServiceScope,
+};
+use crate::util;
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct OsRelease {
+    pub id: Option<String>,
+    pub pretty_name: Option<String>,
+}
+
+pub fn parse_os_release(text: &str) -> OsRelease {
+    let mut release = OsRelease::default();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value
+            .trim()
+            .trim_matches('"')
+            .trim_matches('\'')
+            .to_string();
+        match key.trim() {
+            "ID" => release.id = Some(value),
+            "PRETTY_NAME" => release.pretty_name = Some(value),
+            _ => {}
+        }
+    }
+    release
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct MemDetails {
+    pub total_bytes: Option<u64>,
+    pub free_bytes: Option<u64>,
+    pub available_bytes: Option<u64>,
+    pub buffers_bytes: Option<u64>,
+    pub cached_bytes: Option<u64>,
+}
+
+fn kb_to_bytes(kb: u64) -> u64 {
+    kb.saturating_mul(1024)
+}
+
+pub fn parse_meminfo(text: &str) -> MemDetails {
+    let mut values: HashMap<&str, u64> = HashMap::new();
+    for line in text.lines() {
+        let Some((key, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let Some(value) = rest.split_whitespace().next() else {
+            continue;
+        };
+        if let Ok(value) = value.parse::<u64>() {
+            values.insert(key.trim(), value);
+        }
+    }
+    let cached = values
+        .get("Cached")
+        .copied()
+        .unwrap_or(0)
+        .saturating_add(values.get("SReclaimable").copied().unwrap_or(0));
+    MemDetails {
+        total_bytes: values.get("MemTotal").map(|value| kb_to_bytes(*value)),
+        free_bytes: values.get("MemFree").map(|value| kb_to_bytes(*value)),
+        available_bytes: values.get("MemAvailable").map(|value| kb_to_bytes(*value)),
+        buffers_bytes: values.get("Buffers").map(|value| kb_to_bytes(*value)),
+        cached_bytes: Some(kb_to_bytes(cached)),
+    }
+}
+
+pub fn parse_loadavg(text: &str) -> Option<(usize, usize)> {
+    let mut fields = text.split_whitespace();
+    fields.next()?;
+    fields.next()?;
+    fields.next()?;
+    let counts = fields.next()?;
+    let (runnable, total) = counts.split_once('/')?;
+    Some((runnable.parse().ok()?, total.parse().ok()?))
+}
+
+pub fn parse_stat_nice(text: &str) -> Option<i32> {
+    let rest = &text[text.rfind(')')? + 1..];
+    rest.split_whitespace().nth(16)?.parse().ok()
+}
+
+pub fn parse_status_threads(text: &str) -> Option<usize> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("Threads:"))
+        .and_then(|value| value.trim().parse().ok())
+}
+
+fn read_trim(path: impl AsRef<Path>) -> Option<String> {
+    fs::read_to_string(path)
+        .ok()
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+}
+
+fn read_u64(path: impl AsRef<Path>) -> Option<u64> {
+    read_trim(path)?.parse().ok()
+}
+
+fn read_f64(path: impl AsRef<Path>) -> Option<f64> {
+    read_trim(path)?.parse().ok()
+}
+
+pub fn apply_host(host: &mut HostInfo) {
+    host.os_name = "Linux".to_string();
+    if let Ok(text) = fs::read_to_string("/etc/os-release") {
+        let release = parse_os_release(&text);
+        if let Some(pretty) = release.pretty_name {
+            host.os_version = pretty;
+        }
+        if let Some(id) = release.id {
+            host.distribution = id;
+        }
+    }
+}
+
+pub fn parse_cpuinfo_model(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        (key.trim() == "model name")
+            .then(|| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    })
+}
+
+fn cpu_model() -> Option<String> {
+    fs::read_to_string("/proc/cpuinfo")
+        .ok()
+        .and_then(|text| parse_cpuinfo_model(&text))
+}
+
+fn frequency_limits() -> Option<(u64, u64)> {
+    let base = "/sys/devices/system/cpu/cpu0/cpufreq";
+    let min = read_u64(format!("{base}/cpuinfo_min_freq"))? / 1000;
+    let max = read_u64(format!("{base}/cpuinfo_max_freq"))? / 1000;
+    Some((min, max))
+}
+
+pub fn apply_cpu(cpu: &mut CpuInfo) {
+    if cpu.model.is_empty() {
+        if let Some(model) = cpu_model() {
+            cpu.model = model;
+        }
+    }
+    if let Some((min, max)) = frequency_limits() {
+        cpu.min_frequency_mhz = Some(min);
+        cpu.max_frequency_mhz = Some(max);
+    }
+    cpu.governor = read_trim("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
+}
+
+pub fn apply_memory(memory: &mut MemoryInfo) {
+    let Ok(text) = fs::read_to_string("/proc/meminfo") else {
+        return;
+    };
+    let details = parse_meminfo(&text);
+    if memory.total_bytes == 0 {
+        if let Some(total) = details.total_bytes {
+            memory.total_bytes = total;
+        }
+    }
+    memory.cached_bytes = details.cached_bytes;
+    memory.buffers_bytes = details.buffers_bytes;
+    if let Some(available) = details.available_bytes {
+        memory.available_bytes = available;
+        if memory.total_bytes > 0 {
+            memory.used_bytes = memory.total_bytes.saturating_sub(available);
+        }
+    }
+    if let Some(free) = details.free_bytes {
+        memory.free_bytes = free;
+    }
+}
+
+pub fn load_counters() -> (usize, usize) {
+    fs::read_to_string("/proc/loadavg")
+        .ok()
+        .and_then(|text| parse_loadavg(&text))
+        .unwrap_or((0, 0))
+}
+
+pub fn proc_details(pid: u32) -> (Option<i32>, Option<usize>) {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok();
+    let status = fs::read_to_string(format!("/proc/{pid}/status")).ok();
+    (
+        stat.as_deref().and_then(parse_stat_nice),
+        status.as_deref().and_then(parse_status_threads),
+    )
+}
+
+fn split_numbered<'a>(name: &'a str, prefix: &str) -> Option<(u32, &'a str)> {
+    let rest = name.strip_prefix(prefix)?;
+    let end = rest.find(|c: char| !c.is_ascii_digit())?;
+    if end == 0 {
+        return None;
+    }
+    let index = rest[..end].parse().ok()?;
+    Some((index, &rest[end..]))
+}
+
+fn sensor_value(kind: SensorKind, raw: f64) -> Option<f64> {
+    let value = match kind {
+        SensorKind::Temperature => raw / 1000.0,
+        SensorKind::Fan => raw,
+        SensorKind::Voltage => raw / 1000.0,
+        SensorKind::Power => raw / 1_000_000.0,
+        SensorKind::Current => raw / 1000.0,
+        _ => return None,
+    };
+    let ok = match kind {
+        SensorKind::Temperature => (-40.0..=250.0).contains(&value),
+        SensorKind::Fan => (0.0..=50_000.0).contains(&value) && value > 0.0,
+        SensorKind::Voltage => (0.0..=30.0).contains(&value),
+        SensorKind::Power => (0.0..=5_000.0).contains(&value),
+        SensorKind::Current => (0.0..=1_000.0).contains(&value),
+        _ => false,
+    };
+    ok.then_some(value)
+}
+
+fn scaled_limit(kind: SensorKind, path: impl AsRef<Path>) -> Option<f64> {
+    let raw = read_f64(path)?;
+    match kind {
+        SensorKind::Temperature => Some(raw / 1000.0),
+        SensorKind::Fan => Some(raw),
+        SensorKind::Voltage => Some(raw / 1000.0),
+        SensorKind::Power => Some(raw / 1_000_000.0),
+        SensorKind::Current => Some(raw / 1000.0),
+        _ => None,
+    }
+}
+
+pub fn parse_hwmon_dir(dir: &Path) -> Vec<Sensor> {
+    let source = read_trim(dir.join("name")).unwrap_or_else(|| {
+        dir.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "hwmon".to_string())
+    });
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
+        .collect();
+    names.sort();
+    let mut sensors = Vec::new();
+    const KINDS: [(SensorKind, &str); 5] = [
+        (SensorKind::Temperature, "temp"),
+        (SensorKind::Fan, "fan"),
+        (SensorKind::Voltage, "in"),
+        (SensorKind::Power, "power"),
+        (SensorKind::Current, "curr"),
+    ];
+    for name in &names {
+        for (kind, prefix) in KINDS {
+            let Some((index, suffix)) = split_numbered(name, prefix) else {
+                continue;
+            };
+            if suffix != "_input" {
+                continue;
+            }
+            let Some(raw) = read_f64(dir.join(name)) else {
+                continue;
+            };
+            let Some(value) = sensor_value(kind, raw) else {
+                continue;
+            };
+            let label = read_trim(dir.join(format!("{prefix}{index}_label")))
+                .or_else(|| read_trim(dir.join(format!("{prefix}{index}_name"))))
+                .unwrap_or_else(|| format!("{source} {prefix}{index}"));
+            sensors.push(Sensor {
+                id: format!("{source}:{prefix}{index}"),
+                label,
+                kind,
+                value,
+                unit: kind.default_unit().to_string(),
+                min: scaled_limit(kind, dir.join(format!("{prefix}{index}_min"))),
+                max: scaled_limit(kind, dir.join(format!("{prefix}{index}_max"))),
+                critical: scaled_limit(kind, dir.join(format!("{prefix}{index}_crit"))),
+                source: format!("hwmon:{source}"),
+            });
+        }
+    }
+    sensors
+}
+
+fn sensor_rank(kind: SensorKind) -> u8 {
+    match kind {
+        SensorKind::Temperature => 0,
+        SensorKind::Fan => 1,
+        SensorKind::Power => 2,
+        SensorKind::Voltage => 3,
+        SensorKind::Current => 4,
+        _ => 5,
+    }
+}
+
+fn collect_hwmon_sensors() -> Vec<Sensor> {
+    let mut sensors = Vec::new();
+    if let Ok(entries) = fs::read_dir("/sys/class/hwmon") {
+        for entry in entries.flatten() {
+            // /sys/class/hwmon/* are symlinks, so file_type().is_dir() is false.
+            // parse_hwmon_dir returns an empty vec for non-directories.
+            sensors.extend(parse_hwmon_dir(&entry.path()));
+        }
+    }
+    sensors.sort_by(|a, b| {
+        sensor_rank(a.kind)
+            .cmp(&sensor_rank(b.kind))
+            .then_with(|| a.source.cmp(&b.source))
+            .then_with(|| a.label.cmp(&b.label))
+    });
+    sensors
+}
+
+pub fn cpu_temperature(sensors: &[Sensor]) -> Option<f32> {
+    let is_cpu = |sensor: &Sensor| {
+        let label = sensor.label.to_lowercase();
+        label.contains("package")
+            || label.contains("tctl")
+            || label.contains("tdie")
+            || label.contains("cpu")
+            || sensor.source.contains("coretemp")
+            || sensor.source.contains("k10temp")
+            || sensor.source.contains("zenpower")
+            || sensor.source.contains("cpu")
+    };
+    sensors
+        .iter()
+        .filter(|sensor| sensor.kind == SensorKind::Temperature && is_cpu(sensor))
+        .map(|sensor| sensor.value as f32)
+        .fold(None, |acc: Option<f32>, value| {
+            Some(acc.map_or(value, |current| current.max(value)))
+        })
+}
+
+fn chassis_label(raw: &str) -> Option<String> {
+    let code: u32 = raw.parse().ok()?;
+    let label = match code {
+        1 => "Other",
+        2 => "Unknown",
+        3 => "Desktop",
+        4 => "Low profile desktop",
+        5 => "Pizza box",
+        6 => "Mini tower",
+        7 => "Tower",
+        8 => "Portable",
+        9 => "Laptop",
+        10 => "Notebook",
+        11 => "Hand held",
+        12 => "Docking station",
+        13 => "All in one",
+        14 => "Sub notebook",
+        15 => "Space-saving",
+        16 => "Lunch box",
+        17 => "Main server chassis",
+        23 => "Rack mount",
+        24 => "Sealed",
+        30 => "Tablet",
+        31 => "Convertible",
+        32 => "Detachable",
+        35 => "Mini PC",
+        _ => "Unknown chassis",
+    };
+    Some(format!("{label} ({code})"))
+}
+
+fn dmi(field: &str) -> Option<String> {
+    read_trim(format!("/sys/class/dmi/id/{field}"))
+}
+
+fn is_pseudo_block(name: &str) -> bool {
+    ["loop", "ram", "zram", "dm-", "nbd"]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+}
+
+fn block_kind(name: &str) -> &'static str {
+    if name.starts_with("nvme") {
+        "NVMe"
+    } else if name.starts_with("mmcblk") {
+        "eMMC"
+    } else if name.starts_with("sr") {
+        "Optical"
+    } else if name.starts_with("md") {
+        "RAID"
+    } else if name.starts_with("vd") {
+        "virtio"
+    } else if name.starts_with("xvd") {
+        "Xen"
+    } else {
+        "Disk"
+    }
+}
+
+pub fn collect_block_devices(root: &Path) -> Vec<BlockDevice> {
+    let Ok(entries) = fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut devices = Vec::new();
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        // /sys/block/* entries are symlinks; follow them before checking.
+        if !dir.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if is_pseudo_block(&name) {
+            continue;
+        }
+        let sectors = read_u64(dir.join("size")).unwrap_or(0);
+        if sectors == 0 {
+            continue;
+        }
+        devices.push(BlockDevice {
+            size_bytes: sectors.saturating_mul(512),
+            model: read_trim(dir.join("device/model"))
+                .or_else(|| read_trim(dir.join("device/name"))),
+            rotational: read_trim(dir.join("queue/rotational")).map(|value| value == "1"),
+            removable: read_trim(dir.join("removable"))
+                .map(|value| value == "1")
+                .unwrap_or(false),
+            kind: block_kind(&name).to_string(),
+            name,
+        });
+    }
+    devices.sort_by(|a, b| a.name.cmp(&b.name));
+    devices
+}
+
+fn battery_energy_wh(dir: &Path) -> Option<f64> {
+    if let Some(now) = read_u64(dir.join("energy_now")) {
+        return Some(now as f64 / 1_000_000.0);
+    }
+    let charge = read_u64(dir.join("charge_now"))? as f64;
+    let voltage = read_u64(dir.join("voltage_now"))? as f64;
+    Some(charge * voltage / 1e12)
+}
+
+fn battery_full_wh(dir: &Path) -> Option<f64> {
+    if let Some(full) = read_u64(dir.join("energy_full")) {
+        return Some(full as f64 / 1_000_000.0);
+    }
+    let charge = read_u64(dir.join("charge_full"))? as f64;
+    let voltage = read_u64(dir.join("voltage_now"))? as f64;
+    Some(charge * voltage / 1e12)
+}
+
+fn battery_power_w(dir: &Path) -> Option<f64> {
+    if let Some(power) = read_u64(dir.join("power_now")) {
+        return Some(power as f64 / 1_000_000.0);
+    }
+    let current = read_u64(dir.join("current_now"))? as f64;
+    let voltage = read_u64(dir.join("voltage_now"))? as f64;
+    Some(current * voltage / 1e12)
+}
+
+pub fn collect_batteries(root: &Path) -> Vec<BatteryInfo> {
+    let Ok(entries) = fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut batteries = Vec::new();
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        if read_trim(dir.join("type")).as_deref() != Some("Battery") {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let energy_now = battery_energy_wh(&dir);
+        let energy_full = battery_full_wh(&dir);
+        let capacity = read_u64(dir.join("capacity"))
+            .map(|value| value.min(100) as u8)
+            .or_else(|| match (energy_now, energy_full) {
+                (Some(now), Some(full)) if full > 0.0 => {
+                    Some(((now / full) * 100.0).round().clamp(0.0, 100.0) as u8)
+                }
+                _ => None,
+            });
+        batteries.push(BatteryInfo {
+            name,
+            status: read_trim(dir.join("status")).unwrap_or_else(|| "Unknown".into()),
+            capacity_percent: capacity,
+            power_now_w: battery_power_w(&dir),
+            energy_now_wh: energy_now,
+            energy_full_wh: energy_full,
+            manufacturer: read_trim(dir.join("manufacturer")),
+            model: read_trim(dir.join("model_name")),
+            cycle_count: read_u64(dir.join("cycle_count")).map(|value| value as u32),
+        });
+    }
+    batteries.sort_by(|a, b| a.name.cmp(&b.name));
+    batteries
+}
+
+pub fn parse_lspci(text: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for line in text.lines() {
+        let Some((address, rest)) = line.split_once(' ') else {
+            continue;
+        };
+        if !address.contains('.') {
+            continue;
+        }
+        let description = rest.trim();
+        // Newer lspci includes the PCI class id: "VGA compatible controller [0300]: ...".
+        let stripped = [
+            "VGA compatible controller",
+            "3D controller",
+            "Display controller",
+        ]
+        .iter()
+        .find_map(|class| description.strip_prefix(class))
+        .and_then(|tail| tail.split_once(": ").map(|(_, name)| name))
+        .unwrap_or(description);
+        let cleaned = stripped.to_string();
+        map.insert(address.to_string(), cleaned);
+    }
+    map
+}
+
+fn lspci_map() -> HashMap<String, String> {
+    Command::new("lspci")
+        .arg("-nn")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| parse_lspci(&String::from_utf8_lossy(&output.stdout)))
+        .unwrap_or_default()
+}
+
+fn collect_gpus() -> Vec<GpuInfo> {
+    let lspci = lspci_map();
+    let mut gpus = Vec::new();
+    let Ok(entries) = fs::read_dir("/sys/class/drm") else {
+        return gpus;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(number) = name.strip_prefix("card") else {
+            continue;
+        };
+        if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let device = entry.path().join("device");
+        if !device.exists() {
+            continue;
+        }
+        let uevent = fs::read_to_string(device.join("uevent")).unwrap_or_default();
+        let mut driver = None;
+        for line in uevent.lines() {
+            if let Some(value) = line.strip_prefix("DRIVER=") {
+                driver = Some(value.to_string());
+            }
+        }
+        let pci_address = fs::canonicalize(&device).ok().and_then(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        });
+        // lspci prints "00:02.0"; sysfs canonical paths use "0000:00:02.0".
+        let short = pci_address
+            .as_deref()
+            .and_then(|address| address.split_once(':').map(|(_, tail)| tail.to_string()));
+        let vendor_id = read_trim(device.join("vendor"));
+        let device_id = read_trim(device.join("device"));
+        let display = short
+            .as_ref()
+            .and_then(|short| lspci.get(short))
+            .cloned()
+            .unwrap_or_else(|| {
+                format!(
+                    "GPU {}:{}",
+                    vendor_id.as_deref().unwrap_or("?"),
+                    device_id.as_deref().unwrap_or("?")
+                )
+            });
+        gpus.push(GpuInfo {
+            name: display,
+            vendor_id,
+            device_id,
+            driver,
+            pci_address,
+        });
+    }
+    gpus.sort_by(|a, b| a.pci_address.cmp(&b.pci_address));
+    gpus
+}
+
+pub fn collect_hardware() -> HardwareInfo {
+    let mut hardware = HardwareInfo {
+        product: dmi("product_name"),
+        vendor: dmi("sys_vendor"),
+        board: dmi("board_name"),
+        board_vendor: dmi("board_vendor"),
+        bios_vendor: dmi("bios_vendor"),
+        bios_version: dmi("bios_version"),
+        bios_date: dmi("bios_date"),
+        chassis: dmi("chassis_type").and_then(|value| chassis_label(&value)),
+        ..Default::default()
+    };
+    hardware.gpus = collect_gpus();
+    hardware.block_devices = collect_block_devices(Path::new("/sys/block"));
+    hardware.batteries = collect_batteries(Path::new("/sys/class/power_supply"));
+    hardware
+}
+
+pub fn refresh_batteries(hardware: &mut HardwareInfo) {
+    hardware.batteries = collect_batteries(Path::new("/sys/class/power_supply"));
+}
+
+fn systemctl(scope: ServiceScope, args: &[&str]) -> std::result::Result<String, String> {
+    let mut command = Command::new("systemctl");
+    if scope == ServiceScope::User {
+        command.arg("--user");
+    }
+    let output = command
+        .args(args)
+        .output()
+        .map_err(|error| format!("cannot run systemctl: {error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!("systemctl exited with {}", output.status)
+        } else {
+            stderr
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+pub fn parse_systemctl_units(text: &str, scope: ServiceScope) -> Vec<ServiceInfo> {
+    let mut services = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let line = line
+            .strip_prefix('●')
+            .or_else(|| line.strip_prefix('*'))
+            .unwrap_or(line)
+            .trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut fields = line.split_whitespace();
+        let Some(unit) = fields.next() else {
+            continue;
+        };
+        let Some(name) = unit.strip_suffix(".service") else {
+            continue;
+        };
+        let load_state = fields.next().unwrap_or_default().to_string();
+        let active_state = fields.next().unwrap_or_default().to_string();
+        let sub_state = fields.next().unwrap_or_default().to_string();
+        let description = fields.collect::<Vec<_>>().join(" ");
+        services.push(ServiceInfo {
+            name: name.to_string(),
+            description,
+            load_state,
+            active_state,
+            sub_state,
+            unit_file_state: None,
+            scope,
+        });
+    }
+    services
+}
+
+pub fn parse_systemctl_unit_files(text: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for line in text.lines() {
+        let mut fields = line.split_whitespace();
+        let Some(unit) = fields.next() else {
+            continue;
+        };
+        let Some(state) = fields.next() else {
+            continue;
+        };
+        if let Some(name) = unit.strip_suffix(".service") {
+            map.insert(name.to_string(), state.to_string());
+        }
+    }
+    map
+}
+
+fn list_scope(scope: ServiceScope) -> std::result::Result<Vec<ServiceInfo>, String> {
+    let units = systemctl(
+        scope,
+        &[
+            "list-units",
+            "--type=service",
+            "--all",
+            "--no-pager",
+            "--no-legend",
+            "--plain",
+        ],
+    )?;
+    let mut services = parse_systemctl_units(&units, scope);
+    if let Ok(files) = systemctl(
+        scope,
+        &[
+            "list-unit-files",
+            "--type=service",
+            "--no-pager",
+            "--no-legend",
+            "--plain",
+        ],
+    ) {
+        let states = parse_systemctl_unit_files(&files);
+        for service in &mut services {
+            service.unit_file_state = states.get(&service.name).cloned();
+        }
+    }
+    Ok(services)
+}
+
+pub fn collect_services(
+    cache: &mut Option<ServiceCache>,
+    ttl: Duration,
+) -> (Vec<ServiceInfo>, Vec<String>) {
+    if let Some(cached) = cache.as_ref() {
+        if cached.fetched_at.elapsed() < ttl {
+            return (cached.items.clone(), Vec::new());
+        }
+    }
+    let mut items = Vec::new();
+    let mut errors = Vec::new();
+    for scope in [ServiceScope::System, ServiceScope::User] {
+        match list_scope(scope) {
+            Ok(mut services) => items.append(&mut services),
+            Err(error) => errors.push(error),
+        }
+    }
+    if items.is_empty() {
+        let warning = errors
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "systemctl returned no services".to_string());
+        *cache = Some(ServiceCache {
+            fetched_at: Instant::now(),
+            items: Vec::new(),
+        });
+        return (Vec::new(), vec![warning]);
+    }
+    util::sort_services(&mut items);
+    *cache = Some(ServiceCache {
+        fetched_at: Instant::now(),
+        items: items.clone(),
+    });
+    (items, Vec::new())
+}
+
+fn validate_sysctl_key(key: &str) -> Result<()> {
+    if key.is_empty()
+        || key.starts_with('.')
+        || key.ends_with('.')
+        || key.contains("..")
+        || key.contains('/')
+        || !key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
+    {
+        return Err(Error::invalid(format!("invalid sysctl key: {key}")));
+    }
+    Ok(())
+}
+
+fn sysctl_path(root: &Path, key: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    for part in key.split('.') {
+        path.push(part);
+    }
+    path
+}
+
+pub fn sysctl_read_at(root: &Path, key: &str) -> Result<String> {
+    validate_sysctl_key(key)?;
+    let path = sysctl_path(root, key);
+    fs::read_to_string(&path)
+        .map(|value| value.trim_end().to_string())
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => Error::NotFound(format!("sysctl {key}")),
+            std::io::ErrorKind::PermissionDenied => {
+                Error::Command(format!("reading {key} requires higher privileges"))
+            }
+            _ => Error::Io(error),
+        })
+}
+
+pub fn sysctl_write_at(root: &Path, key: &str, value: &str) -> Result<()> {
+    validate_sysctl_key(key)?;
+    if value.contains(['\n', '\r', '\0']) {
+        return Err(Error::invalid(
+            "sysctl values cannot contain newlines or NUL",
+        ));
+    }
+    let path = sysctl_path(root, key);
+    fs::write(&path, format!("{value}\n")).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::PermissionDenied {
+            Error::Command(format!("writing {key} requires root"))
+        } else {
+            Error::Io(error)
+        }
+    })
+}
+
+pub fn sysctl_read(key: &str) -> Result<String> {
+    sysctl_read_at(Path::new("/proc/sys"), key)
+}
+
+pub fn sysctl_write(key: &str, value: &str) -> Result<()> {
+    sysctl_write_at(Path::new("/proc/sys"), key, value)
+}
+
+pub fn sysctl_list_at(root: &Path, prefix: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), String::new())];
+    while let Some((dir, key_prefix)) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let key = if key_prefix.is_empty() {
+                name
+            } else {
+                format!("{key_prefix}.{name}")
+            };
+            if file_type.is_dir() {
+                stack.push((entry.path(), key));
+            } else if prefix.is_empty() || key.starts_with(prefix) {
+                if let Ok(value) = fs::read_to_string(entry.path()) {
+                    out.push((key, value.trim_end().to_string()));
+                }
+            }
+            if out.len() >= 10_000 {
+                break;
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+pub fn sysctl_list(prefix: &str) -> Vec<(String, String)> {
+    sysctl_list_at(Path::new("/proc/sys"), prefix)
+}
+
+pub fn collect_sensors(_components: &mut Option<Components>) -> Vec<Sensor> {
+    collect_hwmon_sensors()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rtop-linux-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn os_release_parsing() {
+        let text = r#"
+NAME="Arch Linux"
+ID=arch
+PRETTY_NAME="Arch Linux"
+VERSION_ID=rolling
+"#;
+        let release = parse_os_release(text);
+        assert_eq!(release.id.as_deref(), Some("arch"));
+        assert_eq!(release.pretty_name.as_deref(), Some("Arch Linux"));
+    }
+
+    #[test]
+    fn meminfo_parsing_in_bytes() {
+        let text = r#"
+MemTotal:       16384000 kB
+MemFree:         2048000 kB
+MemAvailable:   12288000 kB
+Buffers:          512000 kB
+Cached:          4096000 kB
+SReclaimable:     512000 kB
+SwapTotal:       8192000 kB
+"#;
+        let details = parse_meminfo(text);
+        assert_eq!(details.total_bytes, Some(16_384_000 * 1024));
+        assert_eq!(details.available_bytes, Some(12_288_000 * 1024));
+        assert_eq!(details.buffers_bytes, Some(512_000 * 1024));
+        assert_eq!(details.cached_bytes, Some(4_608_000 * 1024));
+        assert_eq!(
+            parse_meminfo("garbage"),
+            MemDetails {
+                cached_bytes: Some(0),
+                ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn loadavg_counters() {
+        assert_eq!(parse_loadavg("0.52 0.58 0.59 1/1234 5678"), Some((1, 1234)));
+        assert_eq!(parse_loadavg("0.00 0.00 0.00 0/0 1"), Some((0, 0)));
+        assert_eq!(parse_loadavg("bad"), None);
+    }
+
+    #[test]
+    fn process_stat_parsing_handles_parentheses() {
+        let stat = "123 (weird ) name) S 1 123 123 0 -1 4194560 100 0 0 0 10 20 0 0 20 5 4 0 1000 12345 678 18446744073709551615";
+        assert_eq!(parse_stat_nice(stat), Some(5));
+        assert_eq!(parse_stat_nice("nope"), None);
+    }
+
+    #[test]
+    fn status_threads_parsing() {
+        let status = "Name:\tfirefox\nState:\tS (sleeping)\nThreads:\t42\n";
+        assert_eq!(parse_status_threads(status), Some(42));
+        assert_eq!(parse_status_threads("Threads:\tnope"), None);
+    }
+
+    #[test]
+    fn cpuinfo_model() {
+        let text = "processor\t: 0\nmodel name\t: AMD Ryzen 9 7950X 16-Core Processor\n";
+        assert_eq!(
+            parse_cpuinfo_model(text).as_deref(),
+            Some("AMD Ryzen 9 7950X 16-Core Processor")
+        );
+        assert_eq!(parse_cpuinfo_model("vendor_id : GenuineIntel"), None);
+    }
+
+    #[test]
+    fn hwmon_sensors_are_parsed_and_scaled() {
+        let root = temp_dir("hwmon");
+        let dir = root.join("hwmon0");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("name"), "coretemp\n").unwrap();
+        fs::write(dir.join("temp1_label"), "Package id 0\n").unwrap();
+        fs::write(dir.join("temp1_input"), "45000\n").unwrap();
+        fs::write(dir.join("temp1_max"), "100000\n").unwrap();
+        fs::write(dir.join("temp1_crit"), "105000\n").unwrap();
+        fs::write(dir.join("fan1_input"), "1200\n").unwrap();
+        fs::write(dir.join("in0_input"), "1200\n").unwrap();
+        fs::write(dir.join("power1_input"), "15000000\n").unwrap();
+        fs::write(dir.join("temp2_input"), "-273000\n").unwrap();
+        let sensors = parse_hwmon_dir(&dir);
+        assert_eq!(sensors.len(), 4, "{sensors:?}");
+        let temp = sensors
+            .iter()
+            .find(|sensor| sensor.kind == SensorKind::Temperature)
+            .unwrap();
+        assert_eq!(temp.label, "Package id 0");
+        assert!((temp.value - 45.0).abs() < f64::EPSILON);
+        assert_eq!(temp.max, Some(100.0));
+        assert_eq!(temp.critical, Some(105.0));
+        assert_eq!(temp.unit, "°C");
+        assert_eq!(
+            sensors
+                .iter()
+                .find(|sensor| sensor.kind == SensorKind::Fan)
+                .unwrap()
+                .value,
+            1200.0
+        );
+        assert!(
+            (sensors
+                .iter()
+                .find(|sensor| sensor.kind == SensorKind::Voltage)
+                .unwrap()
+                .value
+                - 1.2)
+                .abs()
+                < 1e-9
+        );
+        assert_eq!(
+            sensors
+                .iter()
+                .find(|sensor| sensor.kind == SensorKind::Power)
+                .unwrap()
+                .value,
+            15.0
+        );
+        assert_eq!(cpu_temperature(&sensors), Some(45.0));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn batteries_are_parsed() {
+        let root = temp_dir("battery");
+        let dir = root.join("BAT0");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("type"), "Battery\n").unwrap();
+        fs::write(dir.join("status"), "Discharging\n").unwrap();
+        fs::write(dir.join("capacity"), "73\n").unwrap();
+        fs::write(dir.join("power_now"), "12500000\n").unwrap();
+        fs::write(dir.join("energy_now"), "45000000\n").unwrap();
+        fs::write(dir.join("energy_full"), "60000000\n").unwrap();
+        fs::write(dir.join("manufacturer"), "LGC\n").unwrap();
+        fs::write(dir.join("model_name"), "5B10W\n").unwrap();
+        fs::write(dir.join("cycle_count"), "120\n").unwrap();
+        let batteries = collect_batteries(&root);
+        assert_eq!(batteries.len(), 1);
+        let battery = &batteries[0];
+        assert_eq!(battery.capacity_percent, Some(73));
+        assert_eq!(battery.power_now_w, Some(12.5));
+        assert_eq!(battery.energy_now_wh, Some(45.0));
+        assert_eq!(battery.cycle_count, Some(120));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn block_devices_skip_pseudo_and_scale() {
+        let root = temp_dir("block");
+        let nvme = root.join("nvme0n1");
+        fs::create_dir_all(nvme.join("queue")).unwrap();
+        fs::create_dir_all(nvme.join("device")).unwrap();
+        fs::write(nvme.join("size"), "2000000\n").unwrap();
+        fs::write(nvme.join("queue/rotational"), "0\n").unwrap();
+        fs::write(nvme.join("device/model"), "Samsung SSD 990 PRO\n").unwrap();
+        let loop_device = root.join("loop0");
+        fs::create_dir_all(&loop_device).unwrap();
+        fs::write(loop_device.join("size"), "1000\n").unwrap();
+        let devices = collect_block_devices(&root);
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].name, "nvme0n1");
+        assert_eq!(devices[0].size_bytes, 1_024_000_000);
+        assert_eq!(devices[0].rotational, Some(false));
+        assert_eq!(devices[0].model.as_deref(), Some("Samsung SSD 990 PRO"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn systemctl_parsing() {
+        let text = r#"
+  accounts-daemon.service     loaded active running Accounts Service
+  alsa-restore.service        loaded active exited  Save/Restore Sound Card State
+● auditd.service              loaded failed failed  Audit daemon
+  dbus.service                loaded active running D-Bus System Message Bus
+"#;
+        let services = parse_systemctl_units(text, ServiceScope::System);
+        assert_eq!(services.len(), 4);
+        assert_eq!(services[0].name, "accounts-daemon");
+        assert_eq!(services[0].description, "Accounts Service");
+        assert_eq!(services[2].active_state, "failed");
+        assert_eq!(services[3].description, "D-Bus System Message Bus");
+        let files = parse_systemctl_unit_files(
+            "accounts-daemon.service enabled enabled\ndbus.service static -\n",
+        );
+        assert_eq!(
+            files.get("accounts-daemon").map(String::as_str),
+            Some("enabled")
+        );
+        assert_eq!(files.get("dbus").map(String::as_str), Some("static"));
+    }
+
+    #[test]
+    fn lspci_parsing_strips_class_prefix() {
+        let text = "01:00.0 VGA compatible controller: NVIDIA Corporation GB202 [GeForce RTX 5090] [10de:2901] (rev a1)\n\
+                    00:1f.3 Audio device: Intel Corporation Raptor Lake High Definition Audio Controller [8086:7a50] (rev 11)\n";
+        let map = parse_lspci(text);
+        assert_eq!(
+            map.get("01:00.0").map(String::as_str),
+            Some("NVIDIA Corporation GB202 [GeForce RTX 5090] [10de:2901] (rev a1)")
+        );
+        assert!(map.get("00:1f.3").unwrap().contains("Audio device"));
+        let gpu = "00:02.0 VGA compatible controller [0300]: Intel Corporation Meteor Lake-P [Intel Arc Graphics] [8086:7d55] (rev 08)";
+        assert_eq!(
+            parse_lspci(gpu).get("00:02.0").map(String::as_str),
+            Some("Intel Corporation Meteor Lake-P [Intel Arc Graphics] [8086:7d55] (rev 08)")
+        );
+    }
+
+    #[test]
+    fn sysctl_read_write_list_and_validation() {
+        let root = temp_dir("sysctl");
+        fs::create_dir_all(root.join("kernel")).unwrap();
+        fs::create_dir_all(root.join("vm")).unwrap();
+        fs::write(root.join("kernel/hostname"), "arch\n").unwrap();
+        fs::write(root.join("vm/swappiness"), "60\n").unwrap();
+        assert_eq!(sysctl_read_at(&root, "kernel.hostname").unwrap(), "arch");
+        sysctl_write_at(&root, "vm.swappiness", "10").unwrap();
+        assert_eq!(sysctl_read_at(&root, "vm.swappiness").unwrap(), "10");
+        let listed = sysctl_list_at(&root, "vm.");
+        assert_eq!(
+            listed,
+            vec![("vm.swappiness".to_string(), "10".to_string())]
+        );
+        assert!(sysctl_read_at(&root, "../etc/passwd").is_err());
+        assert!(sysctl_read_at(&root, "..").is_err());
+        assert!(sysctl_write_at(&root, "vm.swappiness", "10\n20").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn chassis_labels_are_human() {
+        assert_eq!(chassis_label("10").as_deref(), Some("Notebook (10)"));
+        assert_eq!(chassis_label("oops"), None);
+    }
+}
