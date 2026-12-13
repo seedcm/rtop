@@ -158,10 +158,10 @@ fn frequency_limits() -> Option<(u64, u64)> {
 }
 
 pub fn apply_cpu(cpu: &mut CpuInfo) {
-    if cpu.model.is_empty() {
-        if let Some(model) = cpu_model() {
-            cpu.model = model;
-        }
+    if cpu.model.is_empty()
+        && let Some(model) = cpu_model()
+    {
+        cpu.model = model;
     }
     if let Some((min, max)) = frequency_limits() {
         cpu.min_frequency_mhz = Some(min);
@@ -175,10 +175,10 @@ pub fn apply_memory(memory: &mut MemoryInfo) {
         return;
     };
     let details = parse_meminfo(&text);
-    if memory.total_bytes == 0 {
-        if let Some(total) = details.total_bytes {
-            memory.total_bytes = total;
-        }
+    if memory.total_bytes == 0
+        && let Some(total) = details.total_bytes
+    {
+        memory.total_bytes = total;
     }
     memory.cached_bytes = details.cached_bytes;
     memory.buffers_bytes = details.buffers_bytes;
@@ -738,10 +738,10 @@ pub fn collect_services(
     cache: &mut Option<ServiceCache>,
     ttl: Duration,
 ) -> (Vec<ServiceInfo>, Vec<String>) {
-    if let Some(cached) = cache.as_ref() {
-        if cached.fetched_at.elapsed() < ttl {
-            return (cached.items.clone(), Vec::new());
-        }
+    if let Some(cached) = cache.as_ref()
+        && cached.fetched_at.elapsed() < ttl
+    {
+        return (cached.items.clone(), Vec::new());
     }
     let mut items = Vec::new();
     let mut errors = Vec::new();
@@ -851,10 +851,10 @@ pub fn sysctl_list_at(root: &Path, prefix: &str) -> Vec<(String, String)> {
             };
             if file_type.is_dir() {
                 stack.push((entry.path(), key));
-            } else if prefix.is_empty() || key.starts_with(prefix) {
-                if let Ok(value) = fs::read_to_string(entry.path()) {
-                    out.push((key, value.trim_end().to_string()));
-                }
+            } else if (prefix.is_empty() || key.starts_with(prefix))
+                && let Ok(value) = fs::read_to_string(entry.path())
+            {
+                out.push((key, value.trim_end().to_string()));
             }
             if out.len() >= 10_000 {
                 break;

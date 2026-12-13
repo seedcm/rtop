@@ -1,1 +1,3759 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>rtop dashboard</title></head><body>rtop dashboard loading…</body></html>
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#070b11" id="themeColor">
+<title>rtop · 系统监控</title>
+<style>
+:root{
+  color-scheme:dark;
+  --sans:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;
+  --bg:#070b11;
+  --bg-glow-1:rgba(60,140,255,.13);
+  --bg-glow-2:rgba(45,210,170,.07);
+  --panel:#0e1520;
+  --panel-2:#111b28;
+  --panel-3:#162333;
+  --line:#203044;
+  --line-strong:#30445c;
+  --text:#e8eef6;
+  --muted:#91a2b8;
+  --faint:#65778d;
+  --accent:#4fc3f7;
+  --accent-2:#7aa2ff;
+  --accent-ink:#04121a;
+  --purple:#b18cff;
+  --ok:#3ddc97;
+  --warn:#f7b955;
+  --bad:#ff6b7a;
+  --chip:rgba(255,255,255,.035);
+  --ring-track:#1b2a3c;
+  --shadow:0 20px 44px -28px rgba(0,0,0,.85);
+  --radius:14px;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#f2f5f9;
+  --bg-glow-1:rgba(40,120,255,.11);
+  --bg-glow-2:rgba(0,170,130,.08);
+  --panel:#ffffff;
+  --panel-2:#f8fafd;
+  --panel-3:#eef3f9;
+  --line:#dbe3ee;
+  --line-strong:#c4d2e3;
+  --text:#0f1a27;
+  --muted:#58697d;
+  --faint:#79899d;
+  --accent:#0a7fc2;
+  --accent-2:#3b6fe0;
+  --accent-ink:#ffffff;
+  --purple:#7b5cd6;
+  --ok:#0f9f6e;
+  --warn:#b77900;
+  --bad:#d92d45;
+  --chip:rgba(15,26,39,.035);
+  --ring-track:#e4ebf4;
+  --shadow:0 18px 36px -28px rgba(30,60,100,.42);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{min-height:100%;scrollbar-color:var(--line-strong) transparent}
+body{
+  margin:0;min-height:100vh;color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.5;
+  background:
+    radial-gradient(1100px 620px at 8% -12%,var(--bg-glow-1),transparent 62%),
+    radial-gradient(900px 520px at 100% 0,var(--bg-glow-2),transparent 58%),
+    var(--bg);
+  background-attachment:fixed;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+*{scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:99px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-track{background:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a{color:var(--accent)}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-2px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted)}
+.app{max-width:2400px;margin:0 auto;padding:clamp(12px,1.5vw,26px) clamp(12px,2vw,34px) 0;display:flex;flex-direction:column;min-height:100vh}
+main{flex:1}
+
+.topbar{
+  position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;
+  padding:15px clamp(14px,1.7vw,24px);border:1px solid var(--line);border-radius:18px;
+  background:linear-gradient(158deg,var(--panel-2),var(--panel));box-shadow:var(--shadow);
+  overflow:hidden;
+}
+.topbar::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,var(--accent),transparent);opacity:.45}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.brand-mark{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;color:var(--accent-ink);background:linear-gradient(135deg,var(--accent),var(--accent-2));box-shadow:0 0 28px -8px var(--accent);flex:none}
+.brand-mark .icon{width:23px;height:23px;stroke-width:2.2}
+.wordmark{font-size:23px;font-weight:750;letter-spacing:-.035em;line-height:1.1}
+.wordmark em{font-style:normal;color:var(--accent)}
+.brand-sub{font-size:10px;color:var(--muted);letter-spacing:.14em;text-transform:uppercase;margin-top:1px}
+.host{flex:1 1 280px;min-width:0}
+.host-line{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}
+.host-name{font-size:17px;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
+.host-user{font-size:11.5px;color:var(--muted);font-family:var(--mono);white-space:nowrap}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;min-width:0}
+.chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 8px;border:1px solid var(--line);border-radius:999px;background:var(--chip);color:var(--muted);font-size:10.5px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip.accent{color:var(--accent)}
+.chip.ok{color:var(--ok)}
+.chip.warn{color:var(--warn)}
+.chip.bad{color:var(--bad)}
+.header-right{display:flex;align-items:center;gap:16px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+.status{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:var(--chip);font-size:11.5px;font-weight:650;white-space:nowrap}
+.status-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.status-live{color:var(--ok)}
+.status-live .status-dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.status-paused{color:var(--warn)}
+.status-paused .status-dot{background:var(--warn)}
+.status-error{color:var(--bad)}
+.status-error .status-dot{background:var(--bad);box-shadow:0 0 8px var(--bad)}
+.status-auth{color:var(--warn)}
+.status-auth .status-dot{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+.status-loading{color:var(--accent)}
+.status-loading .status-dot{background:var(--accent);animation:pulse 1.2s ease-in-out infinite}
+.clock-block{text-align:right;line-height:1.25}
+.clock{font-family:var(--mono);font-size:18px;font-weight:600;letter-spacing:.03em;font-variant-numeric:tabular-nums}
+.uptime{font-size:10.5px;color:var(--muted);white-space:nowrap}
+.updated{font-size:10px;color:var(--faint);white-space:nowrap}
+
+.toolbar{flex:1 0 100%;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:11px}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  min-height:32px;padding:6px 11px;border:1px solid var(--line);border-radius:9px;
+  background:linear-gradient(180deg,var(--panel-3),var(--panel-2));color:var(--text);
+  font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap;
+  transition:border-color .15s,background .15s,transform .15s,color .15s;
+}
+.btn:hover:not(:disabled){border-color:var(--line-strong);background:var(--panel-3);transform:translateY(-1px)}
+.btn:active:not(:disabled){transform:translateY(0)}
+.btn:disabled{opacity:.45}
+.btn .icon{width:14px;height:14px}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:var(--accent-ink);font-weight:700}
+.btn.primary:hover:not(:disabled){background:linear-gradient(135deg,var(--accent),var(--accent-2));filter:brightness(1.06)}
+.btn.danger{color:var(--bad);border-color:var(--line)}
+.btn.danger.solid{color:#fff;background:linear-gradient(135deg,var(--bad),#d84558);border-color:transparent}
+.btn.ghost{background:transparent}
+.btn.small{min-height:26px;padding:3px 8px;border-radius:7px;font-size:10.5px;font-weight:600}
+.btn.small .icon{width:12px;height:12px}
+.btn[data-busy="true"] .icon{animation:spin .9s linear infinite}
+.btn-label{display:inline}
+.control{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:10.5px;white-space:nowrap}
+.select{
+  height:32px;min-width:64px;padding:0 8px;border:1px solid var(--line);border-radius:8px;
+  background:var(--panel-2);color:var(--text);font-size:12px;font-family:var(--mono);outline:0;
+}
+.select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,195,247,.12)}
+.lang-label{font-family:var(--mono);font-size:11px;letter-spacing:.02em}
+
+.tabs{
+  display:flex;gap:4px;margin:14px 0;padding:5px;border:1px solid var(--line);border-radius:12px;
+  background:linear-gradient(180deg,var(--panel),var(--panel-2));overflow-x:auto;scrollbar-width:none;
+  position:sticky;top:8px;z-index:30;backdrop-filter:blur(14px);
+}
+.tabs::-webkit-scrollbar{display:none}
+.tab{display:inline-flex;align-items:center;gap:7px;padding:8px 13px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:12.5px;font-weight:600;white-space:nowrap;transition:color .15s,background .15s}
+.tab .icon{width:15px;height:15px}
+.tab:hover{color:var(--text);background:var(--chip)}
+.tab[aria-selected="true"]{color:var(--text);background:linear-gradient(180deg,var(--panel-3),var(--panel-2));box-shadow:inset 0 0 0 1px var(--line),0 2px 8px -4px rgba(0,0,0,.4)}
+.tab[aria-selected="true"] .icon{color:var(--accent)}
+.tab-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 6px;border-radius:999px;background:var(--chip);border:1px solid var(--line);color:var(--muted);font-family:var(--mono);font-size:10px;font-weight:600}
+.tab[aria-selected="true"] .tab-badge{color:var(--accent);border-color:var(--line-strong)}
+
+.boot{display:grid;place-items:center;min-height:52vh;padding:20px 0}
+.boot-card{width:min(520px,100%);text-align:center;padding:clamp(26px,4vw,42px);border:1px solid var(--line);border-radius:18px;background:linear-gradient(160deg,var(--panel-2),var(--panel));box-shadow:var(--shadow)}
+.boot-card h1{font-size:18px;margin:0 0 7px;letter-spacing:-.01em}
+.boot-card p{font-size:12.5px;color:var(--muted);margin:0 0 16px;overflow-wrap:anywhere}
+.boot-card .btn{margin:0 auto}
+.spinner-lg{width:34px;height:34px;margin:0 auto 18px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:spin .9s linear infinite}
+.spinner-sm{display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .75s linear infinite;vertical-align:-1px;flex:none}
+
+.conn-banner{display:flex;align-items:center;gap:12px;padding:10px 14px;margin:0 0 14px;border:1px solid var(--line);border-radius:12px;background:var(--chip)}
+.conn-banner>.icon{color:var(--bad);width:18px;height:18px}
+.conn-banner.auth>.icon{color:var(--warn)}
+.conn-body{flex:1;min-width:0;font-size:12px}
+.conn-body strong{display:block;font-size:12.5px}
+.conn-detail{color:var(--muted);font-size:11.5px;overflow-wrap:anywhere}
+.warn-banner{display:flex;gap:11px;padding:11px 14px;margin:0 0 14px;border:1px solid rgba(247,185,85,.32);border-radius:12px;background:rgba(247,185,85,.075);color:var(--text)}
+.warn-banner>.icon{color:var(--warn);width:18px;height:18px;margin-top:1px}
+.warn-body{min-width:0}
+.warn-body strong{font-size:12.5px}
+.warn-body ul{margin:4px 0 0;padding-left:16px;color:var(--muted);font-size:11.5px}
+.warn-body li{overflow-wrap:anywhere}
+
+.overview-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.card{
+  position:relative;min-width:0;padding:16px;border:1px solid var(--line);border-radius:var(--radius);
+  background:linear-gradient(165deg,var(--panel-2),var(--panel));box-shadow:var(--shadow);
+}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;min-height:20px}
+.card-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650;letter-spacing:.01em;min-width:0}
+.card-title>.icon{color:var(--accent)}
+.card-title span{overflow-wrap:anywhere}
+.card-sub{color:var(--faint);font-size:10.5px;font-weight:500}
+.cpu-card,.mem-card,.perf-card{grid-column:span 4}
+.top-card{grid-column:span 7}
+.focus-card{grid-column:span 5}
+.host-card{grid-column:span 12}
+.ring-wrap{position:relative;width:min(100%,168px);aspect-ratio:1;margin:2px auto 14px}
+.ring{width:100%;height:100%;transform:rotate(-90deg);overflow:visible}
+.ring circle{fill:none;stroke-width:9}
+.ring-track{stroke:var(--ring-track)}
+.ring-value{stroke:var(--accent);stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .55s ease,stroke .3s ease}
+.ring-center{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.ring-center strong{font-family:var(--mono);font-size:clamp(23px,2vw,32px);font-weight:650;letter-spacing:-.05em;line-height:1;font-variant-numeric:tabular-nums}
+.ring-center span{font-size:9.5px;color:var(--muted);letter-spacing:.14em;text-transform:uppercase;margin-top:5px}
+.kv-list{display:grid;gap:0;margin:0}
+.kv-list>div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px dashed var(--line);font-size:11.5px}
+.kv-list dt{color:var(--muted);flex:none}
+.kv-list dd{margin:0;text-align:right;font-family:var(--mono);font-size:11px;overflow-wrap:anywhere;min-width:0}
+.mini-stats{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:2px 0 12px}
+.mini-stats>div{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--chip);font-size:10.5px}
+.mini-stats span{color:var(--muted);white-space:nowrap}
+.mini-stats strong{font-family:var(--mono);font-size:11px;font-weight:600;white-space:nowrap}
+.bar-block{margin-top:9px}
+.bar-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:10.5px;color:var(--muted);margin-bottom:5px}
+.bar-head strong{font-family:var(--mono);font-size:10.5px;color:var(--text);font-weight:600}
+.bar{height:6px;border-radius:999px;background:var(--ring-track);overflow:hidden}
+.bar-fill{height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .5s ease,background .3s}
+.bar-fill.ok{background:linear-gradient(90deg,var(--ok),#7be7c0)}
+.bar-fill.warn{background:linear-gradient(90deg,var(--warn),#ffd58a)}
+.bar-fill.bad{background:linear-gradient(90deg,var(--bad),#ff9aa6)}
+.spark-block{margin-bottom:10px}
+.spark-head{display:flex;justify-content:space-between;align-items:baseline;font-size:10.5px;color:var(--muted);margin-bottom:3px}
+.spark-head strong{font-family:var(--mono);font-size:11.5px;color:var(--text);font-weight:600}
+.spark{display:block;width:100%;height:58px;border-radius:7px;background:repeating-linear-gradient(to top,transparent 0,transparent calc(25% - 1px),var(--line) 25%);overflow:hidden}
+.spark-line{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round;transition:opacity .2s}
+.spark-fill{stroke:none;opacity:.15}
+.spark-line.cpu,.spark-dot.cpu{stroke:var(--accent)}
+.spark-fill.cpu{fill:var(--accent)}
+.spark-line.mem,.spark-dot.mem{stroke:var(--purple)}
+.spark-fill.mem{fill:var(--purple)}
+.spark-dot{stroke:none}
+.spark-dot.cpu{fill:var(--accent)}
+.spark-dot.mem{fill:var(--purple)}
+.load-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:13px}
+.load-box{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--chip)}
+.load-box span{display:block;font-size:9.5px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+.load-box strong{font-family:var(--mono);font-size:16px;font-weight:650;line-height:1.3}
+.load-meta{display:flex;gap:16px;margin-top:9px;font-size:10.5px;color:var(--muted)}
+.load-meta strong{font-family:var(--mono);color:var(--text);margin-left:4px;font-weight:600}
+.host-card .info-grid{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+
+.data-table{width:100%;border-collapse:collapse;font-size:12px}
+.data-table th{position:sticky;top:0;z-index:1;text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);background:var(--panel);color:var(--faint);font-size:9.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.data-table td{padding:8px 11px;border-bottom:1px solid var(--line);vertical-align:middle}
+.data-table tbody tr:last-child td{border-bottom:0}
+.data-table tbody tr:hover{background:var(--chip)}
+.data-table .num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.data-table th.num{text-align:right}
+.sort-btn{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:transparent;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit}
+.sort-btn:hover{color:var(--text)}
+.sort-mark{min-width:8px;color:var(--accent);font-family:var(--mono);font-size:10px;letter-spacing:0}
+.proc-table{min-width:860px}
+.proc-table tbody tr[data-pid]{cursor:pointer}
+.proc-table tbody tr[data-pid]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.proc-name{min-width:150px;max-width:330px}
+.proc-name strong{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.proc-name small{display:block;color:var(--faint);font-family:var(--mono);font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.table-card{padding:0;overflow:hidden}
+.table-wrap{overflow-x:auto;overscroll-behavior-x:contain}
+.compact{min-width:380px}
+.badge{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 7px;border:1px solid var(--line);border-radius:999px;background:var(--chip);color:var(--muted);font-size:10px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge.ok{color:var(--ok)}
+.badge.warn{color:var(--warn)}
+.badge.bad{color:var(--bad)}
+.badge.info{color:var(--accent)}
+.badge.purple{color:var(--purple)}
+.badge.mono{font-family:var(--mono);font-weight:500}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-align:center;min-height:118px;padding:24px 16px;border:1px dashed var(--line);border-radius:12px;background:var(--chip);color:var(--muted)}
+.empty .icon{width:25px;height:25px;color:var(--faint);margin-bottom:2px}
+.empty strong{font-size:12.5px;color:var(--text);font-weight:600}
+.empty p{max-width:360px;margin:0;font-size:11px;line-height:1.45}
+.empty .btn{margin-top:7px}
+.empty.card{border-style:dashed;box-shadow:none}
+.grid-empty{grid-column:1/-1}
+.data-table .empty{border:0;background:transparent;min-height:0;padding:24px 12px}
+.info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:1px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--line);margin:0}
+.info-item{min-width:0;padding:9px 11px;background:var(--panel)}
+.info-item dt{font-size:9.5px;color:var(--faint);letter-spacing:.08em;text-transform:uppercase;margin-bottom:2px}
+.info-item dd{margin:0;font-family:var(--mono);font-size:11.5px;overflow-wrap:anywhere}
+
+.section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:4px 0 11px}
+.section-head h2{display:flex;align-items:center;gap:8px;margin:0;font-size:15.5px;letter-spacing:-.01em}
+.section-head h2 .icon{color:var(--accent)}
+.section-sub{margin:3px 0 0;color:var(--muted);font-size:11px}
+.toolbar-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.search-box{display:flex;align-items:center;gap:7px;height:34px;min-width:min(310px,100%);padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel-2)}
+.search-box .icon{color:var(--faint);width:14px;height:14px}
+.search-box input{width:100%;min-width:0;border:0;outline:0;background:transparent;font-size:12px}
+.search-box input::placeholder{color:var(--faint)}
+.search-box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,195,247,.12)}
+.select-inline{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:10.5px;white-space:nowrap}
+.card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(285px,100%),1fr));gap:12px;margin-bottom:20px}
+.card-grid.tight{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px}
+.disk-card{padding:14px}
+.disk-head{display:flex;align-items:flex-start;justify-content:space-between;gap:9px;margin-bottom:6px}
+.disk-name{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:650;font-family:var(--mono);min-width:0;overflow-wrap:anywhere}
+.disk-name .icon{color:var(--accent)}
+.badge-row{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+.disk-meta{display:flex;flex-wrap:wrap;gap:5px 10px;color:var(--muted);font-size:10.5px;margin:4px 0 11px;font-family:var(--mono);overflow-wrap:anywhere}
+.stat-row{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:10.5px;color:var(--muted)}
+.stat-row strong{font-family:var(--mono);font-weight:600;color:var(--text);font-size:10.5px}
+.net-card{padding:14px}
+.net-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:7px}
+.net-name{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:13px;font-weight:650;min-width:0;overflow-wrap:anywhere}
+.net-name .icon{color:var(--accent)}
+.addr-list{display:flex;flex-wrap:wrap;gap:4px;margin:3px 0 10px}
+.addr{padding:1px 6px;border:1px solid var(--line);border-radius:5px;background:var(--chip);color:var(--muted);font-family:var(--mono);font-size:9.5px;overflow-wrap:anywhere}
+.rate-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:2px 0 9px}
+.rate-box{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--chip);min-width:0}
+.rate-box span{display:block;color:var(--muted);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase}
+.rate-box strong{display:block;font-family:var(--mono);font-size:14px;font-weight:600;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rate-box small{display:block;color:var(--faint);font-family:var(--mono);font-size:9.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.net-meta{display:flex;flex-wrap:wrap;gap:4px 10px;color:var(--faint);font-size:9.5px;font-family:var(--mono);overflow-wrap:anywhere}
+.net-meta .bad{color:var(--bad)}
+.sensor-group{margin-bottom:18px}
+.sensor-group h3{display:flex;align-items:center;gap:6px;margin:0 0 8px;color:var(--muted);font-size:10.5px;font-weight:650;letter-spacing:.1em;text-transform:uppercase}
+.sensor-group h3 .icon{width:14px;height:14px;color:var(--accent)}
+.sensor-card{padding:12px}
+.sensor-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.sensor-label{font-size:11.5px;font-weight:600;overflow-wrap:anywhere}
+.sensor-value{margin:7px 0 4px;font-family:var(--mono);font-size:21px;font-weight:650;line-height:1.05;letter-spacing:-.02em}
+.sensor-value small{margin-left:3px;font-size:10.5px;font-weight:500;color:var(--muted);letter-spacing:0}
+.sensor-value.warn{color:var(--warn)}
+.sensor-value.bad{color:var(--bad)}
+.sensor-limits{display:flex;flex-wrap:wrap;gap:3px 9px;margin-top:6px;color:var(--faint);font-family:var(--mono);font-size:9px}
+.sensor-card .bar-block{margin-top:7px}
+
+.hw-section{margin-bottom:22px}
+.hw-section>.section-head{margin-top:0}
+.gpu-card{padding:14px}
+.gpu-name{font-size:12.5px;font-weight:650;margin-bottom:9px;overflow-wrap:anywhere}
+.battery-card{padding:14px}
+.battery-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:7px}
+.battery-name{font-family:var(--mono);font-size:12.5px;font-weight:650;overflow-wrap:anywhere}
+.battery-cap{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px;font-size:10.5px;color:var(--muted)}
+.battery-cap strong{font-family:var(--mono);font-size:13px;color:var(--text)}
+.hw-table{min-width:720px}
+
+.footer{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;margin-top:24px;padding:16px 4px 22px;border-top:1px solid var(--line);color:var(--faint);font-size:10.5px}
+.footer strong{color:var(--muted);font-weight:600}
+.footer .mono{font-family:var(--mono)}
+.footer .spacer{flex:1}
+.footer .shortcuts{color:var(--faint);opacity:.85}
+
+.drawer-overlay{position:fixed;inset:0;z-index:75;background:rgba(2,7,13,.58);backdrop-filter:blur(2px);opacity:0;visibility:hidden;transition:opacity .22s}
+.drawer-overlay.open{opacity:1;visibility:visible}
+.drawer{
+  position:fixed;top:0;right:0;z-index:80;display:flex;flex-direction:column;width:min(470px,100vw);height:100dvh;
+  background:linear-gradient(180deg,var(--panel-2),var(--panel));border-left:1px solid var(--line);
+  box-shadow:-30px 0 70px -32px rgba(0,0,0,.8);transform:translateX(102%);visibility:hidden;transition:transform .26s ease,visibility .26s;
+}
+.drawer.open{transform:none;visibility:visible}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:15px 18px;border-bottom:1px solid var(--line)}
+.drawer-head h2{margin:0;font-size:15px}
+.drawer-body{flex:1;overflow-y:auto;padding:16px 18px 28px}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);flex:none}
+.icon-btn:hover{background:var(--chip);border-color:var(--line);color:var(--text)}
+.icon-btn .icon{width:16px;height:16px}
+.detail-hero{display:flex;align-items:center;gap:10px;margin-bottom:13px;min-width:0}
+.detail-hero .hero-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--chip);border:1px solid var(--line);color:var(--accent);flex:none}
+.detail-hero .hero-text{min-width:0}
+.detail-hero strong{display:block;font-size:14px;overflow-wrap:anywhere}
+.detail-hero small{display:block;color:var(--muted);font-family:var(--mono);font-size:10.5px}
+.detail-grid{display:grid;margin:0 0 16px;border-top:1px solid var(--line)}
+.detail-grid>div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:11.5px}
+.detail-grid dt{color:var(--muted)}
+.detail-grid dd{margin:0;font-family:var(--mono);font-size:11px;overflow-wrap:anywhere}
+.drawer-section-title{display:flex;align-items:center;gap:6px;margin:18px 0 8px;color:var(--muted);font-size:10px;font-weight:650;letter-spacing:.1em;text-transform:uppercase}
+.action-row{display:flex;flex-wrap:wrap;gap:6px}
+.nice-form{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.nice-input{width:88px;height:32px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);font-family:var(--mono);font-size:12px;outline:0}
+.nice-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,195,247,.12)}
+.hint{margin:5px 0 0;color:var(--faint);font-size:10.5px}
+.no-scroll{overflow:hidden}
+
+dialog.modal{
+  width:min(470px,calc(100vw - 26px));padding:0;border:1px solid var(--line);border-radius:16px;
+  background:linear-gradient(180deg,var(--panel-2),var(--panel));color:var(--text);
+  box-shadow:0 32px 90px -24px rgba(0,0,0,.85);
+}
+dialog.modal::backdrop{background:rgba(2,6,12,.66);backdrop-filter:blur(3px)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:15px 18px 0}
+.modal-head h2{margin:0;font-size:15px;letter-spacing:-.01em}
+.modal-body{padding:11px 18px 0}
+.modal-text{margin:4px 0 0;color:var(--muted);font-size:12.5px;line-height:1.55;overflow-wrap:anywhere}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;padding:16px 18px 18px;flex-wrap:wrap}
+.modal-label{display:block;margin:10px 0 5px;color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
+.modal-input{width:100%;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);font-family:var(--mono);font-size:12px;outline:0}
+.modal-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,195,247,.12)}
+.modal-error{margin:7px 0 0;color:var(--bad);font-size:11.5px;overflow-wrap:anywhere}
+.modal-hint{margin:7px 0 0;color:var(--faint);font-size:10.5px}
+.modal-note{margin:8px 0 0;color:var(--muted);font-size:11px;line-height:1.5}
+
+.toasts{position:fixed;right:clamp(12px,2vw,24px);bottom:clamp(12px,2vw,24px);z-index:120;display:flex;flex-direction:column;gap:8px;width:min(370px,calc(100vw - 24px));pointer-events:none}
+.toast{display:flex;align-items:flex-start;gap:8px;padding:10px 11px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(180deg,var(--panel-3),var(--panel-2));box-shadow:var(--shadow);font-size:12px;line-height:1.45;pointer-events:auto;animation:toastIn .2s ease;overflow-wrap:anywhere}
+.toast>.icon{width:17px;height:17px;margin-top:1px;flex:none}
+.toast.ok>.icon{color:var(--ok)}
+.toast.bad>.icon{color:var(--bad)}
+.toast.warn>.icon{color:var(--warn)}
+.toast.info>.icon{color:var(--accent)}
+.toast-text{flex:1;min-width:0}
+.toast-close{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--faint);flex:none}
+.toast-close:hover{background:var(--chip);color:var(--text)}
+.toast-close .icon{width:12px;height:12px}
+
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+@media(max-width:1180px){
+  .cpu-card,.mem-card{grid-column:span 6}
+  .perf-card,.top-card,.focus-card{grid-column:span 12}
+}
+@media(max-width:900px){
+  .toolbar{justify-content:flex-start}
+  .header-right{margin-left:0}
+  .brand{flex:0 0 auto}
+  .host{flex:1 1 240px}
+}
+@media(max-width:760px){
+  .app{padding:10px 10px 0}
+  .topbar{padding:12px;gap:11px 14px;border-radius:14px}
+  .brand-mark{width:36px;height:36px;border-radius:10px}
+  .brand-mark .icon{width:20px;height:20px}
+  .wordmark{font-size:20px}
+  .brand-sub{font-size:9px}
+  .host{order:3;flex-basis:100%}
+  .header-right{order:2;margin-left:auto;gap:10px;justify-content:flex-end}
+  .clock{font-size:15px}
+  .updated{display:none}
+  .toolbar{order:4;justify-content:flex-start;gap:6px}
+  .btn-label{display:none}
+  .btn{min-height:31px;padding:6px 9px}
+  .tabs{top:4px;margin:10px 0}
+  .tab{padding:7px 10px;font-size:12px}
+  .overview-grid{gap:10px}
+  .card{padding:13px}
+  .cpu-card,.mem-card{grid-column:span 12}
+  .section-head{align-items:flex-start;gap:8px}
+  .toolbar-inline{width:100%}
+  .search-box{flex:1 1 100%;min-width:0}
+  .select-inline{margin-left:auto}
+  .rate-box strong{font-size:12.5px}
+  .footer .shortcuts{display:none}
+  .drawer{width:100vw;border-left:0}
+}
+@media(max-width:460px){
+  .host-user{display:none}
+  .header-right{gap:8px}
+  .status{font-size:10.5px;padding:4px 8px}
+  .clock{font-size:14px}
+  .mini-stats{grid-template-columns:1fr}
+  .load-grid{gap:5px}
+  .load-box strong{font-size:14px}
+  .tabs{border-radius:10px;padding:4px}
+  .tab .icon{display:none}
+  .tab{gap:5px;padding:7px 8px}
+  .button-label{display:none}
+  .modal-actions{padding:14px}
+  .sensor-value{font-size:19px}
+}
+@media(min-width:1700px){
+  body{font-size:14.5px}
+  .card{padding:19px}
+  .ring-wrap{width:190px}
+  .data-table td{padding:9px 12px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-activity" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"></rect><rect x="9" y="9" width="6" height="6"></rect><line x1="9" y1="1" x2="9" y2="4"></line><line x1="15" y1="1" x2="15" y2="4"></line><line x1="9" y1="20" x2="9" y2="23"></line><line x1="15" y1="20" x2="15" y2="23"></line><line x1="20" y1="9" x2="23" y2="9"></line><line x1="20" y1="14" x2="23" y2="14"></line><line x1="1" y1="9" x2="4" y2="9"></line><line x1="1" y1="14" x2="4" y2="14"></line></symbol>
+  <symbol id="i-memory" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"></rect><line x1="6" y1="10" x2="6" y2="14"></line><line x1="10" y1="10" x2="10" y2="14"></line><line x1="14" y1="10" x2="14" y2="14"></line><line x1="18" y1="10" x2="18" y2="14"></line></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"></rect><rect x="9" y="9" width="6" height="6"></rect><line x1="9" y1="1" x2="9" y2="5"></line><line x1="15" y1="1" x2="15" y2="5"></line><line x1="9" y1="19" x2="9" y2="23"></line><line x1="15" y1="19" x2="15" y2="23"></line><line x1="19" y1="9" x2="23" y2="9"></line><line x1="19" y1="15" x2="23" y2="15"></line><line x1="1" y1="9" x2="5" y2="9"></line><line x1="1" y1="15" x2="5" y2="15"></line></symbol>
+  <symbol id="i-hard-drive" viewBox="0 0 24 24"><line x1="22" y1="12" x2="2" y2="12"></line><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path><line x1="6" y1="16" x2="6.01" y2="16"></line><line x1="10" y1="16" x2="10.01" y2="16"></line></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"></path><path d="M1.42 9a16 16 0 0 1 21.16 0"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><line x1="12" y1="20" x2="12.01" y2="20"></line></symbol>
+  <symbol id="i-thermometer" viewBox="0 0 24 24"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"></path></symbol>
+  <symbol id="i-fan" viewBox="0 0 24 24"><path d="M9.59 4.59A2 2 0 1 1 11 8H2"></path><path d="M12.59 19.41A2 2 0 1 0 14 16H2"></path><path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2"></path></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24"><rect x="1" y="6" width="18" height="12" rx="2"></rect><line x1="23" y1="13" x2="23" y2="11"></line></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"></rect><rect x="2" y="14" width="20" height="8" rx="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></symbol>
+  <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line><line x1="8" y1="4" x2="8" y2="10"></line><line x1="15" y1="4" x2="15" y2="10"></line></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></symbol>
+</svg>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg></div>
+      <div>
+        <div class="wordmark">r<em>top</em></div>
+        <div class="brand-sub" data-i18n="subtitle">系统监控</div>
+      </div>
+    </div>
+    <div class="host">
+      <div class="host-line">
+        <span class="host-name" id="hostName">—</span>
+        <span class="host-user" id="hostUser"></span>
+      </div>
+      <div class="chips">
+        <span class="chip" id="osChip" data-i18n-aria="host.os">—</span>
+        <span class="chip" id="kernelChip" data-i18n-aria="host.kernel">—</span>
+        <span class="chip" id="archChip" data-i18n-aria="host.arch">—</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="status status-loading" id="statusPill" role="status">
+        <span class="status-dot"></span><span id="statusText" data-i18n="status.loading">连接中</span>
+      </div>
+      <div class="clock-block">
+        <div class="clock" id="clock">--:--:--</div>
+        <div class="uptime" id="uptime">—</div>
+        <div class="updated" id="updatedAt"></div>
+      </div>
+    </div>
+    <div class="toolbar">
+      <label class="control"><span data-i18n="refresh.interval">刷新间隔</span>
+        <select class="select" id="interval" data-i18n-aria="refresh.interval">
+          <option value="1000">1s</option>
+          <option value="2000" selected>2s</option>
+          <option value="5000">5s</option>
+        </select>
+      </label>
+      <button type="button" class="btn" id="refreshBtn" data-i18n-aria="btn.refresh">
+        <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span class="btn-label" data-i18n="btn.refresh">刷新</span>
+      </button>
+      <button type="button" class="btn" id="pauseBtn" aria-label="暂停">
+        <svg class="icon" aria-hidden="true"><use href="#i-pause" id="pauseIcon"></use></svg><span class="btn-label" id="pauseLabel">暂停</span>
+      </button>
+      <button type="button" class="btn" id="themeBtn" aria-label="主题">
+        <svg class="icon" aria-hidden="true"><use href="#i-sun" id="themeIcon"></use></svg><span class="btn-label" data-i18n="btn.theme">主题</span>
+      </button>
+      <button type="button" class="btn" id="langBtn" aria-label="切换语言">
+        <svg class="icon" aria-hidden="true"><use href="#i-globe"></use></svg><span class="lang-label" id="langLabel">EN</span>
+      </button>
+      <button type="button" class="btn" id="tokenBtn" data-i18n-aria="btn.token">
+        <svg class="icon" aria-hidden="true"><use href="#i-key"></use></svg><span class="btn-label" data-i18n="btn.token">令牌</span>
+      </button>
+      <button type="button" class="btn" id="exportBtn" data-i18n-aria="btn.export">
+        <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg><span class="btn-label" data-i18n="btn.export">导出 JSON</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div class="boot" id="boot">
+      <div class="boot-card">
+        <div class="spinner-lg" id="bootSpinner"></div>
+        <h1 id="bootTitle">正在加载系统快照…</h1>
+        <p id="bootHint">正在连接本地 rtop API</p>
+        <button type="button" class="btn primary" id="bootAction" hidden>重试</button>
+      </div>
+    </div>
+
+    <div id="views" hidden>
+      <nav class="tabs" role="tablist" aria-label="视图" data-i18n-aria="tabs.label">
+        <button type="button" class="tab" id="tab-overview" role="tab" aria-selected="true" aria-controls="view-overview" data-tab="overview">
+          <svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg><span data-i18n="tabs.overview">概览</span>
+        </button>
+        <button type="button" class="tab" id="tab-processes" role="tab" aria-selected="false" aria-controls="view-processes" data-tab="processes">
+          <svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg><span data-i18n="tabs.processes">进程</span><span class="tab-badge" id="procCount">0</span>
+        </button>
+        <button type="button" class="tab" id="tab-services" role="tab" aria-selected="false" aria-controls="view-services" data-tab="services">
+          <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg><span data-i18n="tabs.services">服务</span>
+        </button>
+        <button type="button" class="tab" id="tab-resources" role="tab" aria-selected="false" aria-controls="view-resources" data-tab="resources">
+          <svg class="icon" aria-hidden="true"><use href="#i-hard-drive"></use></svg><span data-i18n="tabs.resources">资源</span>
+        </button>
+        <button type="button" class="tab" id="tab-hardware" role="tab" aria-selected="false" aria-controls="view-hardware" data-tab="hardware">
+          <svg class="icon" aria-hidden="true"><use href="#i-chip"></use></svg><span data-i18n="tabs.hardware">硬件</span>
+        </button>
+      </nav>
+
+      <div class="conn-banner" id="connBanner" role="alert" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+        <div class="conn-body"><strong id="connTitle"></strong><span class="conn-detail" id="connDetail"></span></div>
+        <button type="button" class="btn small" id="connRetry">重试</button>
+      </div>
+
+      <section class="view" id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
+        <div class="warn-banner" id="warnBanner" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+          <div class="warn-body"><strong id="warnTitle"></strong><ul id="warnList"></ul></div>
+        </div>
+        <div class="overview-grid">
+          <article class="card cpu-card">
+            <div class="card-head">
+              <div class="card-title"><svg class="icon" aria-hidden="true"><use href="#i-cpu"></use></svg><span data-i18n="overview.cpu">处理器</span></div>
+              <span class="chip" id="cpuCoresChip">—</span>
+            </div>
+            <div class="ring-wrap">
+              <svg class="ring" viewBox="0 0 120 120" role="img" id="cpuRingSvg" aria-label="CPU">
+                <circle class="ring-track" cx="60" cy="60" r="52"></circle>
+                <circle class="ring-value" id="cpuRing" cx="60" cy="60" r="52" pathLength="100"></circle>
+              </svg>
+              <div class="ring-center"><strong id="cpuPct">—</strong><span data-i18n="common.usage">占用</span></div>
+            </div>
+            <dl class="kv-list">
+              <div><dt data-i18n="common.model">型号</dt><dd id="cpuModel">—</dd></div>
+              <div><dt data-i18n="common.frequency">频率</dt><dd id="cpuFreq">—</dd></div>
+              <div><dt data-i18n="common.temperature">温度</dt><dd id="cpuTemp">—</dd></div>
+              <div><dt data-i18n="common.governor">调频策略</dt><dd id="cpuGov">—</dd></div>
+            </dl>
+          </article>
+
+          <article class="card mem-card">
+            <div class="card-head">
+              <div class="card-title"><svg class="icon" aria-hidden="true"><use href="#i-memory"></use></svg><span data-i18n="overview.memory">内存</span></div>
+              <span class="chip" id="memTotalChip">—</span>
+            </div>
+            <div class="ring-wrap">
+              <svg class="ring" viewBox="0 0 120 120" role="img" id="memRingSvg" aria-label="RAM">
+                <circle class="ring-track" cx="60" cy="60" r="52"></circle>
+                <circle class="ring-value" id="memRing" cx="60" cy="60" r="52" pathLength="100"></circle>
+              </svg>
+              <div class="ring-center"><strong id="memPct">—</strong><span data-i18n="common.usage">占用</span></div>
+            </div>
+            <div class="mini-stats">
+              <div><span data-i18n="common.used">已用</span><strong id="memUsed">—</strong></div>
+              <div><span data-i18n="common.available">可用</span><strong id="memAvailable">—</strong></div>
+              <div><span data-i18n="common.cached">缓存</span><strong id="memCached">—</strong></div>
+              <div><span data-i18n="common.buffers">缓冲</span><strong id="memBuffers">—</strong></div>
+            </div>
+            <div class="bar-block">
+              <div class="bar-head"><span data-i18n="common.swap">交换分区</span><strong id="swapText">—</strong></div>
+              <div class="bar" id="swapBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="bar-fill" id="swapFill"></div></div>
+            </div>
+          </article>
+
+          <article class="card perf-card">
+            <div class="card-head">
+              <div class="card-title"><svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg><span data-i18n="overview.perf">性能走势</span></div>
+              <span class="card-sub" data-i18n="overview.last60">最近 60 次采样</span>
+            </div>
+            <div class="spark-block">
+              <div class="spark-head"><span>CPU</span><strong id="sparkCpuVal">—</strong></div>
+              <svg class="spark" viewBox="0 0 320 64" preserveAspectRatio="none" aria-hidden="true">
+                <polygon class="spark-fill cpu" id="cpuSparkFill" points=""></polygon>
+                <polyline class="spark-line cpu" id="cpuSparkLine" points=""></polyline>
+                <circle class="spark-dot cpu" id="cpuSparkDot" r="2.5" cx="0" cy="0" visibility="hidden"></circle>
+              </svg>
+            </div>
+            <div class="spark-block">
+              <div class="spark-head"><span>RAM</span><strong id="sparkRamVal">—</strong></div>
+              <svg class="spark" viewBox="0 0 320 64" preserveAspectRatio="none" aria-hidden="true">
+                <polygon class="spark-fill mem" id="ramSparkFill" points=""></polygon>
+                <polyline class="spark-line mem" id="ramSparkLine" points=""></polyline>
+                <circle class="spark-dot mem" id="ramSparkDot" r="2.5" cx="0" cy="0" visibility="hidden"></circle>
+              </svg>
+            </div>
+            <div class="load-grid">
+              <div class="load-box"><span>1m</span><strong id="load1">—</strong></div>
+              <div class="load-box"><span>5m</span><strong id="load5">—</strong></div>
+              <div class="load-box"><span>15m</span><strong id="load15">—</strong></div>
+            </div>
+            <div class="load-meta">
+              <span><span data-i18n="overview.runnable">可运行</span><strong id="runnable">—</strong></span>
+              <span><span data-i18n="overview.threads">线程</span><strong id="threads">—</strong></span>
+            </div>
+          </article>
+
+          <article class="card top-card">
+            <div class="card-head">
+              <div class="card-title"><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg><span data-i18n="overview.top">资源占用前六</span></div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table compact">
+                <caption class="sr-only" data-i18n="overview.top">资源占用前六</caption>
+                <thead><tr>
+                  <th scope="col" data-i18n="proc.col.name">名称</th>
+                  <th scope="col" class="num">PID</th>
+                  <th scope="col" class="num">CPU%</th>
+                  <th scope="col" class="num" data-i18n="proc.col.mem">内存</th>
+                </tr></thead>
+                <tbody id="topBody"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card focus-card">
+            <div class="card-head">
+              <div class="card-title"><svg class="icon" aria-hidden="true"><use href="#i-window"></use></svg><span data-i18n="overview.focus">当前窗口</span></div>
+            </div>
+            <div id="focusBody"></div>
+          </article>
+
+          <article class="card host-card">
+            <div class="card-head">
+              <div class="card-title"><svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg><span data-i18n="overview.system">主机信息</span></div>
+            </div>
+            <div id="hostBody"></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" id="view-processes" role="tabpanel" aria-labelledby="tab-processes" hidden>
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="proc.title">进程</h2>
+            <p class="section-sub" id="procSummary">—</p>
+          </div>
+          <div class="toolbar-inline">
+            <label class="search-box">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+              <input type="search" id="procSearch" data-i18n-ph="proc.search" data-i18n-aria="proc.search" autocomplete="off" spellcheck="false" placeholder="搜索名称、命令行、用户或 PID">
+            </label>
+            <label class="select-inline"><span data-i18n="proc.limit">显示数量</span>
+              <select class="select" id="procLimit">
+                <option value="25">25</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+                <option value="0" data-i18n="proc.all">全部</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <article class="card table-card">
+          <div class="table-wrap">
+            <table class="data-table proc-table" id="procTable">
+              <caption class="sr-only" data-i18n="proc.title">进程</caption>
+              <thead><tr>
+                <th scope="col" data-col="name" aria-sort="none"><button type="button" class="sort-btn" data-sort="name"><span data-i18n="proc.col.name">名称</span><span class="sort-mark"></span></button></th>
+                <th scope="col" class="num" data-col="pid" aria-sort="none"><button type="button" class="sort-btn" data-sort="pid">PID<span class="sort-mark"></span></button></th>
+                <th scope="col" data-i18n="proc.col.user">用户</th>
+                <th scope="col" data-i18n="proc.col.status">状态</th>
+                <th scope="col" class="num" data-col="cpu" aria-sort="descending"><button type="button" class="sort-btn" data-sort="cpu">CPU%<span class="sort-mark"></span></button></th>
+                <th scope="col" class="num" data-col="mem" aria-sort="none"><button type="button" class="sort-btn" data-sort="mem"><span data-i18n="proc.col.mem">内存</span><span class="sort-mark"></span></button></th>
+                <th scope="col" class="num" data-i18n="proc.col.threads">线程</th>
+                <th scope="col" data-i18n="proc.col.runtime">运行时长</th>
+              </tr></thead>
+              <tbody id="procBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <section class="view" id="view-services" role="tabpanel" aria-labelledby="tab-services" hidden>
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="svc.title">服务</h2>
+            <p class="section-sub" id="svcSummary">—</p>
+          </div>
+          <div class="toolbar-inline">
+            <label class="search-box">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+              <input type="search" id="svcSearch" data-i18n-ph="svc.search" data-i18n-aria="svc.search" autocomplete="off" spellcheck="false" placeholder="搜索服务名称或描述">
+            </label>
+            <label class="select-inline"><span data-i18n="svc.scope">范围</span>
+              <select class="select" id="svcScope">
+                <option value="all" data-i18n="svc.scopeAll">全部</option>
+                <option value="system" data-i18n="svc.scopeSystem">系统</option>
+                <option value="user" data-i18n="svc.scopeUser">用户</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <article class="card table-card">
+          <div class="table-wrap">
+            <table class="data-table" style="min-width:980px">
+              <caption class="sr-only" data-i18n="svc.title">服务</caption>
+              <thead><tr>
+                <th scope="col" data-i18n="svc.col.unit">单元</th>
+                <th scope="col" data-i18n="svc.col.scope">范围</th>
+                <th scope="col" data-i18n="svc.col.load">Load</th>
+                <th scope="col" data-i18n="svc.col.active">Active</th>
+                <th scope="col" data-i18n="svc.col.sub">Sub</th>
+                <th scope="col" data-i18n="svc.col.actions">操作</th>
+              </tr></thead>
+              <tbody id="svcBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <section class="view" id="view-resources" role="tabpanel" aria-labelledby="tab-resources" hidden>
+        <div class="section-head">
+          <h2><svg class="icon" aria-hidden="true"><use href="#i-hard-drive"></use></svg><span data-i18n="res.disks">磁盘</span><span class="chip" id="diskCount">0</span></h2>
+        </div>
+        <div class="card-grid" id="disksGrid"></div>
+        <div class="section-head">
+          <h2><svg class="icon" aria-hidden="true"><use href="#i-wifi"></use></svg><span data-i18n="res.network">网络</span><span class="chip" id="netCount">0</span></h2>
+        </div>
+        <div class="card-grid" id="netGrid"></div>
+        <div class="section-head">
+          <h2><svg class="icon" aria-hidden="true"><use href="#i-thermometer"></use></svg><span data-i18n="res.sensors">传感器</span><span class="chip" id="sensorCount">0</span></h2>
+        </div>
+        <div id="sensorsBody"></div>
+      </section>
+
+      <section class="view" id="view-hardware" role="tabpanel" aria-labelledby="tab-hardware" hidden>
+        <div class="hw-section">
+          <div class="section-head"><h2><svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg><span data-i18n="hw.system">系统与主板</span></h2></div>
+          <article class="card"><div id="hwSystemBody"></div></article>
+        </div>
+        <div class="hw-section">
+          <div class="section-head"><h2><svg class="icon" aria-hidden="true"><use href="#i-chip"></use></svg><span data-i18n="hw.gpus">图形处理器</span></h2></div>
+          <div class="card-grid" id="hwGpuGrid"></div>
+        </div>
+        <div class="hw-section">
+          <div class="section-head"><h2><svg class="icon" aria-hidden="true"><use href="#i-battery"></use></svg><span data-i18n="hw.batteries">电池</span></h2></div>
+          <div class="card-grid" id="hwBatteryGrid"></div>
+        </div>
+        <div class="hw-section">
+          <div class="section-head"><h2><svg class="icon" aria-hidden="true"><use href="#i-hard-drive"></use></svg><span data-i18n="hw.blocks">块设备</span></h2></div>
+          <article class="card table-card">
+            <div id="hwBlockEmpty" hidden></div>
+            <div class="table-wrap" id="hwBlockWrap">
+              <table class="data-table hw-table">
+                <caption class="sr-only" data-i18n="hw.blocks">块设备</caption>
+                <thead><tr>
+                  <th scope="col" data-i18n="hw.block.name">名称</th>
+                  <th scope="col" data-i18n="hw.block.kind">类型</th>
+                  <th scope="col" data-i18n="hw.block.size">容量</th>
+                  <th scope="col" data-i18n="hw.block.model">型号</th>
+                  <th scope="col" data-i18n="hw.block.flags">特性</th>
+                </tr></thead>
+                <tbody id="blockBody"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <strong>rtop · MIT</strong>
+    <span>·</span>
+    <span><span data-i18n="footer.generated">生成于</span> <span class="mono" id="genTime">—</span></span>
+    <span>·</span>
+    <span class="mono">schema v<span id="schemaVer">—</span></span>
+    <span id="versionWrap" hidden>· <span class="mono">rtop v<span id="version">—</span></span></span>
+    <span class="spacer"></span>
+    <span class="shortcuts" data-i18n="footer.shortcuts">/ 搜索 · 1–5 切换 · Space 暂停 · R 刷新 · T 主题 · L 语言</span>
+  </footer>
+</div>
+
+<div class="drawer-overlay" id="drawerOverlay"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" aria-hidden="true">
+  <div class="drawer-head">
+    <h2 id="drawerTitle" data-i18n="drawer.title">进程详情</h2>
+    <button type="button" class="icon-btn" id="drawerClose" data-i18n-aria="btn.close"><svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg></button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<dialog class="modal" id="confirmDlg" aria-labelledby="confirmTitle">
+  <div class="modal-head">
+    <h2 id="confirmTitle">确认操作</h2>
+    <button type="button" class="icon-btn" id="confirmX" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg></button>
+  </div>
+  <div class="modal-body"><p class="modal-text" id="confirmMsg"></p></div>
+  <div class="modal-actions">
+    <button type="button" class="btn" id="confirmNo" data-i18n="btn.cancel">取消</button>
+    <button type="button" class="btn danger solid" id="confirmYes" data-i18n="btn.confirm">确认</button>
+  </div>
+</dialog>
+
+<dialog class="modal" id="tokenDlg" aria-labelledby="tokenTitle">
+  <div class="modal-head">
+    <h2 id="tokenTitle" data-i18n="token.title">设置访问令牌</h2>
+    <button type="button" class="icon-btn" id="tokenX" data-i18n-aria="btn.close"><svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg></button>
+  </div>
+  <div class="modal-body">
+    <p class="modal-note" data-i18n="token.desc">服务器要求 Bearer 令牌。令牌仅保存在本机浏览器中。</p>
+    <label class="modal-label" for="tokenInput" data-i18n="token.label">访问令牌</label>
+    <input class="modal-input" id="tokenInput" type="password" autocomplete="off" spellcheck="false" data-i18n-aria="token.label">
+    <p class="modal-error" id="tokenError" role="alert" hidden></p>
+    <p class="modal-hint" id="tokenHint"></p>
+  </div>
+  <div class="modal-actions">
+    <button type="button" class="btn danger" id="tokenClear" data-i18n="token.clear">清除令牌</button>
+    <button type="button" class="btn" id="tokenCancel" data-i18n="btn.cancel">取消</button>
+    <button type="button" class="btn primary" id="tokenSave"><span class="spinner-sm" id="tokenSpin" hidden></span><span id="tokenSaveLabel" data-i18n="token.save">保存并验证</span></button>
+  </div>
+</dialog>
+
+<div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+<script>
+(function () {
+'use strict';
+
+var I18N = {
+  zh: {
+    subtitle: '系统监控',
+    'tabs.label': '视图',
+    'tabs.overview': '概览',
+    'tabs.processes': '进程',
+    'tabs.services': '服务',
+    'tabs.resources': '资源',
+    'tabs.hardware': '硬件',
+    'status.loading': '连接中',
+    'status.live': '实时',
+    'status.paused': '已暂停',
+    'status.error': '异常',
+    'status.auth': '需要令牌',
+    'refresh.interval': '刷新间隔',
+    'btn.refresh': '刷新',
+    'btn.pause': '暂停',
+    'btn.resume': '继续',
+    'btn.theme': '主题',
+    'btn.token': '令牌',
+    'btn.export': '导出 JSON',
+    'btn.retry': '重试',
+    'btn.cancel': '取消',
+    'btn.confirm': '确认',
+    'btn.close': '关闭',
+    'btn.start': '启动',
+    'btn.stop': '停止',
+    'btn.restart': '重启',
+    'btn.enable': '启用',
+    'btn.disable': '禁用',
+    'theme.toLight': '切换到浅色主题',
+    'theme.toDark': '切换到深色主题',
+    'lang.title': '切换语言',
+    'host.os': '操作系统',
+    'host.kernel': '内核',
+    'host.arch': '架构',
+    'host.distribution': '发行版',
+    'host.shell': 'Shell',
+    'host.desktop': '桌面',
+    'host.timezone': '时区',
+    'host.boot': '启动时间',
+    'host.platform': '平台',
+    'host.uptime': '运行时长',
+    'common.usage': '占用',
+    'common.model': '型号',
+    'common.frequency': '频率',
+    'common.temperature': '温度',
+    'common.governor': '调频策略',
+    'common.used': '已用',
+    'common.available': '可用',
+    'common.cached': '缓存',
+    'common.buffers': '缓冲',
+    'common.swap': '交换分区',
+    'common.total': '总量',
+    'common.unknown': '未知',
+    'common.none': '无',
+    'common.updated': '更新于 {time}',
+    'overview.cpu': '处理器',
+    'overview.memory': '内存',
+    'overview.perf': '性能走势',
+    'overview.last60': '最近 60 次采样',
+    'overview.top': '资源占用前六',
+    'overview.focus': '当前窗口',
+    'overview.system': '主机信息',
+    'overview.focusEmpty': '未检测到聚焦窗口',
+    'overview.runnable': '可运行',
+    'overview.threads': '线程',
+    'overview.source': '来源',
+    'overview.warningsTitle': '采集警告（{n}）',
+    'proc.title': '进程',
+    'proc.search': '搜索名称、命令行、用户或 PID',
+    'proc.limit': '显示数量',
+    'proc.all': '全部',
+    'proc.col.name': '名称',
+    'proc.col.user': '用户',
+    'proc.col.status': '状态',
+    'proc.col.threads': '线程',
+    'proc.col.runtime': '运行时长',
+    'proc.col.mem': '内存',
+    'proc.summary': '显示 {shown} · 匹配 {matched} · 共 {total} 个进程',
+    'proc.empty': '没有匹配的进程',
+    'proc.emptyHint': '调整搜索条件，或清除筛选后重试。',
+    'proc.clear': '清除筛选',
+    'proc.status.running': '运行中',
+    'proc.status.sleeping': '睡眠',
+    'proc.status.diskSleep': '磁盘休眠',
+    'proc.status.stopped': '已停止',
+    'proc.status.zombie': '僵尸',
+    'proc.status.idle': '空闲',
+    'proc.status.dead': '已结束',
+    'proc.status.tracing': '跟踪中',
+    'proc.status.waking': '唤醒中',
+    'proc.status.parked': '已停放',
+    'proc.status.blocked': '阻塞',
+    'proc.status.unknown': '未知',
+    'svc.title': '服务',
+    'svc.search': '搜索服务名称或描述',
+    'svc.scope': '范围',
+    'svc.scopeAll': '全部',
+    'svc.scopeSystem': '系统',
+    'svc.scopeUser': '用户',
+    'svc.col.unit': '单元',
+    'svc.col.load': 'Load',
+    'svc.col.active': 'Active',
+    'svc.col.scope': '范围',
+    'svc.col.sub': 'Sub',
+    'svc.col.actions': '操作',
+    'svc.summary': '显示 {shown} / {total} 个单元',
+    'svc.empty': '没有匹配的服务',
+    'svc.emptyHint': '调整搜索条件或范围后重试。',
+    'svc.clear': '清除筛选',
+    'svc.actionDone': '操作完成',
+    'svc.confirm.stopTitle': '停止服务',
+    'svc.confirm.stop': '停止 {name}？正在运行的进程可能被终止。',
+    'svc.confirm.restartTitle': '重启服务',
+    'svc.confirm.restart': '重启 {name}？服务会短暂中断。',
+    'svc.confirm.disableTitle': '禁用服务',
+    'svc.confirm.disable': '禁用 {name} 的自动启动？',
+    'svc.load.loaded': '已加载',
+    'svc.load.not-found': '未找到',
+    'svc.load.error': '错误',
+    'svc.load.masked': '已屏蔽',
+    'svc.load.other': '其他',
+    'svc.active.active': '活动',
+    'svc.active.inactive': '未活动',
+    'svc.active.failed': '失败',
+    'svc.active.activating': '启动中',
+    'svc.active.deactivating': '停止中',
+    'svc.active.reloading': '重载中',
+    'svc.active.unknown': '未知',
+    'svc.unit.enabled': '已启用',
+    'svc.unit.disabled': '已禁用',
+    'svc.unit.static': '静态',
+    'svc.unit.masked': '已屏蔽',
+    'svc.unit.generated': '生成',
+    'svc.unit.transient': '临时',
+    'svc.unit.other': '其他',
+    'drawer.title': '进程详情',
+    'drawer.cmd': '命令行',
+    'drawer.exe': '可执行文件',
+    'drawer.cwd': '工作目录',
+    'drawer.start': '启动时间',
+    'drawer.runtime': '运行时长',
+    'drawer.threads': '线程',
+    'drawer.nice': 'Nice',
+    'drawer.user': '用户',
+    'drawer.status': '状态',
+    'drawer.parent': '父进程',
+    'drawer.diskio': '磁盘 I/O',
+    'drawer.read': '读取',
+    'drawer.write': '写入',
+    'drawer.signals': '发送信号',
+    'drawer.niceTitle': '调整优先级',
+    'drawer.apply': '应用',
+    'drawer.niceHint': '范围 -20 到 19，数值越低优先级越高。',
+    'drawer.niceInvalid': '请输入 -20 到 19 之间的整数',
+    'drawer.virtual': '虚拟内存',
+    'drawer.memory': '常驻内存',
+    'drawer.missing': '该进程已不在当前快照中',
+    'drawer.confirmSignalTitle': '确认发送信号',
+    'drawer.confirmSignal': '向 {name}（PID {pid}）发送 SIG{signal}？',
+    'drawer.signalSent': '信号已发送',
+    'drawer.niceSet': '优先级已调整',
+    'actions.pending': '处理中…',
+    'res.disks': '磁盘',
+    'res.network': '网络',
+    'res.sensors': '传感器',
+    'res.emptyDisks': '未检测到磁盘',
+    'res.emptyDisksHint': '此主机没有可用的磁盘数据。',
+    'res.emptyNet': '未检测到网络接口',
+    'res.emptyNetHint': '此主机没有可用的网络数据。',
+    'res.emptySensors': '未检测到传感器',
+    'res.emptySensorsHint': '此主机未暴露温度、风扇或电源传感器。',
+    'disk.mount': '挂载点',
+    'disk.fs': '文件系统',
+    'disk.kind': '类型',
+    'disk.removable': '可移动',
+    'disk.readonly': '只读',
+    'disk.free': '可用',
+    'disk.used': '已用',
+    'net.rx': '接收 RX',
+    'net.tx': '发送 TX',
+    'net.totalRx': '累计接收',
+    'net.totalTx': '累计发送',
+    'net.mac': 'MAC',
+    'net.mtu': 'MTU',
+    'net.speed': '速率',
+    'net.packets': '数据包',
+    'net.errors': '错误',
+    'net.addresses': '地址',
+    'net.up': '已连接',
+    'net.down': '已断开',
+    'net.unknown': '未知',
+    'net.state': '状态',
+    'sensor.kind.temperature': '温度',
+    'sensor.kind.fan': '风扇',
+    'sensor.kind.voltage': '电压',
+    'sensor.kind.power': '功率',
+    'sensor.kind.current': '电流',
+    'sensor.kind.battery': '电池',
+    'sensor.kind.other': '其他',
+    'sensor.min': '最小',
+    'sensor.max': '最大',
+    'sensor.critical': '临界',
+    'sensor.source': '来源',
+    'hw.system': '系统与主板',
+    'hw.gpus': '图形处理器',
+    'hw.batteries': '电池',
+    'hw.blocks': '块设备',
+    'hw.emptySystem': '没有硬件信息',
+    'hw.emptySystemHint': '此主机未提供 SMBIOS 数据。',
+    'hw.emptyGpu': '未检测到 GPU',
+    'hw.emptyGpuHint': '未暴露显卡信息。',
+    'hw.emptyBattery': '未检测到电池',
+    'hw.emptyBatteryHint': '此设备使用固定电源，或电池未被暴露。',
+    'hw.emptyBlock': '未检测到块设备',
+    'hw.emptyBlockHint': '没有可用的块设备数据。',
+    'hw.product': '产品',
+    'hw.vendor': '厂商',
+    'hw.board': '主板',
+    'hw.boardVendor': '主板厂商',
+    'hw.biosVendor': 'BIOS 厂商',
+    'hw.biosVersion': 'BIOS 版本',
+    'hw.biosDate': 'BIOS 日期',
+    'hw.chassis': '机箱',
+    'hw.unknown': '未知',
+    'hw.gpuDriver': '驱动',
+    'hw.gpuVendorId': 'Vendor ID',
+    'hw.gpuDeviceId': 'Device ID',
+    'hw.gpuPci': 'PCI 地址',
+    'battery.status': '状态',
+    'battery.capacity': '电量',
+    'battery.power': '功率',
+    'battery.energy': '能量',
+    'battery.cycles': '循环次数',
+    'battery.manufacturer': '制造商',
+    'battery.model': '型号',
+    'battery.charging': '充电中',
+    'battery.discharging': '放电中',
+    'battery.full': '已充满',
+    'battery.notCharging': '未充电',
+    'battery.unknown': '未知',
+    'hw.block.name': '名称',
+    'hw.block.kind': '类型',
+    'hw.block.size': '容量',
+    'hw.block.model': '型号',
+    'hw.block.flags': '特性',
+    'hw.rotational': '机械盘',
+    'hw.solidState': '固态',
+    'hw.removable': '可移动',
+    'loading.title': '正在加载系统快照…',
+    'loading.hint': '正在连接本地 rtop API',
+    'loading.error': '无法连接 rtop API',
+    'auth.required': '此 rtop 需要访问令牌',
+    'auth.hint': '输入令牌后即可读取系统数据。令牌只保存在本机浏览器中。',
+    'auth.action': '输入令牌',
+    'confirm.title': '确认操作',
+    'token.title': '设置访问令牌',
+    'token.desc': '服务器要求 Bearer 令牌。令牌仅保存在本机浏览器的 localStorage 中。',
+    'token.label': '访问令牌',
+    'token.clear': '清除令牌',
+    'token.save': '保存并验证',
+    'token.validating': '验证中…',
+    'token.invalid': '令牌验证失败，请检查后重试。',
+    'token.required': '此服务器要求令牌，请输入有效令牌。',
+    'token.stored': '当前已保存令牌；留空保存可清除。',
+    'token.emptyHint': '留空并保存可清除已保存的令牌。',
+    'token.validateFail': '无法验证令牌，请检查服务器连接。',
+    'token.cleared': '令牌已清除',
+    'toast.snapshotError': '快照更新失败',
+    'toast.authRequired': '需要访问令牌',
+    'toast.tokenSaved': '令牌验证成功',
+    'toast.tokenInvalid': '令牌无效或服务器不可用',
+    'toast.tokenCleared': '令牌已清除',
+    'toast.exported': '快照已导出',
+    'toast.exportEmpty': '没有可导出的快照',
+    'toast.actionFailed': '操作失败',
+    'toast.processGone': '该进程已结束',
+    'toast.niceInvalid': '请输入 -20 到 19 之间的整数',
+    'footer.generated': '生成于',
+    'footer.shortcuts': '/ 搜索 · 1–5 切换 · Space 暂停 · R 刷新 · T 主题 · L 语言'
+  },
+  en: {
+    subtitle: 'System monitor',
+    'tabs.label': 'Views',
+    'tabs.overview': 'Overview',
+    'tabs.processes': 'Processes',
+    'tabs.services': 'Services',
+    'tabs.resources': 'Resources',
+    'tabs.hardware': 'Hardware',
+    'status.loading': 'Connecting',
+    'status.live': 'Live',
+    'status.paused': 'Paused',
+    'status.error': 'Error',
+    'status.auth': 'Auth required',
+    'refresh.interval': 'Interval',
+    'btn.refresh': 'Refresh',
+    'btn.pause': 'Pause',
+    'btn.resume': 'Resume',
+    'btn.theme': 'Theme',
+    'btn.token': 'Token',
+    'btn.export': 'Export JSON',
+    'btn.retry': 'Retry',
+    'btn.cancel': 'Cancel',
+    'btn.confirm': 'Confirm',
+    'btn.close': 'Close',
+    'btn.start': 'Start',
+    'btn.stop': 'Stop',
+    'btn.restart': 'Restart',
+    'btn.enable': 'Enable',
+    'btn.disable': 'Disable',
+    'theme.toLight': 'Switch to light theme',
+    'theme.toDark': 'Switch to dark theme',
+    'lang.title': 'Switch language',
+    'host.os': 'OS',
+    'host.kernel': 'Kernel',
+    'host.arch': 'Architecture',
+    'host.distribution': 'Distribution',
+    'host.shell': 'Shell',
+    'host.desktop': 'Desktop',
+    'host.timezone': 'Timezone',
+    'host.boot': 'Boot time',
+    'host.platform': 'Platform',
+    'host.uptime': 'Uptime',
+    'common.usage': 'Usage',
+    'common.model': 'Model',
+    'common.frequency': 'Frequency',
+    'common.temperature': 'Temperature',
+    'common.governor': 'Governor',
+    'common.used': 'Used',
+    'common.available': 'Available',
+    'common.cached': 'Cached',
+    'common.buffers': 'Buffers',
+    'common.swap': 'Swap',
+    'common.total': 'Total',
+    'common.unknown': 'Unknown',
+    'common.none': 'None',
+    'common.updated': 'Updated {time}',
+    'overview.cpu': 'CPU',
+    'overview.memory': 'Memory',
+    'overview.perf': 'Performance trend',
+    'overview.last60': 'Last 60 samples',
+    'overview.top': 'Top 6 processes',
+    'overview.focus': 'Focused window',
+    'overview.system': 'Host details',
+    'overview.focusEmpty': 'No focused window detected',
+    'overview.runnable': 'Runnable',
+    'overview.threads': 'Threads',
+    'overview.source': 'Source',
+    'overview.warningsTitle': '{n} collection warnings',
+    'proc.title': 'Processes',
+    'proc.search': 'Search name, cmdline, user or PID',
+    'proc.limit': 'Limit',
+    'proc.all': 'All',
+    'proc.col.name': 'Name',
+    'proc.col.user': 'User',
+    'proc.col.status': 'Status',
+    'proc.col.threads': 'Threads',
+    'proc.col.runtime': 'Runtime',
+    'proc.col.mem': 'Memory',
+    'proc.summary': 'Showing {shown} of {matched} matched · {total} total',
+    'proc.empty': 'No matching processes',
+    'proc.emptyHint': 'Adjust the search or clear filters and try again.',
+    'proc.clear': 'Clear filters',
+    'proc.status.running': 'Running',
+    'proc.status.sleeping': 'Sleeping',
+    'proc.status.diskSleep': 'Disk sleep',
+    'proc.status.stopped': 'Stopped',
+    'proc.status.zombie': 'Zombie',
+    'proc.status.idle': 'Idle',
+    'proc.status.dead': 'Dead',
+    'proc.status.tracing': 'Tracing',
+    'proc.status.waking': 'Waking',
+    'proc.status.parked': 'Parked',
+    'proc.status.blocked': 'Blocked',
+    'proc.status.unknown': 'Unknown',
+    'svc.title': 'Services',
+    'svc.search': 'Search service name or description',
+    'svc.scope': 'Scope',
+    'svc.scopeAll': 'All',
+    'svc.scopeSystem': 'System',
+    'svc.scopeUser': 'User',
+    'svc.col.unit': 'Unit',
+    'svc.col.load': 'Load',
+    'svc.col.active': 'Active',
+    'svc.col.scope': 'Scope',
+    'svc.col.sub': 'Sub',
+    'svc.col.actions': 'Actions',
+    'svc.summary': 'Showing {shown} of {total} units',
+    'svc.empty': 'No matching services',
+    'svc.emptyHint': 'Adjust the search or scope and try again.',
+    'svc.clear': 'Clear filters',
+    'svc.actionDone': 'Action completed',
+    'svc.confirm.stopTitle': 'Stop service',
+    'svc.confirm.stop': 'Stop {name}? Running processes may be terminated.',
+    'svc.confirm.restartTitle': 'Restart service',
+    'svc.confirm.restart': 'Restart {name}? The service will briefly go down.',
+    'svc.confirm.disableTitle': 'Disable service',
+    'svc.confirm.disable': 'Disable autostart for {name}?',
+    'svc.load.loaded': 'Loaded',
+    'svc.load.not-found': 'Not found',
+    'svc.load.error': 'Error',
+    'svc.load.masked': 'Masked',
+    'svc.load.other': 'Other',
+    'svc.active.active': 'Active',
+    'svc.active.inactive': 'Inactive',
+    'svc.active.failed': 'Failed',
+    'svc.active.activating': 'Activating',
+    'svc.active.deactivating': 'Deactivating',
+    'svc.active.reloading': 'Reloading',
+    'svc.active.unknown': 'Unknown',
+    'svc.unit.enabled': 'Enabled',
+    'svc.unit.disabled': 'Disabled',
+    'svc.unit.static': 'Static',
+    'svc.unit.masked': 'Masked',
+    'svc.unit.generated': 'Generated',
+    'svc.unit.transient': 'Transient',
+    'svc.unit.other': 'Other',
+    'drawer.title': 'Process details',
+    'drawer.cmd': 'Command line',
+    'drawer.exe': 'Executable',
+    'drawer.cwd': 'Working directory',
+    'drawer.start': 'Started',
+    'drawer.runtime': 'Runtime',
+    'drawer.threads': 'Threads',
+    'drawer.nice': 'Nice',
+    'drawer.user': 'User',
+    'drawer.status': 'Status',
+    'drawer.parent': 'Parent PID',
+    'drawer.diskio': 'Disk I/O',
+    'drawer.read': 'Read',
+    'drawer.write': 'Write',
+    'drawer.signals': 'Send signal',
+    'drawer.niceTitle': 'Adjust priority',
+    'drawer.apply': 'Apply',
+    'drawer.niceHint': 'Range -20 to 19; lower values mean higher priority.',
+    'drawer.niceInvalid': 'Enter an integer between -20 and 19',
+    'drawer.virtual': 'Virtual memory',
+    'drawer.memory': 'Resident memory',
+    'drawer.missing': 'This process is no longer in the snapshot',
+    'drawer.confirmSignalTitle': 'Confirm signal',
+    'drawer.confirmSignal': 'Send SIG{signal} to {name} (PID {pid})?',
+    'drawer.signalSent': 'Signal sent',
+    'drawer.niceSet': 'Priority updated',
+    'actions.pending': 'Working…',
+    'res.disks': 'Disks',
+    'res.network': 'Network',
+    'res.sensors': 'Sensors',
+    'res.emptyDisks': 'No disks detected',
+    'res.emptyDisksHint': 'No disk data is available on this host.',
+    'res.emptyNet': 'No network interfaces detected',
+    'res.emptyNetHint': 'No network data is available on this host.',
+    'res.emptySensors': 'No sensors detected',
+    'res.emptySensorsHint': 'This host exposes no temperature, fan or power sensors.',
+    'disk.mount': 'Mount',
+    'disk.fs': 'Filesystem',
+    'disk.kind': 'Kind',
+    'disk.removable': 'Removable',
+    'disk.readonly': 'Read-only',
+    'disk.free': 'Free',
+    'disk.used': 'Used',
+    'net.rx': 'RX',
+    'net.tx': 'TX',
+    'net.totalRx': 'Total RX',
+    'net.totalTx': 'Total TX',
+    'net.mac': 'MAC',
+    'net.mtu': 'MTU',
+    'net.speed': 'Speed',
+    'net.packets': 'Packets',
+    'net.errors': 'Errors',
+    'net.addresses': 'Addresses',
+    'net.up': 'Up',
+    'net.down': 'Down',
+    'net.unknown': 'Unknown',
+    'net.state': 'State',
+    'sensor.kind.temperature': 'Temperature',
+    'sensor.kind.fan': 'Fan',
+    'sensor.kind.voltage': 'Voltage',
+    'sensor.kind.power': 'Power',
+    'sensor.kind.current': 'Current',
+    'sensor.kind.battery': 'Battery',
+    'sensor.kind.other': 'Other',
+    'sensor.min': 'Min',
+    'sensor.max': 'Max',
+    'sensor.critical': 'Critical',
+    'sensor.source': 'Source',
+    'hw.system': 'System & board',
+    'hw.gpus': 'GPUs',
+    'hw.batteries': 'Batteries',
+    'hw.blocks': 'Block devices',
+    'hw.emptySystem': 'No hardware information',
+    'hw.emptySystemHint': 'This host provides no SMBIOS data.',
+    'hw.emptyGpu': 'No GPUs detected',
+    'hw.emptyGpuHint': 'No GPU information is exposed.',
+    'hw.emptyBattery': 'No batteries detected',
+    'hw.emptyBatteryHint': 'This device is on fixed power or exposes no battery.',
+    'hw.emptyBlock': 'No block devices detected',
+    'hw.emptyBlockHint': 'No block device data is available.',
+    'hw.product': 'Product',
+    'hw.vendor': 'Vendor',
+    'hw.board': 'Board',
+    'hw.boardVendor': 'Board vendor',
+    'hw.biosVendor': 'BIOS vendor',
+    'hw.biosVersion': 'BIOS version',
+    'hw.biosDate': 'BIOS date',
+    'hw.chassis': 'Chassis',
+    'hw.unknown': 'Unknown',
+    'hw.gpuDriver': 'Driver',
+    'hw.gpuVendorId': 'Vendor ID',
+    'hw.gpuDeviceId': 'Device ID',
+    'hw.gpuPci': 'PCI address',
+    'battery.status': 'Status',
+    'battery.capacity': 'Charge',
+    'battery.power': 'Power',
+    'battery.energy': 'Energy',
+    'battery.cycles': 'Cycles',
+    'battery.manufacturer': 'Manufacturer',
+    'battery.model': 'Model',
+    'battery.charging': 'Charging',
+    'battery.discharging': 'Discharging',
+    'battery.full': 'Full',
+    'battery.notCharging': 'Not charging',
+    'battery.unknown': 'Unknown',
+    'hw.block.name': 'Name',
+    'hw.block.kind': 'Kind',
+    'hw.block.size': 'Size',
+    'hw.block.model': 'Model',
+    'hw.block.flags': 'Flags',
+    'hw.rotational': 'Rotational',
+    'hw.solidState': 'Solid state',
+    'hw.removable': 'Removable',
+    'loading.title': 'Loading system snapshot…',
+    'loading.hint': 'Connecting to the local rtop API',
+    'loading.error': 'Unable to reach the rtop API',
+    'auth.required': 'This rtop requires an access token',
+    'auth.hint': 'Enter a token to read system data. It is stored only in this browser.',
+    'auth.action': 'Enter token',
+    'confirm.title': 'Confirm action',
+    'token.title': 'Set access token',
+    'token.desc': 'This server requires a Bearer token. It is stored only in this browser localStorage.',
+    'token.label': 'Access token',
+    'token.clear': 'Clear token',
+    'token.save': 'Save & verify',
+    'token.validating': 'Verifying…',
+    'token.invalid': 'Token verification failed. Check it and try again.',
+    'token.required': 'This server requires a token. Enter a valid one.',
+    'token.stored': 'A token is stored; save an empty value to remove it.',
+    'token.emptyHint': 'Save an empty value to remove the stored token.',
+    'token.validateFail': 'Unable to verify the token. Check the server connection.',
+    'token.cleared': 'Token cleared',
+    'toast.snapshotError': 'Snapshot update failed',
+    'toast.authRequired': 'An access token is required',
+    'toast.tokenSaved': 'Token verified',
+    'toast.tokenInvalid': 'Invalid token or server unavailable',
+    'toast.tokenCleared': 'Token cleared',
+    'toast.exported': 'Snapshot exported',
+    'toast.exportEmpty': 'No snapshot to export',
+    'toast.actionFailed': 'Action failed',
+    'toast.processGone': 'The process has exited',
+    'toast.niceInvalid': 'Enter an integer between -20 and 19',
+    'footer.generated': 'Generated',
+    'footer.shortcuts': '/ search · 1–5 tabs · Space pause · R refresh · T theme · L language'
+  }
+};
+
+var LANG_KEY = 'rtop_lang';
+var THEME_KEY = 'rtop_theme';
+var TOKEN_KEY = 'rtop_token';
+var INTERVAL_KEY = 'rtop_interval';
+var TABS = ['overview', 'processes', 'services', 'resources', 'hardware'];
+var MAX_SAMPLES = 60;
+
+var state = {
+  lang: 'zh',
+  theme: 'dark',
+  interval: 2000,
+  paused: false,
+  snapshot: null,
+  snapshotAt: 0,
+  loading: true,
+  fetching: false,
+  error: null,
+  authBlocked: false,
+  authPrompted: false,
+  activeTab: 'overview',
+  procQuery: '',
+  procLimit: 25,
+  procSortKey: 'cpu',
+  procSortDir: 'desc',
+  svcQuery: '',
+  svcScope: 'all',
+  svcPending: null,
+  procPending: null,
+  selectedPid: null,
+  drawerOpen: false,
+  historyCpu: [],
+  historyRam: [],
+  version: '',
+  healthLoaded: false
+};
+
+var pollTimer = null;
+var searchTimer = null;
+var confirmResolve = null;
+var lastFocusRow = null;
+
+function readStore(key) {
+  try { return localStorage.getItem(key) || ''; } catch (error) { return ''; }
+}
+function writeStore(key, value) {
+  try {
+    if (value) { localStorage.setItem(key, value); }
+    else { localStorage.removeItem(key); }
+  } catch (error) { /* storage can be unavailable */ }
+}
+function $(id) { return document.getElementById(id); }
+function all(selector, root) { return Array.prototype.slice.call((root || document).querySelectorAll(selector)); }
+function make(tag, className, text) {
+  var node = document.createElement(tag);
+  if (className) { node.className = className; }
+  if (text !== undefined && text !== null) { node.textContent = String(text); }
+  return node;
+}
+function clear(node) {
+  if (!node) { return node; }
+  while (node.firstChild) { node.removeChild(node.firstChild); }
+  return node;
+}
+function icon(name, className) {
+  var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon' + (className ? ' ' + className : ''));
+  svg.setAttribute('aria-hidden', 'true');
+  var use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', '#i-' + name);
+  svg.appendChild(use);
+  return svg;
+}
+function finite(value) {
+  return typeof value === 'number' && isFinite(value) ? value : null;
+}
+function asStr(value) {
+  if (typeof value === 'string') { return value; }
+  if (value === null || value === undefined) { return ''; }
+  return String(value);
+}
+function asArr(value) { return Array.isArray(value) ? value : []; }
+function asObj(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+function clamp(value, low, high) { return value < low ? low : value > high ? high : value; }
+function pctOf(part, total) {
+  var a = finite(part);
+  var b = finite(total);
+  if (a === null || b === null || b <= 0) { return 0; }
+  return clamp((a / b) * 100, 0, 100);
+}
+function t(key, params) {
+  var table = I18N[state.lang] || I18N.zh;
+  var value = table[key];
+  if (value === undefined) { value = I18N.zh[key]; }
+  if (value === undefined) { return key; }
+  if (!params) { return value; }
+  return value.replace(/\{(\w+)\}/g, function (match, name) {
+    return Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match;
+  });
+}
+function locale() { return state.lang === 'zh' ? 'zh-CN' : 'en-US'; }
+function fmtBytes(value) {
+  var n = finite(value);
+  if (n === null || n < 0) { return '—'; }
+  if (n < 1024) { return Math.round(n) + ' B'; }
+  var units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+  var index = 0;
+  while (n >= 1024 && index < units.length - 1) { n = n / 1024; index += 1; }
+  var digits = n >= 100 ? 0 : n >= 10 ? 1 : 2;
+  return n.toFixed(digits) + ' ' + units[index];
+}
+function fmtRate(value) {
+  var n = finite(value);
+  return n === null ? '—' : fmtBytes(n) + '/s';
+}
+function fmtPct(value, digits) {
+  var n = finite(value);
+  if (n === null) { return '—'; }
+  return n.toFixed(digits === undefined ? 1 : digits) + '%';
+}
+function fmtNum(value) {
+  var n = finite(value);
+  if (n === null) { return '—'; }
+  return Math.round(n).toLocaleString(locale());
+}
+function fmtDec(value, digits) {
+  var n = finite(value);
+  return n === null ? '—' : n.toFixed(digits === undefined ? 2 : digits);
+}
+function fmtDuration(value) {
+  var n = finite(value);
+  if (n === null || n < 0) { return '—'; }
+  var seconds = Math.floor(n);
+  if (seconds < 60) { return seconds + 's'; }
+  var minutes = Math.floor(seconds / 60);
+  var hours = Math.floor(minutes / 60);
+  var days = Math.floor(hours / 24);
+  if (days > 0) { return days + 'd ' + (hours % 24) + 'h'; }
+  if (hours > 0) { return hours + 'h ' + (minutes % 60) + 'm'; }
+  return minutes + 'm ' + (seconds % 60) + 's';
+}
+function fmtFrequency(value) {
+  var n = finite(value);
+  if (n === null || n <= 0) { return '—'; }
+  if (n >= 1000) { return (n / 1000).toFixed(2) + ' GHz'; }
+  return Math.round(n) + ' MHz';
+}
+function epochSeconds(value) {
+  var n = finite(value);
+  if (n === null || n <= 0) { return null; }
+  if (n > 100000000000) { n = n / 1000; }
+  return n;
+}
+var dateCache = { lang: '', fmt: null };
+function fmtDate(value) {
+  var seconds = epochSeconds(value);
+  if (seconds === null) { return '—'; }
+  if (dateCache.lang !== state.lang) {
+    dateCache.lang = state.lang;
+    dateCache.fmt = new Intl.DateTimeFormat(locale(), {
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+    });
+  }
+  try { return dateCache.fmt.format(new Date(seconds * 1000)); } catch (error) { return '—'; }
+}
+function pad2(value) { return value < 10 ? '0' + value : String(value); }
+function clockText(date) { return pad2(date.getHours()) + ':' + pad2(date.getMinutes()) + ':' + pad2(date.getSeconds()); }
+function sensorValue(value) {
+  var n = finite(value);
+  if (n === null) { return '—'; }
+  if (Math.abs(n) >= 1000 || Number.isInteger(n)) { return String(Math.round(n)); }
+  return n.toFixed(1);
+}
+function toneOf(pct) {
+  if (pct >= 90) { return 'bad'; }
+  if (pct >= 75) { return 'warn'; }
+  return 'ok';
+}
+function setBar(fill, pct, tone) {
+  if (!fill) { return; }
+  var value = clamp(finite(pct) || 0, 0, 100);
+  fill.style.width = value + '%';
+  fill.className = 'bar-fill' + (tone ? ' ' + tone : '');
+  var bar = fill.parentNode;
+  if (bar && bar.getAttribute('role') === 'progressbar') {
+    bar.setAttribute('aria-valuenow', String(Math.round(value)));
+  }
+}
+function setGauge(ringId, textId, value, kind, label) {
+  var ring = $(ringId);
+  var n = finite(value);
+  var shown = clamp(n === null ? 0 : n, 0, 100);
+  if (ring) {
+    ring.style.strokeDashoffset = String(100 - shown);
+    var color = shown >= 90 ? 'var(--bad)' : shown >= 75 ? 'var(--warn)' : kind === 'mem' ? 'var(--purple)' : 'var(--accent)';
+    ring.style.stroke = color;
+    if (ring.ownerSVGElement) { ring.ownerSVGElement.setAttribute('aria-label', label + ' ' + fmtPct(n)); }
+  }
+  $(textId).textContent = fmtPct(n);
+}
+function drawSpark(lineId, fillId, dotId, values) {
+  var line = $(lineId);
+  var fill = $(fillId);
+  var dot = $(dotId);
+  if (!line || !fill || !dot) { return; }
+  if (!values.length) {
+    line.setAttribute('points', '');
+    fill.setAttribute('points', '');
+    dot.setAttribute('visibility', 'hidden');
+    return;
+  }
+  var width = 320;
+  var height = 64;
+  var padding = 4;
+  var step = width / (MAX_SAMPLES - 1);
+  var points = [];
+  var index;
+  for (index = 0; index < values.length; index += 1) {
+    var x = width - (values.length - 1 - index) * step;
+    var y = height - padding - (clamp(values[index], 0, 100) / 100) * (height - padding * 2);
+    points.push(x.toFixed(1) + ',' + y.toFixed(1));
+  }
+  line.setAttribute('points', points.join(' '));
+  if (values.length > 1) {
+    var firstX = (width - (values.length - 1) * step).toFixed(1);
+    fill.setAttribute('points', firstX + ',' + height + ' ' + points.join(' ') + ' ' + width + ',' + height);
+  } else {
+    fill.setAttribute('points', '');
+  }
+  var last = points[points.length - 1].split(',');
+  dot.setAttribute('cx', last[0]);
+  dot.setAttribute('cy', last[1]);
+  dot.setAttribute('visibility', 'visible');
+}
+function emptyState(iconName, title, hint, extraClass, actionLabel, action) {
+  var box = make('div', 'empty' + (extraClass ? ' ' + extraClass : ''));
+  box.appendChild(icon(iconName));
+  box.appendChild(make('strong', null, title));
+  if (hint) { box.appendChild(make('p', null, hint)); }
+  if (actionLabel && action) {
+    var button = make('button', 'btn small', actionLabel);
+    button.type = 'button';
+    button.addEventListener('click', action);
+    box.appendChild(button);
+  }
+  return box;
+}
+function emptyRow(colspan, iconName, title, hint, actionLabel, action) {
+  var row = make('tr');
+  var cellNode = make('td');
+  cellNode.colSpan = colspan;
+  cellNode.appendChild(emptyState(iconName, title, hint, '', actionLabel, action));
+  row.appendChild(cellNode);
+  return row;
+}
+function badge(text, tone, mono) {
+  var node = make('span', 'badge' + (tone ? ' ' + tone : '') + (mono ? ' mono' : ''), text);
+  return node;
+}
+function apiMessage(payload) {
+  if (!payload || typeof payload !== 'object') { return ''; }
+  var primary = state.lang === 'zh' ? payload.message_zh : payload.message;
+  var fallback = state.lang === 'zh' ? payload.message : payload.message_zh;
+  return asStr(primary) || asStr(fallback);
+}
+function serverError(payload, status) {
+  if (payload && typeof payload === 'object' && asStr(payload.error)) { return asStr(payload.error); }
+  if (typeof payload === 'string' && payload) { return payload; }
+  return 'HTTP ' + status;
+}
+function spinner() { return make('span', 'spinner-sm'); }
+function getToken() { return readStore(TOKEN_KEY).trim(); }
+
+function AuthError() { Error.call(this); this.name = 'AuthError'; this.message = 'unauthorized'; }
+AuthError.prototype = Object.create(Error.prototype);
+AuthError.prototype.constructor = AuthError;
+
+function ApiError(status, message) {
+  Error.call(this);
+  this.name = 'ApiError';
+  this.status = status;
+  this.message = message || 'request failed';
+}
+ApiError.prototype = Object.create(Error.prototype);
+ApiError.prototype.constructor = ApiError;
+
+function initPreferences() {
+  state.lang = readStore(LANG_KEY) === 'en' ? 'en' : 'zh';
+  state.theme = readStore(THEME_KEY) === 'light' ? 'light' : 'dark';
+  var storedInterval = parseInt(readStore(INTERVAL_KEY), 10);
+  if ([1000, 2000, 5000].indexOf(storedInterval) >= 0) { state.interval = storedInterval; }
+  document.documentElement.setAttribute('data-theme', state.theme);
+}
+
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', state.theme);
+  var meta = $('themeColor');
+  if (meta) { meta.setAttribute('content', state.theme === 'dark' ? '#070b11' : '#f2f5f9'); }
+  var use = $('themeIcon');
+  if (use) { use.setAttribute('href', state.theme === 'dark' ? '#i-sun' : '#i-moon'); }
+  var button = $('themeBtn');
+  if (button) {
+    var label = t(state.theme === 'dark' ? 'theme.toLight' : 'theme.toDark');
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  }
+  writeStore(THEME_KEY, state.theme);
+}
+
+function applyI18n() {
+  document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+  document.title = state.lang === 'zh' ? 'rtop · 系统监控' : 'rtop · System Monitor';
+  all('[data-i18n]').forEach(function (node) { node.textContent = t(node.getAttribute('data-i18n')); });
+  all('[data-i18n-ph]').forEach(function (node) { node.setAttribute('placeholder', t(node.getAttribute('data-i18n-ph'))); });
+  all('[data-i18n-aria]').forEach(function (node) {
+    var label = t(node.getAttribute('data-i18n-aria'));
+    node.setAttribute('aria-label', label);
+    node.setAttribute('title', label);
+  });
+  var confirmX = $('confirmX');
+  if (confirmX) { confirmX.setAttribute('aria-label', t('btn.close')); confirmX.title = t('btn.close'); }
+  var tokenSaveLabel = $('tokenSaveLabel');
+  if (tokenSaveLabel && $('tokenSpin') && $('tokenSpin').hidden) { tokenSaveLabel.textContent = t('token.save'); }
+}
+
+function toggleTheme() {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  applyTheme();
+  renderHeader();
+}
+
+function toggleLanguage() {
+  state.lang = state.lang === 'zh' ? 'en' : 'zh';
+  writeStore(LANG_KEY, state.lang);
+  applyI18n();
+  renderAllFromState();
+}
+
+function updateClock() {
+  var now = new Date();
+  var clock = $('clock');
+  if (clock) {
+    clock.textContent = clockText(now);
+    clock.title = fmtDate(now.getTime() / 1000);
+  }
+  var snapshot = state.snapshot;
+  var uptime = $('uptime');
+  if (uptime) {
+    if (snapshot && finite(snapshot.uptime_secs) !== null) {
+      var elapsed = (Date.now() - state.snapshotAt) / 1000;
+      uptime.textContent = t('host.uptime') + ' ' + fmtDuration(finite(snapshot.uptime_secs) + Math.max(0, elapsed));
+    } else {
+      uptime.textContent = '—';
+    }
+  }
+  var updated = $('updatedAt');
+  if (updated) {
+    updated.textContent = state.snapshotAt ? t('common.updated', { time: clockText(new Date(state.snapshotAt)) }) : '';
+  }
+}
+
+function statusKey() {
+  if (!state.snapshot && state.loading && !state.error && !state.authBlocked) { return 'loading'; }
+  if (state.authBlocked) { return 'auth'; }
+  if (state.error) { return 'error'; }
+  if (state.paused) { return 'paused'; }
+  return 'live';
+}
+
+function renderHeader() {
+  var snapshot = state.snapshot;
+  var host = snapshot ? asObj(snapshot.host) : {};
+  var hostName = $('hostName');
+  var hostUser = $('hostUser');
+  if (hostName) {
+    hostName.textContent = snapshot ? (asStr(host.hostname) || t('common.unknown')) : '—';
+    hostName.title = snapshot ? asStr(host.hostname) : '';
+  }
+  if (hostUser) {
+    hostUser.textContent = snapshot && asStr(host.user) ? asStr(host.user) : '';
+    hostUser.title = hostUser.textContent;
+  }
+  var osChip = $('osChip');
+  var kernelChip = $('kernelChip');
+  var archChip = $('archChip');
+  if (osChip) {
+    var osParts = [];
+    if (asStr(host.os_name)) { osParts.push(asStr(host.os_name)); }
+    if (asStr(host.os_version)) { osParts.push(asStr(host.os_version)); }
+    osChip.textContent = osParts.join(' ') || asStr(host.distribution) || '—';
+    osChip.title = [t('host.os'), osParts.join(' '), asStr(host.distribution)].filter(Boolean).join(' · ');
+  }
+  if (kernelChip) {
+    kernelChip.textContent = snapshot ? (asStr(host.kernel) || '—') : '—';
+    kernelChip.title = t('host.kernel') + ': ' + (snapshot ? (asStr(host.kernel) || '—') : '—');
+  }
+  if (archChip) {
+    archChip.textContent = snapshot ? (asStr(host.arch) || '—') : '—';
+    archChip.title = t('host.arch') + ': ' + (snapshot ? (asStr(host.arch) || '—') : '—');
+  }
+
+  var key = statusKey();
+  var pill = $('statusPill');
+  if (pill) {
+    pill.className = 'status status-' + key;
+    var pillTitle = '';
+    if (state.error) { pillTitle = state.error.detail || t('toast.snapshotError'); }
+    else if (state.authBlocked) { pillTitle = t('auth.hint'); }
+    else if (state.snapshotAt) { pillTitle = t('common.updated', { time: clockText(new Date(state.snapshotAt)) }); }
+    pill.title = pillTitle;
+  }
+  var statusText = $('statusText');
+  if (statusText) { statusText.textContent = t('status.' + key); }
+
+  var pauseButton = $('pauseBtn');
+  var pauseLabel = $('pauseLabel');
+  var pauseIcon = $('pauseIcon');
+  if (pauseButton) {
+    var pauseText = t(state.paused ? 'btn.resume' : 'btn.pause');
+    pauseButton.setAttribute('aria-label', pauseText);
+    pauseButton.title = pauseText;
+    if (pauseLabel) { pauseLabel.textContent = pauseText; }
+    if (pauseIcon) { pauseIcon.setAttribute('href', state.paused ? '#i-play' : '#i-pause'); }
+  }
+
+  var refresh = $('refreshBtn');
+  if (refresh) {
+    refresh.disabled = state.fetching;
+    refresh.setAttribute('data-busy', state.fetching ? 'true' : 'false');
+    refresh.setAttribute('aria-busy', state.fetching ? 'true' : 'false');
+  }
+
+  var interval = $('interval');
+  if (interval) { interval.value = String(state.interval); }
+  var langLabel = $('langLabel');
+  if (langLabel) { langLabel.textContent = state.lang === 'zh' ? 'EN' : '中文'; }
+  var langBtn = $('langBtn');
+  if (langBtn) {
+    var langTitle = t('lang.title');
+    langBtn.setAttribute('aria-label', langTitle);
+    langBtn.title = langTitle;
+  }
+  var tokenBtn = $('tokenBtn');
+  if (tokenBtn) {
+    var tokenTitle = t('btn.token') + (getToken() ? ' ✓' : '');
+    tokenBtn.title = tokenTitle;
+  }
+  applyTheme();
+  updateClock();
+  renderFooter();
+}
+
+function renderFooter() {
+  var snapshot = state.snapshot;
+  var gen = $('genTime');
+  var schema = $('schemaVer');
+  if (gen) { gen.textContent = snapshot ? fmtDate(snapshot.generated_at) : '—'; }
+  if (schema) { schema.textContent = snapshot && finite(snapshot.schema_version) !== null ? String(Math.round(finite(snapshot.schema_version))) : '—'; }
+  var wrap = $('versionWrap');
+  var version = $('version');
+  if (wrap && version) {
+    wrap.hidden = !state.version;
+    version.textContent = state.version || '—';
+  }
+}
+
+function updateBoot() {
+  var boot = $('boot');
+  var views = $('views');
+  if (!boot || !views) { return; }
+  if (state.snapshot) {
+    boot.hidden = true;
+    views.hidden = false;
+    return;
+  }
+  boot.hidden = false;
+  views.hidden = true;
+  var spinnerNode = $('bootSpinner');
+  var title = $('bootTitle');
+  var hint = $('bootHint');
+  var action = $('bootAction');
+  if (!spinnerNode || !title || !hint || !action) { return; }
+  if (state.authBlocked) {
+    spinnerNode.hidden = true;
+    title.textContent = t('auth.required');
+    hint.textContent = t('auth.hint');
+    action.hidden = false;
+    action.textContent = t('auth.action');
+  } else if (state.error) {
+    spinnerNode.hidden = true;
+    title.textContent = t('loading.error');
+    hint.textContent = state.error.detail || t('loading.hint');
+    action.hidden = false;
+    action.textContent = t('btn.retry');
+  } else {
+    spinnerNode.hidden = false;
+    title.textContent = t('loading.title');
+    hint.textContent = t('loading.hint');
+    action.hidden = true;
+  }
+}
+
+function renderConnBanner() {
+  var banner = $('connBanner');
+  if (!banner) { return; }
+  var show = !!state.snapshot && (state.authBlocked || !!state.error);
+  banner.hidden = !show;
+  if (!show) { return; }
+  banner.className = 'conn-banner' + (state.authBlocked ? ' auth' : '');
+  var title = $('connTitle');
+  var detail = $('connDetail');
+  var retry = $('connRetry');
+  if (title) { title.textContent = state.authBlocked ? t('auth.required') : t('toast.snapshotError'); }
+  if (detail) { detail.textContent = state.authBlocked ? t('auth.hint') : (state.error && state.error.detail ? state.error.detail : ''); }
+  if (retry) { retry.textContent = state.authBlocked ? t('btn.token') : t('btn.retry'); }
+}
+
+function renderTabs() {
+  var count = state.snapshot ? fmtNum(asArr(state.snapshot.processes).length) : '0';
+  var badgeNode = $('procCount');
+  if (badgeNode) { badgeNode.textContent = count; }
+  TABS.forEach(function (name) {
+    var tab = $('tab-' + name);
+    var view = $('view-' + name);
+    var selected = state.activeTab === name;
+    if (tab) {
+      tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+      tab.className = 'tab' + (selected ? ' active' : '');
+    }
+    if (view) { view.hidden = !selected; }
+  });
+}
+
+function activateTab(name) {
+  if (TABS.indexOf(name) < 0) { return; }
+  if (state.activeTab === name) { return; }
+  state.activeTab = name;
+  renderTabs();
+  renderActiveView();
+}
+
+function renderActiveView() {
+  if (!state.snapshot) { return; }
+  if (state.activeTab === 'overview') { renderOverview(); }
+  else if (state.activeTab === 'processes') { renderProcesses(); }
+  else if (state.activeTab === 'services') { renderServices(); }
+  else if (state.activeTab === 'resources') { renderResources(); }
+  else if (state.activeTab === 'hardware') { renderHardware(); }
+}
+
+function renderAllFromState() {
+  applyI18n();
+  renderHeader();
+  renderTabs();
+  updateBoot();
+  renderConnBanner();
+  if (state.snapshot) {
+    renderOverview();
+    renderActiveView();
+    if (state.drawerOpen) { renderDrawer(); }
+  }
+}
+
+function pushHistory(snapshot) {
+  var cpu = asObj(snapshot.cpu);
+  var mem = asObj(snapshot.memory);
+  var cpuPct = clamp(finite(cpu.usage_percent) || 0, 0, 100);
+  var memPct = pctOf(mem.used_bytes, mem.total_bytes);
+  state.historyCpu.push(cpuPct);
+  state.historyRam.push(memPct);
+  if (state.historyCpu.length > MAX_SAMPLES) { state.historyCpu.shift(); }
+  if (state.historyRam.length > MAX_SAMPLES) { state.historyRam.shift(); }
+}
+
+function applySnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+    throw new ApiError(200, 'invalid snapshot payload');
+  }
+  state.snapshot = snapshot;
+  state.snapshotAt = Date.now();
+  state.loading = false;
+  state.error = null;
+  state.authBlocked = false;
+  state.authPrompted = false;
+  pushHistory(snapshot);
+  updateBoot();
+  renderHeader();
+  renderFooter();
+  renderTabs();
+  renderConnBanner();
+  renderOverview();
+  if (state.activeTab !== 'overview') { renderActiveView(); }
+  if (!state.healthLoaded) {
+    state.healthLoaded = true;
+    loadHealthVersion();
+  }
+}
+
+function clearPoll() {
+  if (pollTimer !== null) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function scheduleNext(delay) {
+  clearPoll();
+  if (state.paused || state.authBlocked || document.hidden) { return; }
+  var wait = finite(delay) !== null ? Math.max(400, delay) : state.interval;
+  pollTimer = setTimeout(function () {
+    pollTimer = null;
+    fetchSnapshot(false);
+  }, wait);
+}
+
+async function apiFetch(path, options) {
+  options = options || {};
+  var controller = new AbortController();
+  var timer = setTimeout(function () { controller.abort(); }, 12000);
+  var headers = { Accept: 'application/json' };
+  var token = getToken();
+  if (token) { headers.Authorization = 'Bearer ' + token; }
+  var init = {
+    method: options.method || 'GET',
+    headers: headers,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal: controller.signal
+  };
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(options.body);
+  }
+  try {
+    var response = await fetch(path, init);
+    var text = await response.text();
+    var data = null;
+    if (text) {
+      try { data = JSON.parse(text); } catch (parseError) { data = text; }
+    }
+    return { status: response.status, data: data };
+  } catch (error) {
+    var detail = error && error.name === 'AbortError' ? 'timeout' : (error && error.message ? error.message : 'network error');
+    throw new ApiError(0, detail);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function apiJson(path, options) {
+  var response = await apiFetch(path, options);
+  if (response.status === 401) { throw new AuthError(); }
+  if (response.status < 200 || response.status >= 300) {
+    throw new ApiError(response.status, serverError(response.data, response.status));
+  }
+  return response.data;
+}
+
+function loadHealthVersion() {
+  apiFetch('/api/v1/health').then(function (response) {
+    if (response.status === 200 && response.data && typeof response.data === 'object') {
+      var version = asStr(response.data.version);
+      if (version) {
+        state.version = version;
+        renderFooter();
+      }
+    }
+  }).catch(function () { /* version is optional */ });
+}
+
+function handleAuth() {
+  state.authBlocked = true;
+  state.error = null;
+  state.loading = false;
+  clearPoll();
+  updateBoot();
+  renderHeader();
+  renderConnBanner();
+  if (!state.authPrompted) {
+    state.authPrompted = true;
+    openTokenDialog();
+  }
+}
+
+async function fetchSnapshot(manual) {
+  if (state.fetching) { return; }
+  state.fetching = true;
+  if (!state.snapshot) {
+    state.loading = true;
+    updateBoot();
+  }
+  renderHeader();
+  try {
+    var snapshot = await apiJson('/api/v1/snapshot');
+    applySnapshot(snapshot);
+    scheduleNext(state.interval);
+  } catch (error) {
+    if (error instanceof AuthError) {
+      handleAuth();
+    } else {
+      var firstFailure = !state.error;
+      state.loading = false;
+      state.error = { detail: error && error.message ? error.message : '' };
+      updateBoot();
+      renderHeader();
+      renderConnBanner();
+      if (firstFailure) { toast('bad', t('toast.snapshotError')); }
+      scheduleNext(Math.max(5000, state.interval));
+    }
+  } finally {
+    state.fetching = false;
+    renderHeader();
+  }
+}
+
+function togglePause() {
+  state.paused = !state.paused;
+  if (state.paused) {
+    clearPoll();
+    renderHeader();
+  } else {
+    renderHeader();
+    if (!document.hidden) { fetchSnapshot(true); }
+  }
+}
+
+function changeInterval(value) {
+  var interval = parseInt(value, 10);
+  if ([1000, 2000, 5000].indexOf(interval) < 0) { return; }
+  state.interval = interval;
+  writeStore(INTERVAL_KEY, String(interval));
+  if (!state.paused && !state.authBlocked && !document.hidden) {
+    scheduleNext(interval);
+  }
+  renderHeader();
+}
+
+function renderOverview() {
+  var snapshot = state.snapshot;
+  if (!snapshot) { return; }
+  var cpu = asObj(snapshot.cpu);
+  var memory = asObj(snapshot.memory);
+  var load = asObj(snapshot.load);
+
+  var cpuPct = finite(cpu.usage_percent);
+  setGauge('cpuRing', 'cpuPct', cpuPct, 'cpu', t('overview.cpu'));
+  var physical = finite(cpu.physical_cores);
+  var logical = finite(cpu.logical_cores);
+  var coreText = '—';
+  if (physical !== null && logical !== null) { coreText = Math.round(physical) + 'C / ' + Math.round(logical) + 'T'; }
+  else if (logical !== null) { coreText = Math.round(logical) + 'T'; }
+  else if (physical !== null) { coreText = Math.round(physical) + 'C'; }
+  var coresChip = $('cpuCoresChip');
+  if (coresChip) { coresChip.textContent = coreText; }
+  var model = $('cpuModel');
+  if (model) {
+    model.textContent = asStr(cpu.model) || '—';
+    model.title = asStr(cpu.model);
+  }
+  var freq = $('cpuFreq');
+  if (freq) {
+    freq.textContent = fmtFrequency(cpu.frequency_mhz);
+    var minFreq = finite(cpu.min_frequency_mhz);
+    var maxFreq = finite(cpu.max_frequency_mhz);
+    freq.title = (minFreq !== null || maxFreq !== null) ? fmtFrequency(minFreq) + ' – ' + fmtFrequency(maxFreq) : '';
+  }
+  var temp = $('cpuTemp');
+  if (temp) {
+    var tempValue = finite(cpu.temperature_c);
+    temp.textContent = tempValue === null ? '—' : tempValue.toFixed(1) + ' °C';
+    temp.style.color = tempValue !== null && tempValue >= 90 ? 'var(--bad)' : tempValue !== null && tempValue >= 75 ? 'var(--warn)' : '';
+  }
+  var governor = $('cpuGov');
+  if (governor) { governor.textContent = asStr(cpu.governor) || '—'; }
+
+  var memPct = pctOf(memory.used_bytes, memory.total_bytes);
+  var memKnown = finite(memory.total_bytes) !== null && finite(memory.total_bytes) > 0;
+  setGauge('memRing', 'memPct', memKnown ? memPct : null, 'mem', t('overview.memory'));
+  var totalChip = $('memTotalChip');
+  if (totalChip) { totalChip.textContent = memKnown ? fmtBytes(memory.total_bytes) : '—'; }
+  var memUsed = $('memUsed');
+  if (memUsed) { memUsed.textContent = fmtBytes(memory.used_bytes); }
+  var memAvailable = $('memAvailable');
+  if (memAvailable) { memAvailable.textContent = fmtBytes(memory.available_bytes); }
+  var memCached = $('memCached');
+  if (memCached) { memCached.textContent = fmtBytes(memory.cached_bytes); }
+  var memBuffers = $('memBuffers');
+  if (memBuffers) { memBuffers.textContent = fmtBytes(memory.buffers_bytes); }
+
+  var swapTotal = finite(memory.swap_total_bytes);
+  var swapUsed = finite(memory.swap_used_bytes);
+  var swapPct = pctOf(swapUsed, swapTotal);
+  var swapText = $('swapText');
+  if (swapText) {
+    swapText.textContent = swapTotal !== null && swapTotal > 0 ? fmtBytes(swapUsed) + ' / ' + fmtBytes(swapTotal) + ' · ' + fmtPct(swapPct) : '—';
+  }
+  setBar($('swapFill'), swapTotal !== null && swapTotal > 0 ? swapPct : 0, toneOf(swapPct));
+
+  drawSpark('cpuSparkLine', 'cpuSparkFill', 'cpuSparkDot', state.historyCpu);
+  drawSpark('ramSparkLine', 'ramSparkFill', 'ramSparkDot', state.historyRam);
+  var sparkCpu = $('sparkCpuVal');
+  if (sparkCpu) { sparkCpu.textContent = state.historyCpu.length ? fmtPct(state.historyCpu[state.historyCpu.length - 1]) : '—'; }
+  var sparkRam = $('sparkRamVal');
+  if (sparkRam) { sparkRam.textContent = state.historyRam.length ? fmtPct(state.historyRam[state.historyRam.length - 1]) : '—'; }
+
+  var load1 = $('load1');
+  if (load1) { load1.textContent = fmtDec(load.one); }
+  var load5 = $('load5');
+  if (load5) { load5.textContent = fmtDec(load.five); }
+  var load15 = $('load15');
+  if (load15) { load15.textContent = fmtDec(load.fifteen); }
+  var runnable = $('runnable');
+  if (runnable) { runnable.textContent = fmtNum(load.runnable); }
+  var threads = $('threads');
+  if (threads) { threads.textContent = fmtNum(load.total_threads); }
+
+  renderTop(asArr(snapshot.processes));
+  renderFocus(snapshot.focus);
+  renderHost(asObj(snapshot.host), snapshot);
+  renderWarnings(asArr(snapshot.warnings));
+}
+
+function addCell(row, text, className) {
+  var cellNode = make('td', className || '', text);
+  row.appendChild(cellNode);
+  return cellNode;
+}
+
+function renderTop(processes) {
+  var body = $('topBody');
+  if (!body) { return; }
+  clear(body);
+  var list = processes.filter(function (process) {
+    return (finite(process.memory_bytes) || 0) > 0 || (finite(process.cpu_percent) || 0) > 0;
+  }).sort(function (a, b) {
+    return (finite(b.cpu_percent) || 0) - (finite(a.cpu_percent) || 0) ||
+      (finite(b.memory_bytes) || 0) - (finite(a.memory_bytes) || 0) ||
+      (finite(a.pid) || 0) - (finite(b.pid) || 0);
+  }).slice(0, 6);
+  if (!list.length) {
+    body.appendChild(emptyRow(4, 'list', t('proc.empty'), t('proc.emptyHint')));
+    return;
+  }
+  list.forEach(function (process) {
+    var pid = finite(process.pid);
+    if (pid === null) { return; }
+    var row = make('tr');
+    row.tabIndex = 0;
+    row.setAttribute('data-pid', String(Math.round(pid)));
+    var nameCell = make('td');
+    var nameBox = make('div', 'proc-name');
+    nameBox.appendChild(make('strong', null, asStr(process.name) || '—'));
+    nameBox.appendChild(make('small', null, asStr(process.cmd) || asStr(process.exe) || asStr(process.user) || '—'));
+    nameCell.appendChild(nameBox);
+    row.appendChild(nameCell);
+    addCell(row, String(Math.round(pid)), 'num');
+    addCell(row, fmtPct(process.cpu_percent), 'num');
+    addCell(row, fmtBytes(process.memory_bytes), 'num');
+    var open = function () { lastFocusRow = row; openDrawer(pid); };
+    row.addEventListener('click', open);
+    row.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        open();
+      }
+    });
+    body.appendChild(row);
+  });
+}
+
+function renderFocus(focus) {
+  var body = $('focusBody');
+  if (!body) { return; }
+  clear(body);
+  if (!focus || typeof focus !== 'object') {
+    body.appendChild(emptyState('window', t('overview.focusEmpty'), ''));
+    return;
+  }
+  var app = asStr(focus.app) || asStr(focus.class) || asStr(focus.title);
+  if (!app) {
+    body.appendChild(emptyState('window', t('overview.focusEmpty'), ''));
+    return;
+  }
+  var hero = make('div', 'detail-hero');
+  var heroIcon = make('div', 'hero-icon');
+  heroIcon.appendChild(icon('window'));
+  var heroText = make('div', 'hero-text');
+  heroText.appendChild(make('strong', null, app));
+  if (asStr(focus.class)) { heroText.appendChild(make('small', null, asStr(focus.class))); }
+  hero.appendChild(heroIcon);
+  hero.appendChild(heroText);
+  body.appendChild(hero);
+  if (asStr(focus.title)) {
+    var titleNode = make('p', 'modal-text', asStr(focus.title));
+    titleNode.style.margin = '0 0 10px';
+    body.appendChild(titleNode);
+  }
+  var chips = make('div', 'chips');
+  chips.style.marginTop = '0';
+  var pid = finite(focus.pid);
+  if (pid !== null) { chips.appendChild(make('span', 'chip', 'PID ' + Math.round(pid))); }
+  if (asStr(focus.source)) { chips.appendChild(make('span', 'chip', t('overview.source') + ' ' + asStr(focus.source))); }
+  body.appendChild(chips);
+}
+
+function fillInfoGrid(container, entries) {
+  clear(container);
+  var grid = make('dl', 'info-grid');
+  entries.forEach(function (entry) {
+    var item = make('div', 'info-item');
+    item.appendChild(make('dt', null, entry[0]));
+    var value = make('dd', null, entry[1] || '—');
+    if (entry[1]) { value.title = entry[1]; }
+    item.appendChild(value);
+    grid.appendChild(item);
+  });
+  container.appendChild(grid);
+}
+
+function renderHost(host, snapshot) {
+  var body = $('hostBody');
+  if (!body) { return; }
+  var os = [asStr(host.os_name), asStr(host.os_version)].filter(Boolean).join(' ');
+  fillInfoGrid(body, [
+    [t('host.os'), os || asStr(host.distribution)],
+    [t('host.distribution'), asStr(host.distribution)],
+    [t('host.kernel'), asStr(host.kernel)],
+    [t('host.arch'), asStr(host.arch)],
+    [t('drawer.user'), asStr(host.user)],
+    [t('host.shell'), asStr(host.shell)],
+    [t('host.desktop'), asStr(host.desktop)],
+    [t('host.timezone'), asStr(host.timezone)],
+    [t('host.boot'), fmtDate(host.boot_time)],
+    [t('host.uptime'), fmtDuration(snapshot.uptime_secs)],
+    [t('hw.product'), asStr(host.hostname)],
+    [t('host.platform'), asStr(snapshot.platform)]
+  ]);
+}
+
+function renderWarnings(warnings) {
+  var banner = $('warnBanner');
+  var list = $('warnList');
+  var title = $('warnTitle');
+  if (!banner || !list || !title) { return; }
+  var items = warnings.map(function (item) { return asStr(item); }).filter(function (item) { return item.length > 0; });
+  banner.hidden = items.length === 0;
+  clear(list);
+  if (!items.length) { return; }
+  title.textContent = t('overview.warningsTitle', { n: items.length });
+  items.forEach(function (item) {
+    list.appendChild(make('li', null, item));
+  });
+}
+
+function toast(kind, message) {
+  var host = $('toasts');
+  if (!host) { return; }
+  var box = make('div', 'toast ' + kind);
+  var iconName = kind === 'ok' ? 'check' : kind === 'bad' ? 'alert' : kind === 'warn' ? 'alert' : 'info';
+  box.appendChild(icon(iconName === 'info' ? 'activity' : iconName));
+  box.appendChild(make('div', 'toast-text', message));
+  var close = make('button', 'toast-close');
+  close.type = 'button';
+  close.setAttribute('aria-label', t('btn.close'));
+  close.appendChild(icon('x'));
+  close.addEventListener('click', function () {
+    if (box.parentNode) { box.parentNode.removeChild(box); }
+  });
+  box.appendChild(close);
+  host.appendChild(box);
+  while (host.children.length > 4) { host.removeChild(host.firstChild); }
+  setTimeout(function () {
+    if (box.parentNode) { box.parentNode.removeChild(box); }
+  }, 4600);
+}
+
+function openTokenDialog() {
+  var dialog = $('tokenDlg');
+  if (!dialog) { return; }
+  var input = $('tokenInput');
+  var error = $('tokenError');
+  var hint = $('tokenHint');
+  if (input) { input.value = getToken(); }
+  if (error) { error.hidden = true; error.textContent = ''; }
+  if (hint) { hint.textContent = getToken() ? t('token.stored') : t('token.emptyHint'); }
+  setTokenBusy(false);
+  if (!dialog.open) { dialog.showModal(); }
+  if (input) {
+    setTimeout(function () { input.focus(); input.select(); }, 30);
+  }
+}
+
+function setTokenBusy(busy) {
+  var input = $('tokenInput');
+  var save = $('tokenSave');
+  var clearButton = $('tokenClear');
+  var spin = $('tokenSpin');
+  var label = $('tokenSaveLabel');
+  if (input) { input.disabled = busy; }
+  if (save) { save.disabled = busy; }
+  if (clearButton) { clearButton.disabled = busy; }
+  if (spin) { spin.hidden = !busy; }
+  if (label) { label.textContent = busy ? t('token.validating') : t('token.save'); }
+}
+
+function showTokenError(message) {
+  var error = $('tokenError');
+  if (!error) { return; }
+  error.textContent = message;
+  error.hidden = false;
+}
+
+async function saveToken() {
+  var input = $('tokenInput');
+  var dialog = $('tokenDlg');
+  if (!input) { return; }
+  var candidate = input.value.trim();
+  writeStore(TOKEN_KEY, candidate);
+  setTokenBusy(true);
+  var error = $('tokenError');
+  if (error) { error.hidden = true; }
+  try {
+    var response = await apiFetch('/api/v1/health');
+    if (response.status === 200) {
+      state.authBlocked = false;
+      state.authPrompted = true;
+      state.error = null;
+      if (response.data && typeof response.data === 'object') {
+        var version = asStr(response.data.version);
+        if (version) { state.version = version; }
+      }
+      renderHeader();
+      renderFooter();
+      renderConnBanner();
+      if (dialog && dialog.open) { dialog.close(); }
+      toast('ok', t('toast.tokenSaved'));
+      fetchSnapshot(true);
+    } else if (response.status === 401) {
+      state.authBlocked = true;
+      state.loading = false;
+      renderHeader();
+      updateBoot();
+      renderConnBanner();
+      showTokenError(t('token.invalid'));
+    } else {
+      showTokenError(t('token.validateFail') + ' (HTTP ' + response.status + ')');
+    }
+  } catch (errorValue) {
+    showTokenError(t('token.validateFail'));
+  } finally {
+    setTokenBusy(false);
+  }
+}
+
+async function clearToken() {
+  writeStore(TOKEN_KEY, '');
+  var input = $('tokenInput');
+  if (input) { input.value = ''; }
+  setTokenBusy(true);
+  try {
+    var response = await apiFetch('/api/v1/health');
+    if (response.status === 200) {
+      state.authBlocked = false;
+      state.authPrompted = true;
+      state.error = null;
+      var dialog = $('tokenDlg');
+      if (dialog && dialog.open) { dialog.close(); }
+      toast('ok', t('token.cleared'));
+      renderHeader();
+      renderConnBanner();
+      fetchSnapshot(true);
+    } else if (response.status === 401) {
+      state.authBlocked = true;
+      renderHeader();
+      updateBoot();
+      renderConnBanner();
+      showTokenError(t('token.required'));
+    } else {
+      showTokenError(t('token.validateFail') + ' (HTTP ' + response.status + ')');
+    }
+  } catch (errorValue) {
+    showTokenError(t('token.validateFail'));
+  } finally {
+    setTokenBusy(false);
+  }
+}
+
+function handleActionError(error) {
+  if (error instanceof AuthError) {
+    handleAuth();
+    toast('warn', t('toast.authRequired'));
+    return;
+  }
+  toast('bad', t('toast.actionFailed') + (error && error.message ? ': ' + error.message : ''));
+}
+function procStatusInfo(raw) {
+  var value = asStr(raw).toLowerCase();
+  var map = {
+    run: ['running', 'ok'],
+    running: ['running', 'ok'],
+    sleep: ['sleeping', ''],
+    sleeping: ['sleeping', ''],
+    uninterruptible: ['diskSleep', 'warn'],
+    uninterruptibledisksleep: ['diskSleep', 'warn'],
+    disksleep: ['diskSleep', 'warn'],
+    stop: ['stopped', 'warn'],
+    stopped: ['stopped', 'warn'],
+    zombie: ['zombie', 'bad'],
+    idle: ['idle', 'info'],
+    dead: ['dead', 'bad'],
+    tracing: ['tracing', 'info'],
+    wakekill: ['waking', 'info'],
+    waking: ['waking', 'info'],
+    parked: ['parked', ''],
+    lockblocked: ['blocked', 'warn'],
+    blocked: ['blocked', 'warn'],
+    unknown: ['unknown', '']
+  };
+  var entry = map[value];
+  if (!entry) { return { text: value || t('proc.status.unknown'), tone: '', raw: value }; }
+  return { text: t('proc.status.' + entry[0]), tone: entry[1], raw: value };
+}
+
+function procStatusBadge(raw) {
+  var info = procStatusInfo(raw);
+  var node = badge(info.text, info.tone, false);
+  if (info.raw) { node.title = info.raw; }
+  return node;
+}
+
+function matchProcess(process, query) {
+  if (!query) { return true; }
+  var haystack = [
+    asStr(process.name),
+    asStr(process.cmd),
+    asStr(process.exe),
+    asStr(process.user),
+    asStr(process.cwd),
+    asStr(process.pid)
+  ].join(' ').toLowerCase();
+  return haystack.indexOf(query) >= 0;
+}
+
+function compareProcess(a, b) {
+  var key = state.procSortKey;
+  var direction = state.procSortDir === 'asc' ? 1 : -1;
+  var result = 0;
+  if (key === 'name') {
+    result = asStr(a.name).toLowerCase().localeCompare(asStr(b.name).toLowerCase());
+  } else if (key === 'pid') {
+    result = (finite(a.pid) || 0) - (finite(b.pid) || 0);
+  } else if (key === 'mem') {
+    result = (finite(a.memory_bytes) || 0) - (finite(b.memory_bytes) || 0);
+  } else {
+    result = (finite(a.cpu_percent) || 0) - (finite(b.cpu_percent) || 0);
+  }
+  if (result !== 0) { return result * direction; }
+  return (finite(a.pid) || 0) - (finite(b.pid) || 0);
+}
+
+function updateProcSortHeaders() {
+  all('#procTable th[data-col]').forEach(function (th) {
+    var key = th.getAttribute('data-col');
+    var active = key === state.procSortKey;
+    var marker = th.querySelector('.sort-mark');
+    th.setAttribute('aria-sort', active ? (state.procSortDir === 'asc' ? 'ascending' : 'descending') : 'none');
+    if (marker) { marker.textContent = active ? (state.procSortDir === 'asc' ? '↑' : '↓') : ''; }
+  });
+}
+
+function setProcSort(key) {
+  if (['name', 'pid', 'cpu', 'mem'].indexOf(key) < 0) { return; }
+  if (state.procSortKey === key) {
+    state.procSortDir = state.procSortDir === 'asc' ? 'desc' : 'asc';
+  } else {
+    state.procSortKey = key;
+    state.procSortDir = key === 'name' || key === 'pid' ? 'asc' : 'desc';
+  }
+  renderProcesses();
+}
+
+function clearProcFilters() {
+  state.procQuery = '';
+  var input = $('procSearch');
+  if (input) { input.value = ''; }
+  renderProcesses();
+}
+
+function processRow(process) {
+  var pid = finite(process.pid);
+  var row = make('tr');
+  if (pid === null) { return row; }
+  row.tabIndex = 0;
+  row.setAttribute('data-pid', String(Math.round(pid)));
+
+  var nameCell = make('td');
+  var nameBox = make('div', 'proc-name');
+  var nameStrong = make('strong', null, asStr(process.name) || '—');
+  var command = asStr(process.cmd) || asStr(process.exe) || '';
+  nameStrong.title = command || asStr(process.name);
+  nameBox.appendChild(nameStrong);
+  nameBox.appendChild(make('small', null, command || asStr(process.exe) || '—'));
+  nameCell.appendChild(nameBox);
+  row.appendChild(nameCell);
+
+  addCell(row, String(Math.round(pid)), 'num');
+  addCell(row, asStr(process.user) || '—');
+  var statusCell = make('td');
+  statusCell.appendChild(procStatusBadge(process.status));
+  row.appendChild(statusCell);
+  addCell(row, fmtPct(process.cpu_percent), 'num');
+  addCell(row, fmtBytes(process.memory_bytes), 'num');
+  var threadsValue = finite(process.threads);
+  addCell(row, threadsValue === null ? '—' : fmtNum(threadsValue), 'num');
+  addCell(row, fmtDuration(process.run_time_secs));
+
+  var open = function () { lastFocusRow = row; openDrawer(pid); };
+  row.addEventListener('click', open);
+  row.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      open();
+    }
+  });
+  return row;
+}
+
+function renderProcesses() {
+  if (!state.snapshot) { return; }
+  var body = $('procBody');
+  if (!body) { return; }
+  var all = asArr(state.snapshot.processes);
+  var query = state.procQuery.trim().toLowerCase();
+  var filtered = all.filter(function (process) { return matchProcess(process, query); });
+  filtered.sort(compareProcess);
+  var limit = state.procLimit > 0 ? state.procLimit : filtered.length;
+  var shown = filtered.slice(0, limit);
+  var summary = $('procSummary');
+  if (summary) {
+    summary.textContent = t('proc.summary', {
+      shown: fmtNum(shown.length),
+      matched: fmtNum(filtered.length),
+      total: fmtNum(all.length)
+    });
+  }
+  var limitSelect = $('procLimit');
+  if (limitSelect) { limitSelect.value = String(state.procLimit); }
+  updateProcSortHeaders();
+  clear(body);
+  if (!shown.length) {
+    body.appendChild(emptyRow(8, 'search', t('proc.empty'), t('proc.emptyHint'), t('proc.clear'), clearProcFilters));
+    return;
+  }
+  var fragment = document.createDocumentFragment();
+  shown.forEach(function (process) { fragment.appendChild(processRow(process)); });
+  body.appendChild(fragment);
+}
+
+function serviceLoadInfo(raw) {
+  var value = asStr(raw).toLowerCase();
+  if (value === 'loaded') { return { text: t('svc.load.loaded'), tone: 'ok' }; }
+  if (value === 'not-found') { return { text: t('svc.load.not-found'), tone: 'bad' }; }
+  if (value === 'error') { return { text: t('svc.load.error'), tone: 'bad' }; }
+  if (value === 'masked') { return { text: t('svc.load.masked'), tone: 'warn' }; }
+  if (!value) { return { text: '—', tone: '' }; }
+  return { text: value, tone: 'muted' };
+}
+
+function serviceActiveInfo(raw) {
+  var value = asStr(raw).toLowerCase();
+  if (value === 'active') { return { text: t('svc.active.active'), tone: 'ok' }; }
+  if (value === 'inactive') { return { text: t('svc.active.inactive'), tone: '' }; }
+  if (value === 'failed') { return { text: t('svc.active.failed'), tone: 'bad' }; }
+  if (value === 'activating') { return { text: t('svc.active.activating'), tone: 'warn' }; }
+  if (value === 'deactivating') { return { text: t('svc.active.deactivating'), tone: 'warn' }; }
+  if (value === 'reloading') { return { text: t('svc.active.reloading'), tone: 'warn' }; }
+  if (!value) { return { text: '—', tone: '' }; }
+  return { text: value, tone: 'muted' };
+}
+
+function clearSvcFilters() {
+  state.svcQuery = '';
+  state.svcScope = 'all';
+  var input = $('svcSearch');
+  var scope = $('svcScope');
+  if (input) { input.value = ''; }
+  if (scope) { scope.value = 'all'; }
+  renderServices();
+}
+
+function serviceButton(service, action, enabled) {
+  var labelKey = action === 'start' ? 'btn.start' : action === 'stop' ? 'btn.stop' : action === 'restart' ? 'btn.restart' : action === 'enable' ? 'btn.enable' : 'btn.disable';
+  var pending = state.svcPending;
+  var isPending = pending && pending.name === asStr(service.name) && pending.scope === asStr(service.scope) && pending.action === action;
+  var button = make('button', 'btn small' + (action === 'stop' || action === 'disable' ? ' danger' : ''));
+  button.type = 'button';
+  if (isPending) {
+    button.appendChild(spinner());
+    button.appendChild(document.createTextNode(t('actions.pending')));
+  } else {
+    button.textContent = t(labelKey);
+  }
+  button.disabled = !!pending || !enabled;
+  button.addEventListener('click', function () { runServiceAction(service, action); });
+  return button;
+}
+
+function serviceRow(service) {
+  var row = make('tr');
+  var nameCell = make('td');
+  var nameBox = make('div', 'proc-name');
+  var name = asStr(service.name) || '—';
+  var strong = make('strong', null, name);
+  strong.title = name;
+  nameBox.appendChild(strong);
+  nameBox.appendChild(make('small', null, asStr(service.description) || '—'));
+  nameCell.appendChild(nameBox);
+  row.appendChild(nameCell);
+
+  var scopeValue = asStr(service.scope) === 'user' ? 'user' : 'system';
+  var scopeCell = make('td');
+  scopeCell.appendChild(badge(scopeValue === 'user' ? t('svc.scopeUser') : t('svc.scopeSystem'), '', false));
+  row.appendChild(scopeCell);
+
+  var loadCell = make('td');
+  var loadInfo = serviceLoadInfo(service.load_state);
+  loadCell.appendChild(badge(loadInfo.text, loadInfo.tone, true));
+  row.appendChild(loadCell);
+
+  var activeCell = make('td');
+  var activeInfo = serviceActiveInfo(service.active_state);
+  activeCell.appendChild(badge(activeInfo.text, activeInfo.tone, false));
+  row.appendChild(activeCell);
+
+  var subCell = make('td');
+  subCell.appendChild(make('span', 'mono muted', asStr(service.sub_state) || '—'));
+  row.appendChild(subCell);
+
+  var actionsCell = make('td');
+  var actionRow = make('div', 'action-row');
+  var activeState = asStr(service.active_state).toLowerCase();
+  var unitState = asStr(service.unit_file_state).toLowerCase();
+  actionRow.appendChild(serviceButton(service, 'start', activeState !== 'active'));
+  actionRow.appendChild(serviceButton(service, 'stop', activeState === 'active'));
+  actionRow.appendChild(serviceButton(service, 'restart', activeState === 'active'));
+  actionRow.appendChild(serviceButton(service, 'enable', unitState !== 'enabled' && unitState !== 'static' && unitState !== 'masked'));
+  actionRow.appendChild(serviceButton(service, 'disable', unitState !== 'disabled' && unitState !== 'static' && unitState !== 'masked'));
+  actionsCell.appendChild(actionRow);
+  row.appendChild(actionsCell);
+  return row;
+}
+
+function renderServices() {
+  if (!state.snapshot) { return; }
+  var body = $('svcBody');
+  if (!body) { return; }
+  var all = asArr(state.snapshot.services);
+  var query = state.svcQuery.trim().toLowerCase();
+  var scope = state.svcScope === 'system' || state.svcScope === 'user' ? state.svcScope : 'all';
+  var filtered = all.filter(function (service) {
+    var serviceScope = asStr(service.scope) === 'user' ? 'user' : 'system';
+    if (scope !== 'all' && serviceScope !== scope) { return false; }
+    if (!query) { return true; }
+    return (asStr(service.name) + ' ' + asStr(service.description)).toLowerCase().indexOf(query) >= 0;
+  });
+  filtered.sort(function (a, b) { return asStr(a.name).localeCompare(asStr(b.name)); });
+  var summary = $('svcSummary');
+  if (summary) { summary.textContent = t('svc.summary', { shown: fmtNum(filtered.length), total: fmtNum(all.length) }); }
+  var scopeSelect = $('svcScope');
+  if (scopeSelect) { scopeSelect.value = scope; }
+  clear(body);
+  if (!filtered.length) {
+    body.appendChild(emptyRow(6, 'sliders', t('svc.empty'), t('svc.emptyHint'), t('svc.clear'), clearSvcFilters));
+    return;
+  }
+  var fragment = document.createDocumentFragment();
+  filtered.forEach(function (service) { fragment.appendChild(serviceRow(service)); });
+  body.appendChild(fragment);
+}
+
+async function runServiceAction(service, action) {
+  if (state.svcPending) { return; }
+  var name = asStr(service.name);
+  if (!name) { return; }
+  var scope = asStr(service.scope) === 'user' ? 'user' : 'system';
+  var confirmInfo = null;
+  if (action === 'stop') {
+    confirmInfo = { title: t('svc.confirm.stopTitle'), message: t('svc.confirm.stop', { name: name }) };
+  } else if (action === 'restart') {
+    confirmInfo = { title: t('svc.confirm.restartTitle'), message: t('svc.confirm.restart', { name: name }) };
+  } else if (action === 'disable') {
+    confirmInfo = { title: t('svc.confirm.disableTitle'), message: t('svc.confirm.disable', { name: name }) };
+  }
+  if (confirmInfo) {
+    var confirmed = await confirmAction({
+      title: confirmInfo.title,
+      message: confirmInfo.message,
+      confirmLabel: t('btn.confirm'),
+      danger: true
+    });
+    if (!confirmed) { return; }
+  }
+  state.svcPending = { name: name, scope: scope, action: action };
+  renderServices();
+  var success = false;
+  try {
+    var result = await apiJson('/api/v1/service/' + encodeURIComponent(name) + '/' + action + '?scope=' + encodeURIComponent(scope), { method: 'POST' });
+    toast('ok', apiMessage(result) || t('svc.actionDone'));
+    success = true;
+  } catch (error) {
+    handleActionError(error);
+  } finally {
+    state.svcPending = null;
+    renderServices();
+  }
+  if (success) { scheduleRefreshAfterAction(); }
+}
+
+function findProcess(pid) {
+  if (!state.snapshot) { return null; }
+  var list = asArr(state.snapshot.processes);
+  for (var index = 0; index < list.length; index += 1) {
+    if (finite(list[index].pid) === pid) { return list[index]; }
+  }
+  return null;
+}
+
+function detailItem(grid, label, value) {
+  var row = make('div');
+  row.appendChild(make('dt', null, label));
+  var dd = make('dd', null, value || '—');
+  if (value) { dd.title = value; }
+  row.appendChild(dd);
+  grid.appendChild(row);
+}
+
+function openDrawer(pid) {
+  var numeric = finite(pid);
+  if (numeric === null) { return; }
+  state.selectedPid = numeric;
+  state.drawerOpen = true;
+  renderDrawer();
+  var drawer = $('drawer');
+  var overlay = $('drawerOverlay');
+  if (drawer) {
+    drawer.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+  }
+  if (overlay) { overlay.classList.add('open'); }
+  document.body.classList.add('no-scroll');
+  var closeButton = $('drawerClose');
+  if (closeButton) { setTimeout(function () { closeButton.focus(); }, 30); }
+}
+
+function closeDrawer() {
+  if (!state.drawerOpen) { return; }
+  state.drawerOpen = false;
+  var drawer = $('drawer');
+  var overlay = $('drawerOverlay');
+  if (drawer) {
+    drawer.classList.remove('open');
+    drawer.setAttribute('aria-hidden', 'true');
+  }
+  if (overlay) { overlay.classList.remove('open'); }
+  document.body.classList.remove('no-scroll');
+  if (lastFocusRow && document.contains(lastFocusRow)) {
+    try { lastFocusRow.focus(); } catch (error) { /* ignore focus failure */ }
+  }
+  state.selectedPid = null;
+}
+
+function signalButton(process, signal) {
+  var pending = state.procPending;
+  var isPending = pending && pending.kind === 'signal' && pending.pid === finite(process.pid) && pending.signal === signal;
+  var button = make('button', 'btn small' + (signal === 'KILL' || signal === 'TERM' ? ' danger' : ''));
+  button.type = 'button';
+  if (isPending) {
+    button.appendChild(spinner());
+    button.appendChild(document.createTextNode(t('actions.pending')));
+  } else {
+    button.textContent = 'SIG' + signal;
+  }
+  button.disabled = !!pending;
+  button.addEventListener('click', function () { requestSignal(process, signal); });
+  return button;
+}
+
+function renderDrawer() {
+  if (!state.drawerOpen) { return; }
+  var body = $('drawerBody');
+  if (!body) { return; }
+  var process = findProcess(state.selectedPid);
+  clear(body);
+  if (!process) {
+    body.appendChild(emptyState('alert', t('drawer.missing'), ''));
+    return;
+  }
+  var pid = finite(process.pid);
+  var busy = !!state.procPending;
+  var hero = make('div', 'detail-hero');
+  var heroIcon = make('div', 'hero-icon');
+  heroIcon.appendChild(icon('list'));
+  var heroText = make('div', 'hero-text');
+  heroText.appendChild(make('strong', null, asStr(process.name) || t('common.unknown')));
+  heroText.appendChild(make('small', null, 'PID ' + Math.round(pid) + (asStr(process.user) ? ' · ' + asStr(process.user) : '')));
+  hero.appendChild(heroIcon);
+  hero.appendChild(heroText);
+  var statusWrap = make('div');
+  statusWrap.style.marginLeft = 'auto';
+  statusWrap.appendChild(procStatusBadge(process.status));
+  hero.appendChild(statusWrap);
+  body.appendChild(hero);
+
+  var grid = make('dl', 'detail-grid');
+  detailItem(grid, t('drawer.cmd'), asStr(process.cmd));
+  detailItem(grid, t('drawer.exe'), asStr(process.exe));
+  detailItem(grid, t('drawer.cwd'), asStr(process.cwd));
+  detailItem(grid, t('drawer.start'), fmtDate(process.start_time));
+  detailItem(grid, t('drawer.runtime'), fmtDuration(process.run_time_secs));
+  detailItem(grid, t('drawer.threads'), finite(process.threads) === null ? '—' : fmtNum(process.threads));
+  detailItem(grid, t('drawer.nice'), finite(process.nice) === null ? '—' : String(Math.round(finite(process.nice))));
+  detailItem(grid, t('drawer.parent'), finite(process.parent_pid) === null ? '—' : String(Math.round(finite(process.parent_pid))));
+  detailItem(grid, t('drawer.memory'), fmtBytes(process.memory_bytes));
+  detailItem(grid, t('drawer.virtual'), fmtBytes(process.virtual_memory_bytes));
+  detailItem(grid, t('drawer.diskio'), t('drawer.read') + ' ' + fmtBytes(process.disk_read_bytes) + ' · ' + t('drawer.write') + ' ' + fmtBytes(process.disk_write_bytes));
+  body.appendChild(grid);
+
+  var signalTitle = make('div', 'drawer-section-title', t('drawer.signals'));
+  body.appendChild(signalTitle);
+  var signalRow = make('div', 'action-row');
+  ['TERM', 'KILL', 'INT', 'HUP'].forEach(function (signal) {
+    signalRow.appendChild(signalButton(process, signal));
+  });
+  body.appendChild(signalRow);
+
+  var niceTitle = make('div', 'drawer-section-title', t('drawer.niceTitle'));
+  body.appendChild(niceTitle);
+  var niceForm = make('div', 'nice-form');
+  var niceInput = make('input', 'nice-input');
+  niceInput.type = 'number';
+  niceInput.min = '-20';
+  niceInput.max = '19';
+  niceInput.step = '1';
+  niceInput.id = 'niceInput';
+  niceInput.value = finite(process.nice) === null ? '0' : String(Math.round(finite(process.nice)));
+  niceInput.disabled = busy;
+  niceInput.setAttribute('aria-label', t('drawer.niceTitle'));
+  var applyButton = make('button', 'btn small primary', t('drawer.apply'));
+  applyButton.type = 'button';
+  applyButton.disabled = busy;
+  if (state.procPending && state.procPending.kind === 'nice') {
+    applyButton.textContent = '';
+    applyButton.appendChild(spinner());
+    applyButton.appendChild(document.createTextNode(t('actions.pending')));
+  }
+  var apply = function () { requestNice(process); };
+  applyButton.addEventListener('click', apply);
+  niceInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') { event.preventDefault(); apply(); }
+  });
+  niceForm.appendChild(niceInput);
+  niceForm.appendChild(applyButton);
+  body.appendChild(niceForm);
+  body.appendChild(make('p', 'hint', t('drawer.niceHint')));
+}
+
+async function requestSignal(process, signal) {
+  if (state.procPending) { return; }
+  var pid = finite(process.pid);
+  if (pid === null) { return; }
+  var name = asStr(process.name) || t('common.unknown');
+  var confirmed = await confirmAction({
+    title: t('drawer.confirmSignalTitle'),
+    message: t('drawer.confirmSignal', { name: name, pid: Math.round(pid), signal: signal }),
+    confirmLabel: t('btn.confirm'),
+    danger: signal === 'KILL' || signal === 'TERM' || signal === 'INT'
+  });
+  if (!confirmed) { return; }
+  state.procPending = { pid: pid, kind: 'signal', signal: signal };
+  renderDrawer();
+  var success = false;
+  try {
+    var result = await apiJson('/api/v1/process/' + Math.round(pid) + '/signal', { method: 'POST', body: { signal: signal } });
+    toast('ok', apiMessage(result) || t('drawer.signalSent'));
+    success = true;
+  } catch (error) {
+    handleActionError(error);
+  } finally {
+    state.procPending = null;
+    renderDrawer();
+  }
+  if (success) { scheduleRefreshAfterAction(); }
+}
+
+async function requestNice(process) {
+  if (state.procPending) { return; }
+  var pid = finite(process.pid);
+  if (pid === null) { return; }
+  var input = $('niceInput');
+  if (!input) { return; }
+  var value = Number(input.value);
+  if (!isFinite(value) || !Number.isInteger(value) || value < -20 || value > 19) {
+    toast('warn', t('toast.niceInvalid'));
+    input.focus();
+    return;
+  }
+  state.procPending = { pid: pid, kind: 'nice' };
+  renderDrawer();
+  var success = false;
+  try {
+    var result = await apiJson('/api/v1/process/' + Math.round(pid) + '/nice', { method: 'POST', body: { nice: value } });
+    toast('ok', apiMessage(result) || t('drawer.niceSet'));
+    success = true;
+  } catch (error) {
+    handleActionError(error);
+  } finally {
+    state.procPending = null;
+    renderDrawer();
+  }
+  if (success) { scheduleRefreshAfterAction(); }
+}
+function renderResources() {
+  if (!state.snapshot) { return; }
+  renderDisks(asArr(state.snapshot.disks));
+  renderNetworks(asArr(state.snapshot.networks));
+  renderSensors(asArr(state.snapshot.sensors));
+}
+
+function renderDisks(disks) {
+  var grid = $('disksGrid');
+  var count = $('diskCount');
+  if (!grid) { return; }
+  clear(grid);
+  if (count) { count.textContent = String(disks.length); }
+  if (!disks.length) {
+    grid.appendChild(emptyState('hard-drive', t('res.emptyDisks'), t('res.emptyDisksHint'), 'card grid-empty'));
+    return;
+  }
+  disks.forEach(function (disk) {
+    var card = make('article', 'card disk-card');
+    var head = make('div', 'disk-head');
+    var nameBox = make('div', 'disk-name');
+    nameBox.appendChild(icon('hard-drive'));
+    nameBox.appendChild(make('span', null, asStr(disk.name) || t('common.unknown')));
+    head.appendChild(nameBox);
+    var badges = make('div', 'badge-row');
+    if (asStr(disk.kind)) { badges.appendChild(badge(asStr(disk.kind), '', true)); }
+    if (disk.read_only) { badges.appendChild(badge(t('disk.readonly'), 'warn')); }
+    if (disk.removable) { badges.appendChild(badge(t('disk.removable'), 'info')); }
+    if (badges.children.length) { head.appendChild(badges); }
+    card.appendChild(head);
+    var meta = make('div', 'disk-meta');
+    meta.appendChild(make('span', null, t('disk.mount') + ' ' + (asStr(disk.mount_point) || '—')));
+    meta.appendChild(make('span', null, t('disk.fs') + ' ' + (asStr(disk.fs) || '—')));
+    card.appendChild(meta);
+    var total = finite(disk.total_bytes);
+    var used = finite(disk.used_bytes);
+    var pct = pctOf(used, total);
+    var barBlock = make('div', 'bar-block');
+    var barHead = make('div', 'bar-head');
+    barHead.appendChild(make('span', null, t('disk.used')));
+    barHead.appendChild(make('strong', null, fmtBytes(used) + ' / ' + fmtBytes(total)));
+    barBlock.appendChild(barHead);
+    var bar = make('div', 'bar');
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-valuemin', '0');
+    bar.setAttribute('aria-valuemax', '100');
+    var fill = make('div', 'bar-fill');
+    bar.appendChild(fill);
+    barBlock.appendChild(bar);
+    card.appendChild(barBlock);
+    setBar(fill, pct, toneOf(pct));
+    var stats = make('div', 'stat-row');
+    stats.appendChild(make('span', null, fmtPct(pct)));
+    stats.appendChild(make('span', null, t('disk.free') + ' ' + fmtBytes(disk.available_bytes)));
+    card.appendChild(stats);
+    grid.appendChild(card);
+  });
+}
+
+function netStateInfo(raw) {
+  var value = asStr(raw).toLowerCase();
+  if (value === 'up') { return { text: t('net.up'), tone: 'ok' }; }
+  if (value === 'down') { return { text: t('net.down'), tone: 'bad' }; }
+  if (!value) { return { text: '—', tone: '' }; }
+  if (value === 'unknown') { return { text: t('net.unknown'), tone: '' }; }
+  return { text: value, tone: 'muted' };
+}
+
+function rateBox(label, rate, totalLabel, total) {
+  var box = make('div', 'rate-box');
+  box.appendChild(make('span', null, label));
+  box.appendChild(make('strong', null, fmtRate(rate)));
+  box.appendChild(make('small', null, totalLabel + ' ' + fmtBytes(total)));
+  return box;
+}
+
+function renderNetworks(networks) {
+  var grid = $('netGrid');
+  if (!grid) { return; }
+  clear(grid);
+  var count = $('netCount');
+  if (count) { count.textContent = String(networks.length); }
+  if (!networks.length) {
+    grid.appendChild(emptyState('wifi', t('res.emptyNet'), t('res.emptyNetHint'), 'card grid-empty'));
+    return;
+  }
+  networks.forEach(function (net) {
+    var card = make('article', 'card net-card');
+    var head = make('div', 'net-head');
+    var nameBox = make('div', 'net-name');
+    nameBox.appendChild(icon('wifi'));
+    nameBox.appendChild(make('span', null, asStr(net.name) || t('common.unknown')));
+    head.appendChild(nameBox);
+    var stateInfo = netStateInfo(net.state);
+    head.appendChild(badge(stateInfo.text, stateInfo.tone, false));
+    card.appendChild(head);
+    var addresses = make('div', 'addr-list');
+    var addressList = asArr(net.addresses);
+    if (addressList.length) {
+      addressList.forEach(function (address) {
+        addresses.appendChild(make('span', 'addr', asStr(address)));
+      });
+    } else {
+      addresses.appendChild(make('span', 'muted', '—'));
+    }
+    card.appendChild(addresses);
+    var rates = make('div', 'rate-grid');
+    rates.appendChild(rateBox(t('net.rx'), net.received_per_sec, t('net.totalRx'), net.received_bytes));
+    rates.appendChild(rateBox(t('net.tx'), net.transmitted_per_sec, t('net.totalTx'), net.transmitted_bytes));
+    card.appendChild(rates);
+    var meta = make('div', 'net-meta');
+    meta.appendChild(make('span', null, t('net.mac') + ' ' + (asStr(net.mac) || '—')));
+    var mtu = finite(net.mtu);
+    meta.appendChild(make('span', null, t('net.mtu') + ' ' + (mtu === null ? '—' : fmtNum(mtu))));
+    var speed = finite(net.speed_mbps);
+    meta.appendChild(make('span', null, t('net.speed') + ' ' + (speed === null ? '—' : fmtNum(speed) + ' Mbps')));
+    meta.appendChild(make('span', null, t('net.packets') + ' RX ' + fmtNum(net.packets_received) + ' / TX ' + fmtNum(net.packets_transmitted)));
+    var errors = make('span', asStr(net.errors_received) !== '0' || asStr(net.errors_transmitted) !== '0' ? 'bad' : '');
+    errors.textContent = t('net.errors') + ' RX ' + fmtNum(net.errors_received) + ' / TX ' + fmtNum(net.errors_transmitted);
+    meta.appendChild(errors);
+    card.appendChild(meta);
+    grid.appendChild(card);
+  });
+}
+
+function sensorKind(raw) {
+  var value = asStr(raw).toLowerCase();
+  return ['temperature', 'fan', 'voltage', 'power', 'current', 'battery'].indexOf(value) >= 0 ? value : 'other';
+}
+
+function sensorIconName(kind) {
+  if (kind === 'temperature') { return 'thermometer'; }
+  if (kind === 'fan') { return 'fan'; }
+  if (kind === 'battery') { return 'battery'; }
+  if (kind === 'power' || kind === 'current') { return 'zap'; }
+  if (kind === 'voltage') { return 'activity'; }
+  return 'cpu';
+}
+
+function sensorTone(sensor) {
+  if (sensorKind(sensor.kind) !== 'temperature') { return ''; }
+  var value = finite(sensor.value);
+  var critical = finite(sensor.critical);
+  var max = finite(sensor.max);
+  if (value === null) { return ''; }
+  if (critical !== null && value >= critical) { return 'bad'; }
+  var warnAt = max !== null ? max * 0.85 : 75;
+  if (value >= warnAt) { return 'warn'; }
+  return '';
+}
+
+function renderSensors(sensors) {
+  var host = $('sensorsBody');
+  if (!host) { return; }
+  clear(host);
+  var count = $('sensorCount');
+  if (count) { count.textContent = String(sensors.length); }
+  if (!sensors.length) {
+    host.appendChild(emptyState('thermometer', t('res.emptySensors'), t('res.emptySensorsHint'), 'card'));
+    return;
+  }
+  var groups = {};
+  var order = ['temperature', 'fan', 'voltage', 'power', 'current', 'battery', 'other'];
+  sensors.forEach(function (sensor) {
+    var kind = sensorKind(sensor.kind);
+    if (!groups[kind]) { groups[kind] = []; }
+    groups[kind].push(sensor);
+  });
+  order.forEach(function (kind) {
+    var list = groups[kind];
+    if (!list || !list.length) { return; }
+    var group = make('div', 'sensor-group');
+    var title = make('h3');
+    title.appendChild(icon(sensorIconName(kind)));
+    title.appendChild(make('span', null, t('sensor.kind.' + kind)));
+    group.appendChild(title);
+    var grid = make('div', 'sensor-grid card-grid tight');
+    list.forEach(function (sensor) {
+      var card = make('article', 'card sensor-card');
+      var top = make('div', 'sensor-top');
+      top.appendChild(make('div', 'sensor-label', asStr(sensor.label) || asStr(sensor.id) || '—'));
+      if (asStr(sensor.source)) { top.appendChild(badge(asStr(sensor.source), '', true)); }
+      card.appendChild(top);
+      var unit = asStr(sensor.unit);
+      var tone = sensorTone(sensor);
+      var valueNode = make('div', 'sensor-value' + (tone ? ' ' + tone : ''));
+      valueNode.appendChild(document.createTextNode(sensorValue(sensor.value)));
+      if (unit) { valueNode.appendChild(make('small', null, unit)); }
+      card.appendChild(valueNode);
+      var min = finite(sensor.min);
+      var max = finite(sensor.max);
+      var critical = finite(sensor.critical);
+      var gaugeMin = min !== null ? min : 0;
+      var gaugeMax = max;
+      if (gaugeMax === null && kind === 'temperature') { gaugeMax = 100; }
+      if (gaugeMax !== null && gaugeMax > gaugeMin) {
+        var gauge = make('div', 'bar-block');
+        var bar = make('div', 'bar');
+        bar.setAttribute('role', 'progressbar');
+        bar.setAttribute('aria-valuemin', '0');
+        bar.setAttribute('aria-valuemax', '100');
+        var fill = make('div', 'bar-fill');
+        bar.appendChild(fill);
+        gauge.appendChild(bar);
+        card.appendChild(gauge);
+        var value = finite(sensor.value);
+        setBar(fill, value === null ? 0 : ((value - gaugeMin) / (gaugeMax - gaugeMin)) * 100, tone || 'ok');
+      }
+      var limits = make('div', 'sensor-limits');
+      if (min !== null) { limits.appendChild(make('span', null, t('sensor.min') + ' ' + sensorValue(min) + unit)); }
+      if (max !== null) { limits.appendChild(make('span', null, t('sensor.max') + ' ' + sensorValue(max) + unit)); }
+      if (critical !== null) { limits.appendChild(make('span', null, t('sensor.critical') + ' ' + sensorValue(critical) + unit)); }
+      if (limits.children.length) { card.appendChild(limits); }
+      grid.appendChild(card);
+    });
+    group.appendChild(grid);
+    host.appendChild(group);
+  });
+}
+
+function renderHardware() {
+  if (!state.snapshot) { return; }
+  var hardware = asObj(state.snapshot.hardware);
+  renderHardwareSystem(hardware);
+  renderGpus(asArr(hardware.gpus));
+  renderBatteries(asArr(hardware.batteries));
+  renderBlocks(asArr(hardware.block_devices));
+}
+
+function renderHardwareSystem(hardware) {
+  var body = $('hwSystemBody');
+  if (!body) { return; }
+  var fields = [
+    [t('hw.product'), asStr(hardware.product)],
+    [t('hw.vendor'), asStr(hardware.vendor)],
+    [t('hw.board'), asStr(hardware.board)],
+    [t('hw.boardVendor'), asStr(hardware.board_vendor)],
+    [t('hw.biosVendor'), asStr(hardware.bios_vendor)],
+    [t('hw.biosVersion'), asStr(hardware.bios_version)],
+    [t('hw.biosDate'), asStr(hardware.bios_date)],
+    [t('hw.chassis'), asStr(hardware.chassis)]
+  ];
+  var hasValue = fields.some(function (field) { return !!field[1]; });
+  clear(body);
+  if (!hasValue) {
+    body.appendChild(emptyState('server', t('hw.emptySystem'), t('hw.emptySystemHint')));
+    return;
+  }
+  fillInfoGrid(body, fields);
+}
+
+function renderGpus(gpus) {
+  var grid = $('hwGpuGrid');
+  if (!grid) { return; }
+  clear(grid);
+  if (!gpus.length) {
+    grid.appendChild(emptyState('chip', t('hw.emptyGpu'), t('hw.emptyGpuHint'), 'card grid-empty'));
+    return;
+  }
+  gpus.forEach(function (gpu) {
+    var card = make('article', 'card gpu-card');
+    card.appendChild(make('div', 'gpu-name', asStr(gpu.name) || t('hw.unknown')));
+    var list = make('dl', 'kv-list');
+    [
+      [t('hw.gpuVendorId'), asStr(gpu.vendor_id)],
+      [t('hw.gpuDeviceId'), asStr(gpu.device_id)],
+      [t('hw.gpuDriver'), asStr(gpu.driver)],
+      [t('hw.gpuPci'), asStr(gpu.pci_address)]
+    ].forEach(function (entry) {
+      var row = make('div');
+      row.appendChild(make('dt', null, entry[0]));
+      row.appendChild(make('dd', null, entry[1] || '—'));
+      list.appendChild(row);
+    });
+    card.appendChild(list);
+    grid.appendChild(card);
+  });
+}
+
+function batteryStatusInfo(raw) {
+  var value = asStr(raw).toLowerCase();
+  if (value === 'charging') { return { text: t('battery.charging'), tone: 'ok' }; }
+  if (value === 'discharging') { return { text: t('battery.discharging'), tone: 'warn' }; }
+  if (value === 'full') { return { text: t('battery.full'), tone: 'ok' }; }
+  if (value === 'not charging') { return { text: t('battery.notCharging'), tone: '' }; }
+  if (!value) { return { text: t('battery.unknown'), tone: '' }; }
+  return { text: value, tone: 'muted' };
+}
+
+function fmtEnergy(now, full) {
+  var current = finite(now);
+  var total = finite(full);
+  if (current === null && total === null) { return '—'; }
+  return (current === null ? '—' : fmtDec(current, 1)) + ' / ' + (total === null ? '—' : fmtDec(total, 1)) + ' Wh';
+}
+
+function renderBatteries(batteries) {
+  var grid = $('hwBatteryGrid');
+  if (!grid) { return; }
+  clear(grid);
+  if (!batteries.length) {
+    grid.appendChild(emptyState('battery', t('hw.emptyBattery'), t('hw.emptyBatteryHint'), 'card grid-empty'));
+    return;
+  }
+  batteries.forEach(function (battery) {
+    var card = make('article', 'card battery-card');
+    var head = make('div', 'battery-head');
+    head.appendChild(make('div', 'battery-name', asStr(battery.name) || t('hw.unknown')));
+    var statusInfo = batteryStatusInfo(battery.status);
+    head.appendChild(badge(statusInfo.text, statusInfo.tone, false));
+    card.appendChild(head);
+    var capacity = finite(battery.capacity_percent);
+    var capRow = make('div', 'battery-cap');
+    capRow.appendChild(make('span', null, t('battery.capacity')));
+    capRow.appendChild(make('strong', null, capacity === null ? '—' : fmtPct(capacity, 0)));
+    card.appendChild(capRow);
+    var barBlock = make('div', 'bar-block');
+    var bar = make('div', 'bar');
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-valuemin', '0');
+    bar.setAttribute('aria-valuemax', '100');
+    var fill = make('div', 'bar-fill');
+    bar.appendChild(fill);
+    barBlock.appendChild(bar);
+    card.appendChild(barBlock);
+    setBar(fill, capacity === null ? 0 : capacity, capacity !== null && capacity <= 15 ? 'bad' : capacity !== null && capacity <= 30 ? 'warn' : 'ok');
+    var list = make('dl', 'kv-list');
+    var power = finite(battery.power_now_w);
+    [
+      [t('battery.power'), power === null ? '—' : fmtDec(power, 1) + ' W'],
+      [t('battery.energy'), fmtEnergy(battery.energy_now_wh, battery.energy_full_wh)],
+      [t('battery.manufacturer'), asStr(battery.manufacturer)],
+      [t('battery.model'), asStr(battery.model)],
+      [t('battery.cycles'), finite(battery.cycle_count) === null ? '—' : fmtNum(battery.cycle_count)]
+    ].forEach(function (entry) {
+      var row = make('div');
+      row.appendChild(make('dt', null, entry[0]));
+      row.appendChild(make('dd', null, entry[1] || '—'));
+      list.appendChild(row);
+    });
+    card.appendChild(list);
+    grid.appendChild(card);
+  });
+}
+
+function renderBlocks(blocks) {
+  var body = $('blockBody');
+  var wrap = $('hwBlockWrap');
+  var empty = $('hwBlockEmpty');
+  if (!body || !wrap || !empty) { return; }
+  clear(body);
+  clear(empty);
+  var hasBlocks = blocks.length > 0;
+  wrap.hidden = !hasBlocks;
+  empty.hidden = hasBlocks;
+  if (!hasBlocks) {
+    empty.appendChild(emptyState('hard-drive', t('hw.emptyBlock'), t('hw.emptyBlockHint')));
+    return;
+  }
+  blocks.forEach(function (block) {
+    var row = make('tr');
+    addCell(row, asStr(block.name) || '—');
+    addCell(row, asStr(block.kind) || '—');
+    addCell(row, fmtBytes(block.size_bytes), 'num');
+    addCell(row, asStr(block.model) || '—');
+    var flagsCell = make('td');
+    var flags = make('div', 'badge-row');
+    flags.style.justifyContent = 'flex-start';
+    if (block.rotational === true) { flags.appendChild(badge(t('hw.rotational'), 'warn')); }
+    if (block.rotational === false) { flags.appendChild(badge(t('hw.solidState'), 'info')); }
+    if (block.removable) { flags.appendChild(badge(t('hw.removable'), '')); }
+    if (!flags.children.length) { flags.appendChild(make('span', 'muted', '—')); }
+    flagsCell.appendChild(flags);
+    row.appendChild(flagsCell);
+    body.appendChild(row);
+  });
+}
+
+function confirmAction(options) {
+  options = options || {};
+  var dialog = $('confirmDlg');
+  if (!dialog) { return Promise.resolve(false); }
+  if (dialog.open) { return Promise.resolve(false); }
+  return new Promise(function (resolve) {
+    confirmResolve = resolve;
+    var title = $('confirmTitle');
+    var message = $('confirmMsg');
+    var yes = $('confirmYes');
+    if (title) { title.textContent = options.title || t('confirm.title'); }
+    if (message) { message.textContent = options.message || ''; }
+    if (yes) {
+      yes.textContent = options.confirmLabel || t('btn.confirm');
+      yes.className = 'btn ' + (options.danger ? 'danger solid' : 'primary');
+    }
+    dialog.showModal();
+    setTimeout(function () {
+      var no = $('confirmNo');
+      if (no) { no.focus(); }
+    }, 20);
+  });
+}
+
+function scheduleRefreshAfterAction() {
+  setTimeout(function () {
+    fetchSnapshot(true).then(function () {
+      if (state.drawerOpen) { renderDrawer(); }
+    }).catch(function () { /* handled in fetchSnapshot */ });
+  }, 450);
+}
+
+function exportSnapshot() {
+  var snapshot = state.snapshot;
+  if (!snapshot) {
+    toast('warn', t('toast.exportEmpty'));
+    return;
+  }
+  try {
+    var blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    var stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    link.href = url;
+    link.download = 'rtop-snapshot-' + stamp + '.json';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1200);
+    toast('ok', t('toast.exported'));
+  } catch (error) {
+    toast('bad', t('toast.exportEmpty'));
+  }
+}
+
+function focusSearch() {
+  var target = state.activeTab === 'services' ? $('svcSearch') : state.activeTab === 'processes' ? $('procSearch') : null;
+  if (!target) {
+    activateTab('processes');
+    target = $('procSearch');
+  }
+  if (target) {
+    target.focus();
+    target.select();
+  }
+}
+
+function bindEvents() {
+  all('.tab').forEach(function (tab) {
+    tab.addEventListener('click', function () { activateTab(tab.getAttribute('data-tab')); });
+  });
+  all('.sort-btn').forEach(function (button) {
+    button.addEventListener('click', function () { setProcSort(button.getAttribute('data-sort')); });
+  });
+
+  var interval = $('interval');
+  if (interval) { interval.addEventListener('change', function () { changeInterval(interval.value); }); }
+  var refresh = $('refreshBtn');
+  if (refresh) { refresh.addEventListener('click', function () { fetchSnapshot(true); }); }
+  var pause = $('pauseBtn');
+  if (pause) { pause.addEventListener('click', togglePause); }
+  var theme = $('themeBtn');
+  if (theme) { theme.addEventListener('click', toggleTheme); }
+  var lang = $('langBtn');
+  if (lang) { lang.addEventListener('click', toggleLanguage); }
+  var token = $('tokenBtn');
+  if (token) { token.addEventListener('click', openTokenDialog); }
+  var exportButton = $('exportBtn');
+  if (exportButton) { exportButton.addEventListener('click', exportSnapshot); }
+  var bootAction = $('bootAction');
+  if (bootAction) {
+    bootAction.addEventListener('click', function () {
+      if (state.authBlocked) { openTokenDialog(); }
+      else { fetchSnapshot(true); }
+    });
+  }
+  var connRetry = $('connRetry');
+  if (connRetry) {
+    connRetry.addEventListener('click', function () {
+      if (state.authBlocked) { openTokenDialog(); }
+      else { fetchSnapshot(true); }
+    });
+  }
+
+  var procSearch = $('procSearch');
+  if (procSearch) {
+    procSearch.addEventListener('input', function () {
+      var value = procSearch.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () {
+        state.procQuery = value;
+        renderProcesses();
+      }, 160);
+    });
+  }
+  var procLimit = $('procLimit');
+  if (procLimit) {
+    procLimit.addEventListener('change', function () {
+      var value = parseInt(procLimit.value, 10);
+      state.procLimit = value === 0 ? 0 : Number.isFinite(value) && value > 0 ? value : 25;
+      renderProcesses();
+    });
+  }
+  var svcSearch = $('svcSearch');
+  if (svcSearch) {
+    svcSearch.addEventListener('input', function () {
+      var value = svcSearch.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () {
+        state.svcQuery = value;
+        renderServices();
+      }, 160);
+    });
+  }
+  var svcScope = $('svcScope');
+  if (svcScope) {
+    svcScope.addEventListener('change', function () {
+      state.svcScope = svcScope.value;
+      renderServices();
+    });
+  }
+
+  var drawerClose = $('drawerClose');
+  if (drawerClose) { drawerClose.addEventListener('click', closeDrawer); }
+  var drawerOverlay = $('drawerOverlay');
+  if (drawerOverlay) { drawerOverlay.addEventListener('click', closeDrawer); }
+  var drawer = $('drawer');
+  if (drawer) {
+    drawer.addEventListener('keydown', function (event) {
+      if (event.key !== 'Tab') { return; }
+      var focusable = all('button:not([disabled]), input:not([disabled]), select:not([disabled])', drawer);
+      if (!focusable.length) { return; }
+      var first = focusable[0];
+      var last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+  }
+
+  var confirmDlg = $('confirmDlg');
+  if (confirmDlg) {
+    confirmDlg.addEventListener('close', function () {
+      if (confirmResolve) {
+        var resolve = confirmResolve;
+        confirmResolve = null;
+        resolve(false);
+      }
+    });
+    confirmDlg.addEventListener('click', function (event) {
+      if (event.target === confirmDlg) { confirmDlg.close(); }
+    });
+  }
+  var confirmNo = $('confirmNo');
+  if (confirmNo) { confirmNo.addEventListener('click', function () { if (confirmDlg.open) { confirmDlg.close(); } }); }
+  var confirmX = $('confirmX');
+  if (confirmX) { confirmX.addEventListener('click', function () { if (confirmDlg.open) { confirmDlg.close(); } }); }
+  var confirmYes = $('confirmYes');
+  if (confirmYes) {
+    confirmYes.addEventListener('click', function () {
+      var resolve = confirmResolve;
+      confirmResolve = null;
+      if (confirmDlg.open) { confirmDlg.close(); }
+      if (resolve) { resolve(true); }
+    });
+  }
+
+  var tokenDlg = $('tokenDlg');
+  if (tokenDlg) {
+    tokenDlg.addEventListener('click', function (event) {
+      if (event.target === tokenDlg) { tokenDlg.close(); }
+    });
+  }
+  ['tokenX', 'tokenCancel'].forEach(function (id) {
+    var button = $(id);
+    if (button) { button.addEventListener('click', function () { if (tokenDlg.open) { tokenDlg.close(); } }); }
+  });
+  var tokenSave = $('tokenSave');
+  if (tokenSave) { tokenSave.addEventListener('click', saveToken); }
+  var tokenClear = $('tokenClear');
+  if (tokenClear) { tokenClear.addEventListener('click', clearToken); }
+  var tokenInput = $('tokenInput');
+  if (tokenInput) {
+    tokenInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        saveToken();
+      }
+    });
+  }
+
+  document.addEventListener('keydown', function (event) {
+    if (event.defaultPrevented) { return; }
+    if (event.key === 'Escape') {
+      if (document.querySelector('dialog[open]')) { return; }
+      if (state.drawerOpen) {
+        event.preventDefault();
+        closeDrawer();
+      }
+      return;
+    }
+    var target = event.target;
+    var tag = target && target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'A' || (target && target.isContentEditable)) { return; }
+    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) { return; }
+    if (document.querySelector('dialog[open]')) { return; }
+    if (event.key === '/') {
+      event.preventDefault();
+      focusSearch();
+    } else if (event.key === ' ' || event.code === 'Space') {
+      event.preventDefault();
+      togglePause();
+    } else if (event.key === 'r' || event.key === 'R') {
+      event.preventDefault();
+      fetchSnapshot(true);
+    } else if (event.key === 't' || event.key === 'T') {
+      event.preventDefault();
+      toggleTheme();
+    } else if (event.key === 'l' || event.key === 'L') {
+      event.preventDefault();
+      toggleLanguage();
+    } else if (event.key >= '1' && event.key <= '5') {
+      event.preventDefault();
+      activateTab(TABS[parseInt(event.key, 10) - 1]);
+    }
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      clearPoll();
+    } else if (!state.paused && !state.authBlocked) {
+      fetchSnapshot(false);
+    }
+  });
+}
+
+function init() {
+  initPreferences();
+  applyTheme();
+  applyI18n();
+  renderHeader();
+  updateBoot();
+  renderConnBanner();
+  renderTabs();
+  bindEvents();
+  updateClock();
+  setInterval(updateClock, 1000);
+  fetchSnapshot(true);
+}
+
+init();
+})();
+</script>
+</body>
+</html>

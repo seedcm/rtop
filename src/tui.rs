@@ -50,7 +50,7 @@ pub fn run(mut config: Config, options: TuiOptions) -> Result<()> {
     let mut terminal = setup_terminal()?;
     let result = event_loop(&mut terminal, &mut app);
     restore_terminal();
-    result.map_err(|error| Error::Io(error))
+    result.map_err(Error::Io)
 }
 
 fn setup_terminal() -> Result<DefaultTerminal> {

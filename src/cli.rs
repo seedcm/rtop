@@ -252,7 +252,7 @@ pub fn run() -> Result<()> {
 fn resolve_lang(value: Option<&str>, config: &Config) -> Result<Lang> {
     match value {
         None => Ok(config.lang()),
-        Some("auto") => Ok(Lang::resolve("auto")),
+        Some("auto") => Ok(config.lang()),
         Some(value) => Lang::parse(value)
             .ok_or_else(|| Error::invalid(format!("unknown language {value:?} (use auto/zh/en)"))),
     }
@@ -494,23 +494,27 @@ fn run_config(config: &Config, lang: Lang, args: ConfigArgs) -> Result<()> {
             ))
         }
         ConfigCmd::Check => match Config::load() {
-            Ok(loaded) => write_stdout(&format!(
-                "{} {}\n  {}: {} · {}: {} · {}: {}\n  {}: {}\n",
-                tr(lang, "配置有效:", "Configuration OK:"),
-                Config::path().display(),
-                tr(lang, "语言", "language"),
-                loaded.language,
-                tr(lang, "刷新", "refresh"),
-                format!("{} ms", loaded.refresh_ms),
-                tr(lang, "监听", "bind"),
-                loaded.api_bind,
-                tr(lang, "令牌", "token"),
-                if loaded.api_token.is_some() {
+            Ok(loaded) => {
+                let refresh = format!("{} ms", loaded.refresh_ms);
+                let token = if loaded.api_token.is_some() {
                     "configured"
                 } else {
                     "none"
-                }
-            )),
+                };
+                write_stdout(&format!(
+                    "{} {}\n  {}: {} · {}: {} · {}: {}\n  {}: {}\n",
+                    tr(lang, "配置有效:", "Configuration OK:"),
+                    Config::path().display(),
+                    tr(lang, "语言", "language"),
+                    loaded.language,
+                    tr(lang, "刷新", "refresh"),
+                    refresh,
+                    tr(lang, "监听", "bind"),
+                    loaded.api_bind,
+                    tr(lang, "令牌", "token"),
+                    token
+                ))
+            }
             Err(error) => Err(error),
         },
     }
@@ -672,9 +676,8 @@ fn run_doctor(config: &Config, lang: Lang) -> Result<()> {
     }
     let _ = writeln!(
         out,
-        "  [ok] {}: signals={} nice={} affinity={} services={} sensors={} sysctl={}",
+        "  [ok] {}: signals=true nice={} affinity={} services={} sensors={} sysctl={}",
         tr(lang, "能力", "capabilities"),
-        true,
         cfg!(unix),
         cfg!(target_os = "linux"),
         cfg!(target_os = "linux"),
@@ -747,6 +750,9 @@ mod tests {
             }
             _ => panic!("expected processes"),
         }
+        let cli = Cli::try_parse_from(["rtop", "info", "--lang", "en", "--format", "csv"])
+            .expect("parse");
+        assert_eq!(cli.lang.as_deref(), Some("en"));
         let cli =
             Cli::try_parse_from(["rtop", "export", "-f", "md", "-o", "/tmp/a.md"]).expect("parse");
         match cli.command {

@@ -76,11 +76,7 @@ pub fn run(config: Config, bind: Option<String>, token: Option<String>, open: bo
         ),
         url
     );
-    eprintln!(
-        "{} {}",
-        tr(config.lang(), "API:", "API:"),
-        format!("{url}api/v1/snapshot")
-    );
+    eprintln!("{} {url}api/v1/snapshot", tr(config.lang(), "API:", "API:"));
     if let Some(token) = &token {
         if generated {
             eprintln!(

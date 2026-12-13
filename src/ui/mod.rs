@@ -448,6 +448,26 @@ pub fn visible_window(
     (*scroll, end)
 }
 
+/// Tiny unicode sparkline for the last `width` percentages.
+pub fn sparkline(values: impl IntoIterator<Item = f32>, width: usize) -> String {
+    const CHARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let values: Vec<f32> = values.into_iter().collect();
+    let width = width.max(1);
+    let start = values.len().saturating_sub(width);
+    values[start..]
+        .iter()
+        .map(|value| {
+            let value = if value.is_finite() {
+                value.clamp(0.0, 100.0)
+            } else {
+                0.0
+            };
+            let index = ((value / 100.0 * 7.0).round() as usize).min(7);
+            CHARS[index]
+        })
+        .collect()
+}
+
 pub fn empty_state(lang: Lang, what: &str) -> Paragraph<'static> {
     Paragraph::new(Span::styled(
         format!("\n  {} {what}", tr(lang, "暂无数据：", "No data:")),
@@ -468,6 +488,18 @@ mod tests {
         assert_eq!(visible_window(100, 99, 10, &mut scroll), (90, 100));
         assert_eq!(visible_window(0, 0, 10, &mut scroll), (0, 0));
         assert_eq!(visible_window(3, 2, 10, &mut scroll), (0, 3));
+    }
+
+    #[test]
+    fn sparklines_are_bounded_and_coloured() {
+        let text = sparkline([0.0, 25.0, 50.0, 75.0, 100.0], 10);
+        assert_eq!(text.chars().count(), 5);
+        assert_eq!(text.chars().next(), Some('▁'));
+        assert_eq!(text.chars().last(), Some('█'));
+        let long = sparkline((0..100).map(|value| value as f32), 10);
+        assert_eq!(long.chars().count(), 10);
+        let nan = sparkline([f32::NAN], 5);
+        assert_eq!(nan, "▁");
     }
 
     #[test]

@@ -195,19 +195,15 @@ pub fn md_cell(text: &str) -> String {
 /// Process fields available for sorting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum ProcessSort {
+    #[default]
     Cpu,
     Mem,
     Pid,
     Name,
     User,
     Start,
-}
-
-impl Default for ProcessSort {
-    fn default() -> Self {
-        Self::Cpu
-    }
 }
 
 impl ProcessSort {

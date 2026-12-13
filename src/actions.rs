@@ -123,15 +123,15 @@ impl Signal {
     #[cfg(unix)]
     pub fn number(self) -> i32 {
         match self {
-            Signal::Hup => libc::SIGHUP as i32,
-            Signal::Int => libc::SIGINT as i32,
-            Signal::Quit => libc::SIGQUIT as i32,
-            Signal::Kill => libc::SIGKILL as i32,
-            Signal::Usr1 => libc::SIGUSR1 as i32,
-            Signal::Usr2 => libc::SIGUSR2 as i32,
-            Signal::Term => libc::SIGTERM as i32,
-            Signal::Stop => libc::SIGSTOP as i32,
-            Signal::Cont => libc::SIGCONT as i32,
+            Signal::Hup => libc::SIGHUP,
+            Signal::Int => libc::SIGINT,
+            Signal::Quit => libc::SIGQUIT,
+            Signal::Kill => libc::SIGKILL,
+            Signal::Usr1 => libc::SIGUSR1,
+            Signal::Usr2 => libc::SIGUSR2,
+            Signal::Term => libc::SIGTERM,
+            Signal::Stop => libc::SIGSTOP,
+            Signal::Cont => libc::SIGCONT,
         }
     }
 

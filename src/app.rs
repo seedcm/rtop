@@ -396,9 +396,11 @@ impl App {
 
     /// Lightweight app for tests and previews (no collector).
     pub fn demo(snapshot: Snapshot, lang: Lang) -> Self {
-        let mut config = Config::default();
-        config.language = lang.code().to_string();
-        config.theme = "dark".to_string();
+        let config = Config {
+            language: lang.code().to_string(),
+            theme: "dark".to_string(),
+            ..Default::default()
+        };
         let mut app = Self::new(snapshot, config, None);
         app.toast = None;
         app
@@ -755,14 +757,14 @@ impl App {
     fn build_overview_menu(&self) -> Option<MenuState> {
         let lang = self.lang;
         let mut choices = Vec::new();
-        if let Some(focus) = &self.snapshot.focus {
-            if let Some(pid) = focus.pid {
-                choices.push(MenuChoice {
-                    label: tr(lang, "监视焦点进程", "watch focused process").to_string(),
-                    description: format!("PID {pid} · {}", focus.label()),
-                    action: MenuAction::Watch(Some(pid)),
-                });
-            }
+        if let Some(focus) = &self.snapshot.focus
+            && let Some(pid) = focus.pid
+        {
+            choices.push(MenuChoice {
+                label: tr(lang, "监视焦点进程", "watch focused process").to_string(),
+                description: format!("PID {pid} · {}", focus.label()),
+                action: MenuAction::Watch(Some(pid)),
+            });
         }
         if let Some(pid) = self.watched_pid {
             choices.push(MenuChoice {
@@ -1111,10 +1113,10 @@ impl App {
     }
 
     fn expand_path(&self, path: &str) -> PathBuf {
-        if let Some(rest) = path.strip_prefix("~/") {
-            if let Some(home) = std::env::var_os("HOME") {
-                return PathBuf::from(home).join(rest);
-            }
+        if let Some(rest) = path.strip_prefix("~/")
+            && let Some(home) = std::env::var_os("HOME")
+        {
+            return PathBuf::from(home).join(rest);
         }
         PathBuf::from(path)
     }
@@ -1321,11 +1323,11 @@ impl App {
             self.last_sample_ms = started.elapsed().as_millis();
         }
         self.force_services = false;
-        if self.follow_focus {
-            if let Some(pid) = self.snapshot.focus.as_ref().and_then(|focus| focus.pid) {
-                self.watched_pid = Some(pid);
-                self.config.watch_pid = Some(pid);
-            }
+        if self.follow_focus
+            && let Some(pid) = self.snapshot.focus.as_ref().and_then(|focus| focus.pid)
+        {
+            self.watched_pid = Some(pid);
+            self.config.watch_pid = Some(pid);
         }
         self.rebuild_views();
         self.push_history();
@@ -1340,10 +1342,10 @@ impl App {
     }
 
     pub fn tick(&mut self) {
-        if let Some(toast) = &self.toast {
-            if !toast.visible() {
-                self.toast = None;
-            }
+        if let Some(toast) = &self.toast
+            && !toast.visible()
+        {
+            self.toast = None;
         }
         if !self.paused && self.last_refresh.elapsed() >= Duration::from_millis(self.interval_ms) {
             self.refresh();
@@ -1501,10 +1503,10 @@ impl App {
                         }
                     }
                     KeyCode::Down | KeyCode::Char('j') => {
-                        if let Some(menu) = self.menu.as_mut() {
-                            if choice_count > 0 {
-                                menu.index = (menu.index + 1).min(choice_count - 1);
-                            }
+                        if let Some(menu) = self.menu.as_mut()
+                            && choice_count > 0
+                        {
+                            menu.index = (menu.index + 1).min(choice_count - 1);
                         }
                     }
                     _ => {}
@@ -1626,6 +1628,9 @@ impl App {
 
     /// Handle mouse clicks and wheel scrolling.
     pub fn handle_mouse(&mut self, mouse: MouseEvent) {
+        if self.mode != Mode::Normal {
+            return;
+        }
         match mouse.kind {
             MouseEventKind::ScrollUp => self.move_selection(-3),
             MouseEventKind::ScrollDown => self.move_selection(3),
@@ -1641,22 +1646,21 @@ impl App {
                     self.set_section(section);
                     return;
                 }
-                if let Some(rows) = self.hit.rows {
-                    if x >= rows.x
-                        && x < rows.x.saturating_add(rows.width)
-                        && y >= rows.y
-                        && y < rows.y.saturating_add(rows.height)
-                    {
-                        let index = self.hit.row_offset + (y - rows.y) as usize;
-                        if index < self.hit.row_count {
-                            if index == self.selected
-                                && matches!(self.section, Section::Processes | Section::Services)
-                            {
-                                self.detail = !self.detail;
-                            } else {
-                                self.selected = index;
-                                self.detail = false;
-                            }
+                if let Some(rows) = self.hit.rows
+                    && x >= rows.x
+                    && x < rows.x.saturating_add(rows.width)
+                    && y >= rows.y
+                    && y < rows.y.saturating_add(rows.height)
+                {
+                    let index = self.hit.row_offset + (y - rows.y) as usize;
+                    if index < self.hit.row_count {
+                        if index == self.selected
+                            && matches!(self.section, Section::Processes | Section::Services)
+                        {
+                            self.detail = !self.detail;
+                        } else {
+                            self.selected = index;
+                            self.detail = false;
                         }
                     }
                 }

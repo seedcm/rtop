@@ -74,6 +74,19 @@ fn cpu_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, theme
         Style::new().fg(theme.level(cpu.usage_percent)),
     ));
     lines.push(Line::from(gauge));
+    if app.history_cpu.len() > 1 {
+        let width = area.width.saturating_sub(8) as usize;
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{} ", tr(lang, "历史", "hist")),
+                theme.muted_style(),
+            ),
+            Span::styled(
+                super::sparkline(app.history_cpu.iter().copied(), width),
+                theme.accent_style(),
+            ),
+        ]));
+    }
 
     if !cpu.per_core.is_empty() {
         let per_line = if area.width >= 45 { 6 } else { 4 };
@@ -131,6 +144,19 @@ fn memory_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, th
         Style::new().fg(theme.level(memory.used_percent())),
     ));
     lines.push(Line::from(gauge));
+    if app.history_mem.len() > 1 {
+        let width = area.width.saturating_sub(8) as usize;
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{} ", tr(lang, "历史", "hist")),
+                theme.muted_style(),
+            ),
+            Span::styled(
+                super::sparkline(app.history_mem.iter().copied(), width),
+                theme.accent_style(),
+            ),
+        ]));
+    }
     lines.push(Line::from(vec![
         Span::styled(
             format!("{} ", tr(lang, "可用", "avail")),
