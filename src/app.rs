@@ -19,7 +19,10 @@ use crate::diskops::{self, Filesystem};
 use crate::error::Result;
 use crate::export::{self, ExportFormat};
 use crate::i18n::{Lang, tr};
-use crate::model::{FocusInfo, ProcessInfo, Section, ServiceInfo, ServiceScope, Snapshot};
+use crate::model::{
+    DiskInfo, FocusInfo, LockedFocus, ProcessConnection, ProcessInfo, Section, ServiceInfo,
+    ServiceScope, Snapshot,
+};
 use crate::util::{self, ProcessSort};
 
 /// Active modal layer.
@@ -332,6 +335,8 @@ pub struct App {
     pub sort_desc: bool,
     pub process_view: Vec<ProcessInfo>,
     pub service_view: Vec<ServiceInfo>,
+    /// TCP/UDP sockets of the locked process (empty when unlocked).
+    pub connections: Vec<ProcessConnection>,
 
     pub palette_input: TextInput,
     pub palette_selected: usize,
@@ -352,6 +357,9 @@ pub struct App {
     pub interval_ms: u64,
     pub watched_pid: Option<u32>,
     pub follow_focus: bool,
+    /// When present, this panel is pinned to the focus process captured before
+    /// the popup opened.
+    pub locked: Option<LockedFocus>,
     pub history_cpu: VecDeque<f32>,
     pub history_mem: VecDeque<f32>,
     pub last_refresh: Instant,
@@ -398,6 +406,7 @@ impl App {
             sort_desc: true,
             process_view: Vec::new(),
             service_view: Vec::new(),
+            connections: Vec::new(),
             palette_input: TextInput::default(),
             palette_selected: 0,
             input: TextInput::default(),
@@ -415,6 +424,7 @@ impl App {
             interval_ms,
             watched_pid,
             follow_focus,
+            locked: None,
             history_cpu: VecDeque::new(),
             history_mem: VecDeque::new(),
             last_refresh: Instant::now(),
@@ -428,6 +438,107 @@ impl App {
         app.push_history();
         app.toast_info(app.section_guide(Section::Overview));
         app
+    }
+
+    /// Pin this app to a process captured before the popup opened.
+    pub fn lock_focus(&mut self, locked: LockedFocus) {
+        let pid = locked.pid;
+        let label = locked.label();
+        self.watched_pid = Some(pid);
+        self.follow_focus = false;
+        self.config.follow_focus = false;
+        self.config.watch_pid = Some(pid);
+        self.locked = Some(locked);
+        self.detail = true;
+        self.connections = crate::collect::process_connections(pid);
+        self.rebuild_views();
+        if let Some(index) = self
+            .process_view
+            .iter()
+            .position(|process| process.pid == pid)
+        {
+            self.selected = index;
+        } else {
+            self.selected = 0;
+        }
+        self.toast_info(format!(
+            "{}: {label}",
+            tr(
+                self.lang,
+                "面板已锁定焦点进程",
+                "Panel locked to focus process"
+            )
+        ));
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.locked.is_some()
+    }
+
+    pub fn locked_process(&self) -> Option<&ProcessInfo> {
+        let pid = self.locked.as_ref()?.pid;
+        self.snapshot.process(pid)
+    }
+
+    pub fn locked_label(&self) -> Option<String> {
+        self.locked.as_ref().map(LockedFocus::label)
+    }
+
+    /// Filesystems that belong to the locked process (its cwd/exe mounts).
+    /// In an unlocked panel this is simply every filesystem.
+    pub fn visible_disks(&self) -> Vec<&DiskInfo> {
+        let Some(locked) = &self.locked else {
+            return self.snapshot.disks.iter().collect();
+        };
+        let Some(process) = self.snapshot.process(locked.pid) else {
+            return Vec::new();
+        };
+        let paths: Vec<&str> = [process.cwd.as_deref(), process.exe.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|path| !path.is_empty())
+            .collect();
+        if paths.is_empty() {
+            return Vec::new();
+        }
+        self.snapshot
+            .disks
+            .iter()
+            .filter(|disk| {
+                paths.iter().any(|path| {
+                    if disk.mount_point == "/" {
+                        path.starts_with('/')
+                    } else {
+                        path == &disk.mount_point
+                            || path.starts_with(&format!(
+                                "{}/",
+                                disk.mount_point.trim_end_matches('/')
+                            ))
+                    }
+                })
+            })
+            .collect()
+    }
+
+    fn locked_service_unit(&self) -> Option<String> {
+        let pid = self.locked.as_ref()?.pid;
+        #[cfg(target_os = "linux")]
+        {
+            let text = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+            for line in text.lines() {
+                for part in line.rsplit('/') {
+                    if part.ends_with(".service") {
+                        return Some(part.to_string());
+                    }
+                }
+            }
+            None
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = pid;
+            None
+        }
     }
 
     /// Lightweight app for tests and previews (no collector).
@@ -456,22 +567,35 @@ impl App {
     }
 
     pub fn rebuild_views(&mut self) {
+        let locked_pid = self.locked.as_ref().map(|locked| locked.pid);
         let filter = self.process_filter.to_lowercase();
         let mut processes: Vec<ProcessInfo> = self
             .snapshot
             .processes
             .iter()
+            .filter(|process| locked_pid.is_none_or(|pid| process.pid == pid))
             .filter(|process| process.matches(&filter))
             .cloned()
             .collect();
         util::sort_processes(&mut processes, self.sort, self.sort_desc);
         self.process_view = processes;
 
+        let locked_unit = if self.locked.is_some() {
+            self.locked_service_unit()
+        } else {
+            None
+        };
         let filter = self.service_filter.to_lowercase();
         let mut services: Vec<ServiceInfo> = self
             .snapshot
             .services
             .iter()
+            .filter(|service| {
+                locked_pid.is_none()
+                    || locked_unit
+                        .as_deref()
+                        .is_some_and(|unit| service.name == unit)
+            })
             .filter(|service| service.matches(&filter))
             .cloned()
             .collect();
@@ -485,8 +609,14 @@ impl App {
         match self.section {
             Section::Overview => 0,
             Section::Processes => self.process_view.len(),
-            Section::Disks => self.snapshot.disks.len(),
-            Section::Network => self.snapshot.networks.len(),
+            Section::Disks => self.visible_disks().len(),
+            Section::Network => {
+                if self.is_locked() {
+                    self.connections.len()
+                } else {
+                    self.snapshot.networks.len()
+                }
+            }
             Section::Sensors => self.snapshot.sensors.len(),
             Section::Services => self.service_view.len(),
             Section::Hardware => self.snapshot.hardware.block_devices.len(),
@@ -1372,6 +1502,18 @@ impl App {
     }
 
     pub fn set_watch(&mut self, pid: Option<u32>) {
+        if let Some(locked) = &self.locked {
+            self.toast_info(format!(
+                "{}: {}",
+                tr(
+                    self.lang,
+                    "面板已锁定，不能更改监视目标",
+                    "This panel is locked; the watch target cannot change"
+                ),
+                locked.label()
+            ));
+            return;
+        }
         self.watched_pid = pid;
         self.config.watch_pid = pid;
         match pid {
@@ -1395,6 +1537,18 @@ impl App {
     }
 
     pub fn toggle_follow_focus(&mut self) {
+        if let Some(locked) = &self.locked {
+            self.toast_info(format!(
+                "{}: {}",
+                tr(
+                    self.lang,
+                    "面板已锁定当前焦点进程",
+                    "This panel is locked to the current focus process"
+                ),
+                locked.label()
+            ));
+            return;
+        }
         self.follow_focus = !self.follow_focus;
         self.config.follow_focus = self.follow_focus;
         if self.follow_focus {
@@ -1799,7 +1953,13 @@ impl App {
             self.last_sample_ms = started.elapsed().as_millis();
         }
         self.force_services = false;
-        if self.follow_focus
+        if let Some(pid) = self.locked.as_ref().map(|locked| locked.pid) {
+            self.watched_pid = Some(pid);
+            self.config.watch_pid = Some(pid);
+            self.follow_focus = false;
+            self.config.follow_focus = false;
+            self.connections = crate::collect::process_connections(pid);
+        } else if self.follow_focus
             && let Some(pid) = self.snapshot.focus.as_ref().and_then(|focus| focus.pid)
         {
             self.watched_pid = Some(pid);
@@ -2065,8 +2225,8 @@ impl App {
             KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
             KeyCode::Char('?') | KeyCode::F(1) => self.open_help(),
             KeyCode::Char(':') => self.open_palette(),
-            KeyCode::Tab => self.next_section(),
-            KeyCode::BackTab => self.previous_section(),
+            KeyCode::Tab | KeyCode::Right => self.next_section(),
+            KeyCode::BackTab | KeyCode::Left => self.previous_section(),
             KeyCode::Char('j') | KeyCode::Down => self.move_selection(1),
             KeyCode::Char('k') | KeyCode::Up => self.move_selection(-1),
             KeyCode::PageDown => self.move_page(1),
@@ -2273,6 +2433,66 @@ mod tests {
         app.handle_key(key(KeyCode::Tab));
         assert_eq!(app.section, Section::Disks);
         app.handle_key(key(KeyCode::BackTab));
+        assert_eq!(app.section, Section::Processes);
+        app.handle_key(key(KeyCode::Right));
+        assert_eq!(app.section, Section::Disks);
+        app.handle_key(key(KeyCode::Left));
+        assert_eq!(app.section, Section::Processes);
+    }
+
+    #[test]
+    fn locked_panel_filters_processes_disks_and_navigation() {
+        let mut snapshot = fixture();
+        for process in &mut snapshot.processes {
+            if process.pid == 2 {
+                process.exe = Some("/usr/bin/beta".into());
+                process.cwd = Some("/home/alice/work".into());
+            }
+        }
+        snapshot.disks.push(crate::model::DiskInfo {
+            name: "/dev/sda1".into(),
+            mount_point: "/home".into(),
+            fs: "ext4".into(),
+            ..Default::default()
+        });
+        snapshot.disks.push(crate::model::DiskInfo {
+            name: "/dev/sdb1".into(),
+            mount_point: "/var".into(),
+            fs: "ext4".into(),
+            ..Default::default()
+        });
+        let mut app = App::demo(snapshot, Lang::Zh);
+        app.lock_focus(LockedFocus {
+            pid: 2,
+            app: "kitty".into(),
+            title: "term".into(),
+            class: "kitty".into(),
+        });
+        assert!(app.is_locked());
+        assert_eq!(app.process_view.len(), 1);
+        assert_eq!(app.process_view[0].pid, 2);
+        assert_eq!(app.selected, 0);
+        assert_eq!(app.visible_disks().len(), 1);
+        assert_eq!(app.visible_disks()[0].mount_point, "/home");
+        app.connections = vec![crate::model::ProcessConnection {
+            protocol: "tcp".into(),
+            local: "127.0.0.1:8080".into(),
+            remote: "127.0.0.1:5432".into(),
+            state: "ESTABLISHED".into(),
+            inode: 1,
+        }];
+        app.set_section(Section::Network);
+        assert_eq!(app.list_len(), 1);
+        app.set_section(Section::Disks);
+        assert_eq!(app.list_len(), 1);
+        app.set_section(Section::Processes);
+        let watched = app.watched_pid;
+        app.handle_key(key(KeyCode::Char('f')));
+        assert!(!app.follow_focus);
+        assert_eq!(app.watched_pid, watched);
+        app.handle_key(key(KeyCode::Right));
+        assert_eq!(app.section, Section::Disks);
+        app.handle_key(key(KeyCode::Left));
         assert_eq!(app.section, Section::Processes);
     }
 

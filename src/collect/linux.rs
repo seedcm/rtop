@@ -962,6 +962,132 @@ pub fn collect_hardware() -> HardwareInfo {
     hardware
 }
 
+/// Best-effort list of TCP/UDP sockets owned by a process. Reads the process'
+/// fd table for socket inodes, then filters its network namespace's tables.
+pub fn process_connections(pid: u32) -> Vec<crate::model::ProcessConnection> {
+    use std::collections::HashSet;
+
+    let mut inodes = HashSet::new();
+    if let Ok(entries) = fs::read_dir(format!("/proc/{pid}/fd")) {
+        for entry in entries.flatten() {
+            let Ok(target) = fs::read_link(entry.path()) else {
+                continue;
+            };
+            let text = target.to_string_lossy();
+            if let Some(inode) = text
+                .strip_prefix("socket:[")
+                .and_then(|rest| rest.trim_end_matches(']').parse::<u64>().ok())
+            {
+                inodes.insert(inode);
+            }
+        }
+    }
+    if inodes.is_empty() {
+        return Vec::new();
+    }
+
+    let mut out = Vec::new();
+    for (protocol, file) in [
+        ("tcp", "tcp"),
+        ("tcp6", "tcp6"),
+        ("udp", "udp"),
+        ("udp6", "udp6"),
+    ] {
+        if let Ok(text) = fs::read_to_string(format!("/proc/{pid}/net/{file}")) {
+            out.extend(parse_net_table(&text, protocol, &inodes));
+        }
+    }
+    out.sort_by(|a, b| {
+        a.protocol
+            .cmp(&b.protocol)
+            .then_with(|| a.local.cmp(&b.local))
+            .then_with(|| a.remote.cmp(&b.remote))
+    });
+    out
+}
+
+fn parse_net_table(
+    text: &str,
+    protocol: &str,
+    inodes: &std::collections::HashSet<u64>,
+) -> Vec<crate::model::ProcessConnection> {
+    let v6 = protocol.ends_with('6');
+    text.lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.len() < 10 {
+                return None;
+            }
+            let inode = fields[9].parse::<u64>().ok()?;
+            if !inodes.contains(&inode) {
+                return None;
+            }
+            let (local_ip, local_port) = decode_socket_address(fields[1], v6)?;
+            let (remote_ip, remote_port) = decode_socket_address(fields[2], v6)?;
+            Some(crate::model::ProcessConnection {
+                protocol: protocol.to_string(),
+                local: format_address(&local_ip, local_port, v6),
+                remote: format_address(&remote_ip, remote_port, v6),
+                state: tcp_state(fields[3]).to_string(),
+                inode,
+            })
+        })
+        .collect()
+}
+
+fn decode_socket_address(value: &str, v6: bool) -> Option<(String, u16)> {
+    let (address, port) = value.split_once(':')?;
+    let port = u16::from_str_radix(port, 16).ok()?;
+    if v6 {
+        if address.len() != 32 {
+            return None;
+        }
+        let mut bytes = [0u8; 16];
+        for word in 0..4 {
+            let chunk = &address[word * 8..word * 8 + 8];
+            let value = u32::from_str_radix(chunk, 16).ok()?;
+            bytes[word * 4..word * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        Some((std::net::Ipv6Addr::from(bytes).to_string(), port))
+    } else {
+        if address.len() != 8 {
+            return None;
+        }
+        let value = u32::from_str_radix(address, 16).ok()?;
+        Some((
+            std::net::Ipv4Addr::from(value.to_le_bytes()).to_string(),
+            port,
+        ))
+    }
+}
+
+fn format_address(ip: &str, port: u16, v6: bool) -> String {
+    if v6 {
+        format!("[{ip}]:{port}")
+    } else {
+        format!("{ip}:{port}")
+    }
+}
+
+fn tcp_state(value: &str) -> &'static str {
+    match value {
+        "01" => "ESTABLISHED",
+        "02" => "SYN_SENT",
+        "03" => "SYN_RECV",
+        "04" => "FIN_WAIT1",
+        "05" => "FIN_WAIT2",
+        "06" => "TIME_WAIT",
+        "07" => "CLOSE",
+        "08" => "CLOSE_WAIT",
+        "09" => "LAST_ACK",
+        "0A" => "LISTEN",
+        "0B" => "CLOSING",
+        "0C" => "NEW_SYN_RECV",
+        _ => "UNKNOWN",
+    }
+}
+
 pub fn refresh_batteries(hardware: &mut HardwareInfo) {
     hardware.batteries = collect_batteries(Path::new("/sys/class/power_supply"));
 }
@@ -1418,6 +1544,23 @@ SwapTotal:       8192000 kB
         assert!(!part.children_mounted);
         assert!(!disk.is_system);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn process_socket_tables_are_filtered_and_decoded() {
+        let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0000000000000000 100 0 0 10 0\n   1: 0100007F:0050 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 99999 1 0000000000000000 100 0 0 10 0\n";
+        let inodes = std::collections::HashSet::from([12_345u64]);
+        let connections = parse_net_table(table, "tcp", &inodes);
+        assert_eq!(connections.len(), 1);
+        assert_eq!(connections[0].local, "127.0.0.1:8080");
+        assert_eq!(connections[0].remote, "0.0.0.0:0");
+        assert_eq!(connections[0].state, "LISTEN");
+        assert_eq!(
+            decode_socket_address("00000000000000000000000000000000:0050", true)
+                .unwrap()
+                .0,
+            "::"
+        );
     }
 
     #[test]

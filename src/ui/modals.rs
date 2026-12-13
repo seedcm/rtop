@@ -103,6 +103,14 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
                 "Tab / Shift+Tab",
                 tr(lang, "下一 / 上一分区", "next / previous section"),
             ),
+            (
+                "← / →",
+                tr(
+                    lang,
+                    "在七个模块之间左右切换",
+                    "switch sections left / right",
+                ),
+            ),
             ("1", tr(lang, "概览", "overview")),
             ("2", tr(lang, "进程", "processes")),
             ("3", tr(lang, "磁盘", "disks")),
@@ -130,6 +138,37 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
                 tr(lang, "切换排序字段 / 方向", "cycle sort field / direction"),
             ),
             ("Enter", tr(lang, "打开/关闭详情", "toggle details")),
+        ],
+        theme,
+    );
+    add_section(
+        &mut lines,
+        tr(lang, "锁定面板", "Locked panel"),
+        &[
+            (
+                "SUPER+ALT+R",
+                tr(
+                    lang,
+                    "捕获当前焦点进程并打开新的锁定面板",
+                    "capture the focused process and open a new locked panel",
+                ),
+            ),
+            (
+                "← / →",
+                tr(
+                    lang,
+                    "切换概览/进程/磁盘/网络/传感器/服务/硬件",
+                    "switch overview/processes/disks/network/sensors/services/hardware",
+                ),
+            ),
+            (
+                "锁定后",
+                tr(
+                    lang,
+                    "进程、磁盘、网络、服务按该 PID 收敛；传感器与硬件显示其宿主上下文",
+                    "processes, disks, network and services are scoped to the PID; sensors and hardware show its host context",
+                ),
+            ),
         ],
         theme,
     );

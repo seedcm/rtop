@@ -33,14 +33,12 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     let lang = app.lang;
     let rows_area = Layout::vertical([Constraint::Length(1), Constraint::Min(3)]).split(area);
     let active = app
-        .snapshot
-        .services
+        .service_view
         .iter()
         .filter(|service| service.is_active())
         .count();
     let failed = app
-        .snapshot
-        .services
+        .service_view
         .iter()
         .filter(|service| service.is_failed())
         .count();
@@ -49,10 +47,19 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     } else {
         app.service_filter.clone()
     };
+    let lock = app
+        .locked_label()
+        .map(|label| format!("🔒 {}  ·  ", util::truncate_width(&label, 34)))
+        .unwrap_or_default();
+    let total = if app.is_locked() {
+        app.service_view.len()
+    } else {
+        app.snapshot.services.len()
+    };
     let summary = format!(
-        "{} {}  ·  {} {}  ·  {} {}  ·  {} {}  ·  {} {}/{}  ·  {}",
+        "{lock}{} {}  ·  {} {}  ·  {} {}  ·  {} {}  ·  {} {}/{}  ·  {}",
         tr(lang, "服务", "services"),
-        app.snapshot.services.len(),
+        total,
         tr(lang, "活跃", "active"),
         active,
         tr(lang, "失败", "failed"),
@@ -61,7 +68,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         util::truncate_width(&filter, 16),
         tr(lang, "显示", "showing"),
         app.service_view.len(),
-        app.snapshot.services.len(),
+        total,
         tr(lang, "x 启停/自启 · / 搜索", "x actions · / search")
     );
     frame.render_widget(
@@ -109,9 +116,12 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         .header(header)
         .block(panel(
             format!(
-                "{} · {}",
+                "{} · {}{}",
                 tr(lang, "服务", "Services"),
-                app.service_view.len()
+                app.service_view.len(),
+                app.locked_label()
+                    .map(|label| format!(" · 🔒 {}", util::truncate_width(&label, 30)))
+                    .unwrap_or_default()
             ),
             &theme,
         ))
@@ -127,7 +137,13 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     app.hit.row_count = end.saturating_sub(start);
 
     if app.service_view.is_empty() {
-        let message = if app.service_filter.is_empty() {
+        let message = if app.is_locked() {
+            tr(
+                lang,
+                "锁定进程未归属可识别的 systemd 服务",
+                "The locked process does not belong to an identifiable systemd service",
+            )
+        } else if app.service_filter.is_empty() {
             if app.snapshot.capabilities.services {
                 tr(
                     lang,

@@ -89,6 +89,10 @@ pub fn refresh_gpus(_hardware: &mut HardwareInfo) {}
 
 pub fn refresh_block_devices(_hardware: &mut HardwareInfo) {}
 
+pub fn process_connections(_pid: u32) -> Vec<crate::model::ProcessConnection> {
+    Vec::new()
+}
+
 pub fn collect_services(
     _cache: &mut Option<ServiceCache>,
     _ttl: Duration,

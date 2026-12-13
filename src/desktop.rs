@@ -14,7 +14,7 @@ use serde::Deserialize;
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::i18n::{Lang, tr};
-use crate::model::Section;
+use crate::model::{FocusInfo, Section};
 
 pub const POPUP_APP_ID: &str = "rtop-popup";
 pub const WATCH_APP_ID: &str = "rtop-watch";
@@ -224,6 +224,59 @@ pub fn popup_plan(config: &Config, section: Option<Section>, lang: Lang) -> Resu
             .unwrap_or(tr(lang, "面板", "panel"))
     );
     terminal_plan(config, POPUP_APP_ID, &title, &argv)
+}
+
+/// Open a new panel locked to the window that had focus when the hotkey ran.
+/// This deliberately never toggles an existing panel: several locked panels can
+/// coexist, each targeting a different process.
+pub fn popup_locked_plan(
+    config: &Config,
+    section: Option<Section>,
+    lang: Lang,
+    focus: &FocusInfo,
+) -> Result<CommandPlan> {
+    let pid = focus
+        .pid
+        .ok_or_else(|| Error::invalid("the focused window has no pid"))?;
+    let mut argv = rtop_argv(&["popup"])?;
+    argv.push("--locked-pid".to_string());
+    argv.push(pid.to_string());
+    if !focus.title.is_empty() {
+        argv.push("--locked-title".to_string());
+        argv.push(focus.title.clone());
+    }
+    if !focus.app.is_empty() {
+        argv.push("--locked-app".to_string());
+        argv.push(focus.app.clone());
+    }
+    if !focus.class.is_empty() {
+        argv.push("--locked-class".to_string());
+        argv.push(focus.class.clone());
+    }
+    if let Some(section) = section {
+        argv.push("--section".to_string());
+        argv.push(section.as_str().to_string());
+    }
+    argv.push("--lang".to_string());
+    argv.push(lang.code().to_string());
+    let label = if focus.title.is_empty() {
+        focus.app.clone()
+    } else {
+        focus.title.clone()
+    };
+    let label: String = label.chars().take(48).collect();
+    let title = format!("rtop · {label} [{pid}]");
+    terminal_plan(config, POPUP_APP_ID, &title, &argv)
+}
+
+pub fn spawn_popup_locked(
+    config: &Config,
+    section: Option<Section>,
+    lang: Lang,
+    focus: &FocusInfo,
+) -> Result<u32> {
+    apply_runtime_rules(config);
+    popup_locked_plan(config, section, lang, focus)?.spawn_detached()
 }
 
 pub fn watch_plan(config: &Config, lang: Lang, pid: Option<u32>) -> Result<CommandPlan> {
@@ -477,21 +530,9 @@ pub fn hotkey_bindings(config: &Config, lang: Lang) -> Result<Vec<HotkeyBinding>
     let popup = parse_hotkey(&config.hotkeys.popup)?;
     bindings.push(HotkeyBinding {
         hotkey: popup,
-        description: "rtop · panel".to_string(),
-        command: format!("{executable} popup --toggle --lang {}", lang.code()),
+        description: "rtop · locked panel".to_string(),
+        command: format!("{executable} popup --lock-focus --lang {}", lang.code()),
     });
-    for (section, keys) in config.hotkeys.section_bindings() {
-        let hotkey = parse_hotkey(keys)?;
-        bindings.push(HotkeyBinding {
-            hotkey,
-            description: format!("rtop · {}", section.title(lang)),
-            command: format!(
-                "{executable} popup --toggle --section {} --lang {}",
-                section.as_str(),
-                lang.code()
-            ),
-        });
-    }
     Ok(bindings)
 }
 
@@ -933,8 +974,9 @@ mod tests {
         assert!(lua.contains("o.window(\"^(rtop-popup)$\""));
         assert!(lua.contains("o.window(\"^(rtop-watch)$\""));
         assert!(lua.contains("o.bind(\"SUPER + ALT + R\""));
-        assert!(lua.contains("popup --toggle"));
-        assert!(lua.contains("--section processes"));
+        assert!(lua.contains("popup --lock-focus"));
+        assert!(!lua.contains("--section processes"));
+        assert_eq!(lua.matches("o.bind(").count(), 1);
         assert!(lua.contains(&format!(
             "size = {{ {}, {} }}",
             config.desktop.popup_width, config.desktop.popup_height
@@ -946,6 +988,42 @@ mod tests {
         assert!(runtime.contains("hl.window_rule"));
         assert!(runtime.contains("^(rtop-popup)$"));
         assert!(runtime.contains(&config.desktop.popup_width.to_string()));
+    }
+
+    #[test]
+    fn locked_popup_plan_captures_focus_without_toggling() {
+        let mut config = Config::default();
+        config.desktop.terminal = Some("foot".into());
+        let focus = FocusInfo {
+            pid: Some(42),
+            app: "firefox".into(),
+            title: "Mozilla Firefox".into(),
+            class: "firefox".into(),
+            source: "hyprland".into(),
+        };
+        let plan = popup_locked_plan(&config, None, Lang::Zh, &focus).unwrap();
+        for expected in [
+            "--locked-pid",
+            "42",
+            "--locked-title",
+            "Mozilla Firefox",
+            "--locked-app",
+            "firefox",
+        ] {
+            assert!(
+                plan.args.iter().any(|arg| arg == expected),
+                "missing {expected:?} in {:?}",
+                plan.args
+            );
+        }
+        assert!(
+            plan.args
+                .iter()
+                .any(|arg| arg == "--title=rtop · Mozilla Firefox [42]")
+        );
+        assert!(!plan.args.iter().any(|arg| arg == "--toggle"));
+        let no_pid = FocusInfo { pid: None, ..focus };
+        assert!(popup_locked_plan(&config, None, Lang::Zh, &no_pid).is_err());
     }
 
     #[test]

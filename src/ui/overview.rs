@@ -355,7 +355,20 @@ fn system_card(frame: &mut Frame, area: Rect, snapshot: &Snapshot, app: &App, th
 fn top_processes(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let lang = app.lang;
     let snapshot = &app.snapshot;
-    let block = panel(format!("{} · Top 8", tr(lang, "进程", "Processes")), theme);
+    let locked = app.locked_process();
+    let title = if locked.is_some() {
+        format!(
+            "{} · {}",
+            tr(lang, "锁定进程", "Locked process"),
+            app.locked
+                .as_ref()
+                .map(|locked| locked.short_title())
+                .unwrap_or_default()
+        )
+    } else {
+        format!("{} · Top 8", tr(lang, "进程", "Processes"))
+    };
+    let block = panel(util::truncate_width(&title, area.width as usize), theme);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let mut lines: Vec<Line> = Vec::new();
@@ -369,7 +382,11 @@ fn top_processes(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         ),
         theme.muted_style().add_modifier(Modifier::BOLD),
     )));
-    for process in snapshot.top_processes(8) {
+    let processes: Vec<&crate::model::ProcessInfo> = match locked {
+        Some(process) => vec![process],
+        None => snapshot.top_processes(8),
+    };
+    for process in processes {
         let name_width = inner.width.saturating_sub(27) as usize;
         lines.push(Line::from(vec![
             Span::styled(format!(" {:>6}  ", process.pid), theme.muted_style()),
@@ -400,7 +417,15 @@ fn top_processes(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     lines.push(Line::from(Span::styled(
         format!(
             " {}",
-            tr(lang, "按 2 查看全部进程", "press 2 for all processes")
+            if app.is_locked() {
+                tr(
+                    lang,
+                    "仅显示锁定进程 · ←→ 切换分区",
+                    "locked process only · ←→ section",
+                )
+            } else {
+                tr(lang, "按 2 查看全部进程", "press 2 for all processes")
+            }
         ),
         theme.info_style(),
     )));
@@ -411,6 +436,80 @@ fn focus_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let lang = app.lang;
     let width = area.width.saturating_sub(4) as usize;
     let mut lines = Vec::new();
+    if let Some(locked) = &app.locked {
+        lines.push(Line::from(Span::styled(
+            util::truncate_width(format!("🔒 {}", locked.short_title()), width),
+            theme.accent_style().add_modifier(Modifier::BOLD),
+        )));
+        lines.push(Line::from(Span::styled(
+            util::truncate_width(
+                format!(
+                    "PID {} · {} {}",
+                    locked.pid,
+                    tr(lang, "应用", "app"),
+                    if locked.app.is_empty() {
+                        &locked.class
+                    } else {
+                        &locked.app
+                    }
+                ),
+                width,
+            ),
+            theme.muted_style(),
+        )));
+        if let Some(process) = app.locked_process() {
+            lines.push(Line::from(vec![
+                Span::styled("CPU ", theme.muted_style()),
+                Span::styled(
+                    format!("{:.1}%  ", process.cpu_percent),
+                    Style::new().fg(theme.level(process.cpu_percent)),
+                ),
+                Span::styled("MEM ", theme.muted_style()),
+                Span::styled(
+                    format!("{:.1}%  ", process.mem_percent(app.snapshot.total_memory())),
+                    theme.text_style(),
+                ),
+                Span::styled(util::human_bytes(process.memory_bytes), theme.muted_style()),
+            ]));
+            if let Some(cwd) = &process.cwd {
+                lines.push(Line::from(Span::styled(
+                    util::truncate_width(format!("cwd {cwd}"), width),
+                    theme.muted_style(),
+                )));
+            }
+            if let Some(exe) = &process.exe {
+                lines.push(Line::from(Span::styled(
+                    util::truncate_width(format!("exe {exe}"), width),
+                    theme.muted_style(),
+                )));
+            }
+        } else {
+            lines.push(Line::from(Span::styled(
+                tr(
+                    lang,
+                    "锁定进程已退出，面板保持锁定",
+                    "the locked process exited; panel remains pinned",
+                ),
+                theme.warn_style(),
+            )));
+        }
+        lines.push(Line::from(Span::styled(
+            tr(
+                lang,
+                "🔒 已锁定 · ←→ 切换分区 · x 操作",
+                "🔒 locked · ←→ switch section · x actions",
+            ),
+            theme.info_style(),
+        )));
+        frame.render_widget(
+            Paragraph::new(lines).block(panel(
+                tr(lang, "锁定焦点进程", "Locked focus process"),
+                theme,
+            )),
+            area,
+        );
+        return;
+    }
     let focus_label = app
         .snapshot
         .focus

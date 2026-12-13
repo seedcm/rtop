@@ -113,7 +113,12 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
             theme.warn_style(),
         ));
     }
-    if let Some(pid) = app.watched_pid {
+    if let Some(locked) = &app.locked {
+        spans.push(Span::styled(
+            format!("  🔒 {}", util::truncate_width(locked.short_title(), 40)),
+            theme.accent_style(),
+        ));
+    } else if let Some(pid) = app.watched_pid {
         let name = app
             .snapshot
             .process(pid)
@@ -212,14 +217,29 @@ fn draw_stats(frame: &mut Frame, area: Rect, app: &App) {
             Style::new().fg(theme.temperature(temperature)),
         ));
     }
-    spans.push(Span::styled(
-        format!(
-            "   {} {}",
-            snapshot.processes.len(),
-            tr(lang, "进程", "proc")
-        ),
-        theme.muted_style(),
-    ));
+    if let Some(process) = app.locked_process() {
+        spans.push(Span::styled(
+            format!("   PID {} ", process.pid),
+            theme.info_style(),
+        ));
+        spans.push(Span::styled(
+            format!("CPU {:.1}%", process.cpu_percent),
+            Style::new().fg(theme.level(process.cpu_percent)),
+        ));
+        spans.push(Span::styled(
+            format!("   RSS {}", util::human_bytes(process.memory_bytes)),
+            theme.muted_style(),
+        ));
+    } else {
+        spans.push(Span::styled(
+            format!(
+                "   {} {}",
+                snapshot.processes.len(),
+                tr(lang, "进程", "proc")
+            ),
+            theme.muted_style(),
+        ));
+    }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
@@ -349,6 +369,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
 fn normal_hints(section: Section, lang: Lang) -> Vec<(&'static str, &'static str)> {
     let mut hints: Vec<(&'static str, &'static str)> = vec![
         ("1-7", tr(lang, "分区", "sections")),
+        ("←→", tr(lang, "切换分区", "switch section")),
         ("↑↓", tr(lang, "选择", "select")),
     ];
     match section {
@@ -802,6 +823,47 @@ mod render_tests {
         assert!(text.contains("写入镜像"));
         assert!(text.contains("/dev/nvme0n1"));
         assert!(text.contains("Enter"));
+    }
+
+    #[test]
+    fn renders_locked_panel_across_all_sections() {
+        let mut app = App::demo(fixture(), crate::i18n::Lang::Zh);
+        app.lock_focus(crate::model::LockedFocus {
+            pid: 2,
+            app: "kitty".into(),
+            title: "term".into(),
+            class: "kitty".into(),
+        });
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("🔒") || text.contains("锁定"));
+        assert!(text.contains("beta"));
+        for section in Section::ALL {
+            app.set_section(section);
+            let _ = render(&mut app, 120, 40);
+        }
+    }
+
+    #[test]
+    fn renders_locked_network_connections() {
+        let mut app = App::demo(fixture(), crate::i18n::Lang::Zh);
+        app.lock_focus(crate::model::LockedFocus {
+            pid: 2,
+            app: "kitty".into(),
+            title: "term".into(),
+            class: "kitty".into(),
+        });
+        app.connections = vec![crate::model::ProcessConnection {
+            protocol: "tcp".into(),
+            local: "127.0.0.1:8080".into(),
+            remote: "127.0.0.1:5432".into(),
+            state: "ESTABLISHED".into(),
+            inode: 42,
+        }];
+        app.set_section(Section::Network);
+        let text = render(&mut app, 120, 40);
+        assert!(text.contains("TCP/UDP"));
+        assert!(text.contains("ESTABLISHED"));
+        assert!(text.contains("127.0.0.1:8080"));
     }
 
     #[test]

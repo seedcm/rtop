@@ -502,6 +502,11 @@ fn env_first(keys: &[&str]) -> Option<String> {
         .find(|value| !value.is_empty())
 }
 
+/// Best-effort TCP/UDP sockets owned by one process. Used by locked panels.
+pub fn process_connections(pid: u32) -> Vec<ProcessConnection> {
+    platform::process_connections(pid)
+}
+
 /// Create, warm up and sample once (used by the CLI and API).
 pub fn snapshot_once(options: &CollectOptions) -> Result<Snapshot> {
     let mut collector = Collector::new()?;

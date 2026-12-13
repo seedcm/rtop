@@ -17,7 +17,7 @@ use crate::collect::{CollectOptions, Collector};
 use crate::config::{Config, MAX_REFRESH_MS, MIN_REFRESH_MS};
 use crate::error::{Error, Result};
 use crate::i18n::Lang;
-use crate::model::Section;
+use crate::model::{LockedFocus, Section};
 use crate::ui;
 
 /// Options passed from the CLI.
@@ -27,6 +27,8 @@ pub struct TuiOptions {
     pub refresh_ms: Option<u64>,
     pub watch_pid: Option<u32>,
     pub lang: Lang,
+    /// Pin this panel to a captured focus process.
+    pub locked: Option<LockedFocus>,
 }
 
 pub fn run(mut config: Config, options: TuiOptions) -> Result<()> {
@@ -44,6 +46,9 @@ pub fn run(mut config: Config, options: TuiOptions) -> Result<()> {
     let mut app = App::new(snapshot, config, Some(collector));
     if let Some(section) = options.section {
         app.set_section(section);
+    }
+    if let Some(locked) = options.locked {
+        app.lock_focus(locked);
     }
     app.enable_desktop();
 

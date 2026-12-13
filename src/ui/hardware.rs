@@ -249,9 +249,12 @@ fn block_table(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
         .header(header)
         .block(panel(
             format!(
-                "{} · {}",
+                "{} · {}{}",
                 tr(lang, "块设备", "Block devices"),
-                app.snapshot.hardware.block_devices.len()
+                app.snapshot.hardware.block_devices.len(),
+                app.locked_label()
+                    .map(|label| format!(" · 🔒 {}", util::truncate_width(&label, 34)))
+                    .unwrap_or_default()
             ),
             theme,
         ))
