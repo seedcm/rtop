@@ -219,7 +219,7 @@ fn map_row(map: &MemoryMap, selected: bool, theme: &Theme) -> Row<'static> {
         Cell::from(format!("{:012x}-{:012x}", map.start, map.end)),
         Cell::from(map.perms.clone()),
         Cell::from(util::human_bytes(map.size())),
-        Cell::from(util::truncate_width(map.name(), 80)),
+        Cell::from(map.name().to_string()),
     ])
     .style(style)
 }
@@ -417,8 +417,8 @@ fn draw_table(frame: &mut Frame, area: Rect, memory: &MemoryState, theme: &Theme
                 Cell::from(if entry.frozen { "❄" } else { " " }),
                 Cell::from(format!("{:#012x}", entry.address)),
                 Cell::from(entry.value_type.label()),
-                Cell::from(util::truncate_width(&entry.value, 24)),
-                Cell::from(util::truncate_width(&entry.description, 32)),
+                Cell::from(entry.value.clone()),
+                Cell::from(entry.description.clone()),
             ])
             .style(if selected {
                 theme.selected_style()

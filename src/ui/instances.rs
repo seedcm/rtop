@@ -68,17 +68,14 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 Cell::from(if current { "●" } else { " " }),
                 Cell::from(record.pid.to_string()),
                 Cell::from(record.kind.label(lang)),
-                Cell::from(util::truncate_width(record.target_label(), 24)),
+                Cell::from(record.target_label()),
                 Cell::from(Span::styled(state.label(lang), state_style)),
                 Cell::from(util::human_duration(record.uptime_secs(), lang)),
-                Cell::from(util::truncate_width(
-                    if record.title.is_empty() {
-                        record.target_title.as_str()
-                    } else {
-                        record.title.as_str()
-                    },
-                    34,
-                )),
+                Cell::from(if record.title.is_empty() {
+                    record.target_title.clone()
+                } else {
+                    record.title.clone()
+                }),
             ])
             .style(style),
         );
@@ -99,7 +96,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Constraint::Length(2),
         Constraint::Length(7),
         Constraint::Length(9),
-        Constraint::Length(24),
+        Constraint::Min(18),
         Constraint::Length(9),
         Constraint::Length(9),
         Constraint::Min(16),

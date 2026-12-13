@@ -131,8 +131,17 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         &mut app.scroll,
     );
 
-    let show_window = area.width >= 90;
     let windows = &app.snapshot.windows;
+    let max_window_width = app.process_view[start..end]
+        .iter()
+        .filter(|process| windows.contains_key(&process.pid))
+        .map(|process| window_cell(process.pid, windows).chars().count())
+        .max()
+        .unwrap_or(0);
+    let show_window = area.width >= 110 && max_window_width > 0;
+    let window_width = (area.width / 4)
+        .clamp(18, 40)
+        .min((max_window_width as u16).saturating_add(2).max(18));
     let mut rows: Vec<Row> = Vec::new();
     let main_pid = app.locked.as_ref().map(|locked| locked.pid);
     for (index, process) in app.process_view[start..end].iter().enumerate() {
@@ -152,10 +161,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         let mem = process.mem_percent(app.snapshot.total_memory());
         let mut cells = vec![
             Cell::from(process.pid.to_string()),
-            Cell::from(util::truncate_width(
-                process.user.as_deref().unwrap_or("—"),
-                10,
-            )),
+            Cell::from(process.user.clone().unwrap_or_else(|| "—".into())),
             Cell::from(process.nice.map(util::signed).unwrap_or_else(|| "-".into())),
             Cell::from(process.status_letter()),
             Cell::from(if is_watched {
@@ -209,7 +215,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         "TIME+",
     ];
     if show_window {
-        widths.push(Constraint::Length(18));
+        widths.push(Constraint::Length(window_width));
         headers.push(tr(lang, "应用/窗口", "APP/WINDOW"));
     }
     widths.push(Constraint::Min(10));
@@ -301,14 +307,13 @@ fn window_cell(
     windows
         .get(&pid)
         .map(|window| {
-            let label = if window.class.is_empty() {
+            if window.class.is_empty() {
                 window.title.clone()
             } else if window.title.is_empty() {
                 window.class.clone()
             } else {
                 format!("{} · {}", window.class, window.title)
-            };
-            util::truncate_width(&label, 16)
+            }
         })
         .unwrap_or_else(|| "—".into())
 }

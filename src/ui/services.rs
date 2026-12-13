@@ -179,7 +179,7 @@ fn service_row(
     theme: &Theme,
 ) -> Row<'static> {
     Row::new(vec![
-        Cell::from(util::truncate_width(&service.name, 32)),
+        Cell::from(service.name.clone()),
         Cell::from(service.scope.label(lang)),
         Cell::from(Span::styled(
             service.active_state.clone(),

@@ -351,7 +351,7 @@ fn draw_diff(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, th
         rows.push(
             Row::new(vec![
                 Cell::from(Span::styled(change.kind.label(lang), color)),
-                Cell::from(util::truncate_width(change.path.display().to_string(), 80)),
+                Cell::from(change.path.display().to_string()),
                 Cell::from(size),
             ])
             .style(style),

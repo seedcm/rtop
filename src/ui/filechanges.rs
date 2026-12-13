@@ -45,16 +45,16 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             Row::new(vec![
                 Cell::from(timefmt::format_clock(event.at)),
                 Cell::from(Span::styled(event.kind.label(lang), color)),
-                Cell::from(util::truncate_width(&event.app, 16)),
+                Cell::from(event.app.clone()),
                 Cell::from(event.pid.to_string()),
-                Cell::from(util::truncate_width(&event.process, 16)),
+                Cell::from(event.process.clone()),
                 Cell::from(format!(
                     "{}{}",
                     if event.is_dir { "▸ " } else { "" },
                     util::truncate_width(&event.name, 24)
                 )),
                 Cell::from(util::human_bytes(event.size)),
-                Cell::from(util::truncate_width(&event.path, 60)),
+                Cell::from(event.path.clone()),
             ])
             .style(style),
         );
@@ -64,12 +64,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         [
             Constraint::Length(8),
             Constraint::Length(7),
-            Constraint::Length(17),
+            Constraint::Length(14),
             Constraint::Length(7),
-            Constraint::Length(17),
-            Constraint::Min(20),
+            Constraint::Length(14),
+            Constraint::Length(18),
             Constraint::Length(9),
-            Constraint::Min(24),
+            Constraint::Min(14),
         ],
     )
     .header(header_row(
