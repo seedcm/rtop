@@ -291,7 +291,7 @@ pub fn spawn_sudo_check(config: &Config, lang: Lang) -> Result<u32> {
     terminal_plan(
         config,
         "rtop-privilege",
-        &tr(lang, "rtop · sudo 授权", "rtop · sudo authorization"),
+        tr(lang, "rtop · sudo 授权", "rtop · sudo authorization"),
         &argv,
     )?
     .spawn_detached()
@@ -1038,7 +1038,6 @@ pub fn is_root() -> bool {
 
 /// Open a terminal that will run a privileged rtop disk command with sudo and
 /// stay open for the password prompt and the result.
-
 pub fn spawn_root_command(
     config: &Config,
     lang: Lang,

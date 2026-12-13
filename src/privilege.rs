@@ -47,7 +47,10 @@ pub struct PrivilegeReport {
 impl PrivilegeReport {
     pub fn detect(lang: crate::i18n::Lang) -> Self {
         let zh = lang == crate::i18n::Lang::Zh;
+        #[cfg(unix)]
         let root = unsafe { libc::geteuid() } == 0;
+        #[cfg(not(unix))]
+        let root = false;
         let sudo = which("sudo").is_some();
         let polkit = which("pkexec").is_some() || which("pkcheck").is_some();
         let mut items = Vec::new();
@@ -59,9 +62,7 @@ impl PrivilegeReport {
             } else {
                 "authorization".into()
             },
-            status: if root {
-                PrivStatus::Ready
-            } else if sudo || polkit {
+            status: if root || sudo || polkit {
                 PrivStatus::Ready
             } else {
                 PrivStatus::Missing
