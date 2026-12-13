@@ -51,6 +51,11 @@ pub fn available() -> bool {
 }
 
 #[cfg(not(unix))]
+pub fn request(_command: &str) -> Option<String> {
+    None
+}
+
+#[cfg(not(unix))]
 pub fn clients_json() -> Option<String> {
     None
 }
