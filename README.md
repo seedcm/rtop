@@ -36,8 +36,8 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 - **锁定进程家族**：锁定面板的进程页显示主进程及其全部后代，主进程用 ★ 高亮；网络、磁盘、服务仍按主 PID 收敛。
 - **进程级 GPU 可见性**：只有锁定进程实际打开了 DRM 渲染节点时才显示 GPU；不使用的进程不占用界面。
 - **Rust 内存编辑器**：锁定面板按 <code>m</code> 打开映射、十六进制读写、精确/未知/再次扫描、结果表、冻结、保存/加载；独立 helper 提供窄权限 CAP_SYS_PTRACE。
-- **GPU 实时信息**：概览新增 GPU 卡片，显示利用率、显存与温度（Linux 使用 nvidia-smi 或 sysfs；暂无数据时显示 —）。
-- **后台采样**：/proc、hwmon、nvidia-smi 和网络/磁盘刷新在独立线程完成；传感器/GPU/块设备使用短 TTL 缓存，TUI 事件循环不再被采样阻塞。
+- **GPU 实时信息**：概览新增 GPU 卡片，显示利用率、显存与温度（Linux 通过 libnvidia-ml（动态加载）或 sysfs；暂无数据时显示 —）。
+- **后台采样**：/proc、hwmon、NVML 和网络/磁盘刷新在独立线程完成；传感器/GPU/块设备使用短 TTL 缓存，TUI 事件循环不再被采样阻塞。
 - **模块详情**：磁盘、网络、传感器、硬件（以及进程/服务）按 <code>Enter</code> 打开详情；磁盘详情实时显示读写速率、IOPS、温度、容量与挂载信息；详情内直接列出该对象可用的操作命令，窄终端会整屏显示详情。
 - **文件浏览器与文件对照**：磁盘/硬件分区按 <code>F</code>（或 <code>:files [目录]</code>）打开全屏文件浏览器；默认显示隐藏文件，并为子目录计算/缓存大小（约 30 秒缓存，超时/超限显示 <code>≥</code> 估算值）。支持进入目录、创建文件/目录、重命名、删除、编辑、递归查找、修改八进制权限。文件对照除新增/删除/修改摘要外，选中变化项按 <code>Enter</code> 可查看逐行内容差异（+/- 行、二进制/过大提示）。按 <code>Tab</code> 建立当前目录的对照基线，实时显示新增/删除/修改文件和路径；可添加多个对照点、手动停止/继续、设置变化数量或时长上限。权限不足会自动弹出 sudo 文件操作确认。
 - **磁盘操作与分区编辑**：硬件/磁盘分区可挂载/卸载、格式化、用 dd 制作启动 U 盘；分区表支持查看/备份/新建、创建/删除/调整/合并分区、设置类型/ESP 标志，以及修复 Windows NTFS/ESP 类型。所有破坏性操作在新终端中通过 sudo 确认，并自动备份分区表。
@@ -200,7 +200,7 @@ rtop disk repair-windows /dev/nvme0n1 --esp 1 --windows 2 --yes
 ### 权限与依赖中心
 
 - 任意界面按 <code>Y</code> 打开权限中心：检测 root/sudo/polkit、四个 Rust helper、capability 以及 parted/sfdisk/nmcli/systemctl/hyprctl 等外部能力。
-- 原生移植：TCP 字节统计使用 Rust netlink <code>sock_diag</code>，不再依赖 <code>ss</code>；Hyprland 窗口/焦点查询走原生 Unix socket，不再为每次查询启动 <code>hyprctl</code>（窗口关闭/规则重载仍保留 hyprctl 兼容路径）。
+- 原生移植：TCP 字节统计使用 Rust netlink <code>sock_diag</code>，不再依赖 <code>ss</code>；Hyprland 窗口/焦点查询、关闭、reload/configerrors 走原生 Unix socket，<code>hyprctl</code> 仅保留兼容回退；NVIDIA 指标通过动态加载 libnvidia-ml 获取，不再启动 <code>nvidia-smi</code>；GPU 名称走 sysfs + <code>pci.ids</code>，不再依赖 <code>lspci</code>。
 - <code>S</code> 打开 sudo 授权终端，<code>P</code> 查看 polkit 通道，<code>M</code> 为内存 helper 执行 setcap，<code>I</code> 查看安装 helper/依赖的命令，<code>R</code> 刷新。
 - 遇到权限不足时，磁盘/网络/文件/审计等功能都会打开授权终端或保留可重试操作；sysctl 写入在非 root 时自动回退到 sudo 终端。权限中心不会让功能静默失败。
 
@@ -394,7 +394,7 @@ curl -s localhost:8642/metrics | grep rtop_cpu
 | 信号/nice | 支持 | 支持 | 终止进程 |
 | CPU 亲和性 | 支持 | — | — |
 | 焦点窗口跟随 | Hyprland/X11 | — | — |
-| GPU 实时指标 | nvidia-smi / sysfs | — | — |
+| GPU 实时指标 | NVML（libnvidia-ml）/ sysfs | — | — |
 | 磁盘挂载/格式化/dd | udisks/mkfs/dd | — | — |
 | 内存编辑 | /proc + 可选 CAP_SYS_PTRACE helper | — | — |
 | 全局快捷键安装 | Omarchy/Hyprland Lua | 打印片段 | 打印片段 |
@@ -438,7 +438,7 @@ cargo build --release
 
 - 托盘图标尚未实现（README 形态清单中列为后续工作）；当前用悬浮面板 + 网页面板 + systemd 守护覆盖常驻形态。
 - 全局快捷键自动安装面向 Omarchy/Hyprland Lua；Sway/sxhkd 只打印片段，其他桌面需手动绑定。
-- GPU 利用率优先 nvidia-smi，其次 AMD sysfs；部分 Intel 核显没有通用利用率接口，会显示 —。
+- GPU 利用率优先 NVML（NVIDIA），其次 AMD/Intel sysfs；部分 Intel 核显没有通用利用率接口，会显示 —；libnvidia-ml 不存在时自动回退 sysfs。
 - 磁盘格式化/dd 依赖 Linux 的 udisksctl、mkfs.* 与 dd；分区编辑依赖 parted/sfdisk/partprobe，需要 root。TUI 只对可移动设备开放格式化和 dd；分区编辑允许显式选择任意盘，请先备份。
 - 分区编辑只修正分区类型/ESP 标志，不自动改写 GRUB/systemd-boot；Windows 仍无法启动时需运行 <code>update-grub</code>、<code>bootctl</code> 或 <code>os-prober</code>。
 - 网络配置/VPN/代理依赖 NetworkManager（<code>nmcli</code>）与 Linux；软件源镜像只给出编辑命令，不自动替换。
