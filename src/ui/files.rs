@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table};
 
 use crate::app::App;
-use crate::files::{ChangeKind, FileBrowser, FilePage};
+use crate::files::{ChangeKind, ContentLineKind, FileBrowser, FilePage};
 use crate::i18n::tr;
 use crate::util;
 
@@ -44,7 +44,12 @@ pub fn draw(frame: &mut Frame, app: &App) {
         if index > 0 {
             header.push(Span::styled(" │ ", theme.muted_style()));
         }
-        let style = if browser.page == *page {
+        let active_page = if browser.page == FilePage::Content {
+            FilePage::Diff
+        } else {
+            browser.page
+        };
+        let style = if active_page == *page {
             theme.accent_style()
         } else {
             theme.muted_style()
@@ -65,10 +70,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
     }
     frame.render_widget(Paragraph::new(Line::from(header)), rows[0]);
 
-    if browser.page == FilePage::Browse {
-        draw_browse(frame, rows[1], browser, app, &theme);
-    } else {
-        draw_diff(frame, rows[1], browser, app, &theme);
+    match browser.page {
+        FilePage::Browse => draw_browse(frame, rows[1], browser, app, &theme),
+        FilePage::Diff => draw_diff(frame, rows[1], browser, app, &theme),
+        FilePage::Content => draw_content(frame, rows[1], browser, app, &theme),
     }
 
     let mut footer = Vec::new();
@@ -88,18 +93,22 @@ pub fn draw(frame: &mut Frame, app: &App) {
             theme.muted_style(),
         )));
     }
-    let hints = if browser.page == FilePage::Browse {
-        tr(
+    let hints = match browser.page {
+        FilePage::Browse => tr(
             lang,
             "Enter 打开 · n 文件 · N 目录 · r 重命名 · d 删除 · c 权限 · e 编辑 · / 过滤 · F 查找 · a 对照选中 · S root · Tab 对照 · Esc 关闭",
             "Enter open · n file · N dir · r rename · d delete · c mode · e edit · / filter · F find · a compare selected · S root · Tab compare · Esc close",
-        )
-    } else {
-        tr(
+        ),
+        FilePage::Diff => tr(
             lang,
-            "s 停止/继续 · a 添加当前目录 · c 重置基线 · m 变化上限 · t 时长 · r 刷新 · Tab 文件",
-            "s stop/resume · a add cwd · c reset baseline · m max changes · t duration · r refresh · Tab files",
-        )
+            "Enter 查看内容差异 · s 停止/继续 · a 添加当前目录 · c 重置基线 · m 上限 · t 时长 · r 刷新 · Tab 文件",
+            "Enter content diff · s stop/resume · a add cwd · c reset baseline · m limit · t duration · r refresh · Tab files",
+        ),
+        FilePage::Content => tr(
+            lang,
+            "↑↓ 滚动 · PgUp/PgDn 翻页 · Esc/Tab 返回对照 · q 关闭文件浏览器",
+            "↑↓ scroll · PgUp/PgDn page · Esc/Tab back · q close file browser",
+        ),
     };
     footer.push(Line::from(Span::styled(
         format!(" {hints}"),
@@ -198,6 +207,54 @@ fn draw_browse(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, 
         .column_spacing(1)
         .block(panel(title, theme));
     frame.render_widget(table, area);
+}
+
+fn draw_content(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, theme: &Theme) {
+    let lang = app.lang;
+    let Some(content) = browser.content.as_ref() else {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                tr(lang, "没有选中的内容差异", "No content diff selected"),
+                theme.muted_style(),
+            )),
+            area,
+        );
+        return;
+    };
+    let title = format!(
+        "{} · {}",
+        tr(lang, "内容差异", "Content diff"),
+        util::truncate_width(content.path.display().to_string(), 90)
+    );
+    let mut lines = Vec::new();
+    for line in &content.lines {
+        let (prefix, color) = match line.kind {
+            ContentLineKind::Context => ("  ", theme.text_style()),
+            ContentLineKind::Added => ("+ ", theme.ok_style()),
+            ContentLineKind::Removed => ("- ", theme.error_style()),
+            ContentLineKind::Notice => ("! ", theme.warn_style()),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(prefix, color),
+            Span::styled(
+                util::truncate_width(&line.text, area.width.saturating_sub(4) as usize),
+                color,
+            ),
+        ]));
+    }
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            tr(lang, "内容为空", "empty content"),
+            theme.muted_style(),
+        )));
+    }
+    let block = panel(title, theme);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    frame.render_widget(
+        Paragraph::new(lines).scroll((browser.content_scroll.min(u16::MAX as usize) as u16, 0)),
+        inner,
+    );
 }
 
 fn draw_diff(frame: &mut Frame, area: Rect, browser: &FileBrowser, app: &App, theme: &Theme) {
