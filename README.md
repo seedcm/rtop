@@ -30,6 +30,10 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 - **引导式操作**：顶部分区是主入口；底部始终显示当前分区可用的下一步命令和一句说明；进入分区会弹出该区提示；操作菜单和命令面板每一项都带解释。
 - **顶层快捷键 + 命令面板 + 鼠标**：常用操作一键完成，复杂操作通过 <code>:</code> 命令面板完成，鼠标可切换分区/选择行/滚动。
 - **进程监视与焦点跟随**：<code>w</code> 固定监视进程，<code>f</code> 跟随焦点窗口（Hyprland / X11），概览中实时显示并提供操作入口。
+- **悬浮面板与全局快捷键**：<code>rtop popup</code> 在独立浮动终端中打开面板；<code>rtop hotkey install</code> 生成 Omarchy/Hyprland 全局绑定（默认 SUPER+ALT+R 呼出面板，SUPER+F1..F7 直达七个分区），全部可在 <code>[hotkeys]</code> 中配置。
+- **焦点监视独立窗口**：开启焦点跟随后自动创建 <code>rtop watch</code> 小窗口，只显示用户选择的进程/系统/硬件/GPU/电池字段。
+- **GPU 实时信息**：概览新增 GPU 卡片，显示利用率、显存与温度（Linux 使用 nvidia-smi 或 sysfs；暂无数据时显示 —）。
+- **磁盘操作**：硬件分区可挂载/卸载、格式化、选择 ISO/IMG 用 dd 制作启动 U 盘；对应 CLI 为 <code>rtop disk</code>，带严格校验和二次确认。
 - **真实可用的修改能力**：信号、nice、CPU 亲和性、systemd 启停/自启、sysctl 读写；默认全部二次确认。
 - **四类导出**：JSON、CSV、Markdown、纯文本，可导出当前完整快照。
 - **HTTP API + 网页面板 + 守护进程 + systemd 用户服务**：<code>rtop gui</code> 一条命令打开面板。
@@ -71,6 +75,10 @@ rtop export -f md -o ~/rtop.md
 rtop gui                   # 启动守护进程并打开网页面板
 rtop service install       # 安装 systemd 用户服务
 rtop doctor                # 环境自检
+rtop popup                 # 打开悬浮面板
+rtop watch --follow-focus  # 打开焦点监视窗口
+rtop hotkey install        # 安装 Omarchy/Hyprland 全局快捷键
+rtop disk list             # 查看磁盘与分区
 ~~~
 
 当标准输出不是终端时，直接执行 <code>rtop</code> 会自动输出文本报告，方便 <code>rtop | less</code> 或脚本调用；显式 <code>rtop tui</code> 在非交互终端会报错。
@@ -110,6 +118,16 @@ rtop doctor                # 环境自检
 
 鼠标：单击顶部分区切换；单击表格行选择，再次单击同一行打开详情；滚轮移动选择。
 
+### 悬浮面板、全局快捷键与监视窗口
+
+- 在别的窗口工作时，按全局快捷键直接呼出悬浮 rtop 面板，无需先切回终端；再次按同一分区快捷键关闭，按其他分区快捷键则切换到该分区。
+- 默认快捷键：<code>SUPER + ALT + R</code> 面板；<code>SUPER + F1</code> 概览、<code>SUPER + F2</code> 进程、<code>SUPER + F3</code> 磁盘、<code>SUPER + F4</code> 网络、<code>SUPER + F5</code> 传感器、<code>SUPER + F6</code> 服务、<code>SUPER + F7</code> 硬件。
+- 修改 <code>rtop.toml</code> 的 <code>[hotkeys]</code> 后执行 <code>rtop hotkey install</code>；<code>rtop hotkey check</code> 检查冲突，<code>rtop hotkey print</code> 打印生成的配置，<code>rtop hotkey uninstall</code> 移除。
+- Omarchy/Hyprland 安装会写入 <code>~/.config/hypr/rtop.lua</code>，在 <code>hyprland.lua</code> 中添加一行 <code>require("hypr.rtop")</code>，备份后执行 <code>hyprctl reload</code> 与 <code>hyprctl configerrors</code>；若校验失败会自动恢复备份。
+- 其他桌面可用 <code>rtop hotkey print --backend hyprland|sway|sxhkd</code> 生成配置片段。
+- TUI 中按 <code>f</code> 开启焦点跟随时，会自动打开一个独立的 <code>rtop watch</code> 浮动窗口；再次按 <code>f</code> 关闭。小窗口只显示 <code>[watch] fields</code> 中列出的字段。
+- <code>rtop watch --list-fields</code> 列出全部字段；<code>rtop watch --fields process.cpu,gpu,battery</code> 可临时覆盖；窗口内 <code>p</code> 暂停、<code>r</code> 刷新、<code>f</code> 切换跟随/固定、<code>L</code> 语言、<code>T</code> 主题、<code>q</code> 退出。
+
 ### 命令面板
 
 输入 <code>:</code> 后，面板会列出匹配命令的用法与中英文说明，<code>Tab</code> 补全命令名，<code>Enter</code> 执行，<code>Esc</code> 关闭。常用：
@@ -128,6 +146,10 @@ rtop doctor                # 环境自检
 :follow on               跟随焦点窗口
 :sysctl get vm.swappiness
 :sysctl set vm.swappiness 10
+:disk list
+:disk mount /dev/sdb1
+:disk format /dev/sdb1 exfat --label USB
+:disk dd ~/boot.iso /dev/sdb
 :lang en / :theme light / :refresh 1000 / :pause / :save
 ~~~
 
@@ -151,6 +173,10 @@ rtop [--lang auto|zh|en] [COMMAND]
 | <code>rtop info</code> | 文本/JSON/Markdown/CSV 快照（<code>-f</code>、<code>-n</code>、<code>--no-services</code>、<code>--no-hardware</code>） |
 | <code>rtop processes</code> | 进程表（<code>-s</code> 排序、<code>-l</code> 条数、<code>-f</code> 过滤、<code>-o table/json/csv</code>） |
 | <code>rtop export</code> | 导出快照（<code>-f json/csv/md/text</code>、<code>-o PATH</code>，<code>-</code> 表示 stdout） |
+| <code>rtop popup</code> | 悬浮面板（<code>--toggle</code>、<code>-s 分区</code>） |
+| <code>rtop watch</code> | 焦点监视窗口（<code>-p PID</code>、<code>--follow-focus</code>、<code>-f 字段</code>、<code>--list-fields</code>） |
+| <code>rtop hotkey</code> | 全局快捷键：<code>print</code> / <code>install [--force]</code> / <code>uninstall</code> / <code>check</code> |
+| <code>rtop disk</code> | 磁盘：<code>list</code> / <code>mount</code> / <code>unmount</code> / <code>format --fs ... --yes</code> / <code>dd IMAGE DEVICE --yes</code>（支持 <code>--dry-run</code>、<code>--force</code>） |
 | <code>rtop daemon</code> | 后台采样 + HTTP API（<code>-b ADDR</code>、<code>--token</code>、<code>--open</code>） |
 | <code>rtop gui</code> | 守护进程 + 打开网页面板 |
 | <code>rtop service</code> | systemd 用户服务：<code>install [--print] [--bind]</code> / <code>uninstall</code> / <code>status</code> |
@@ -176,6 +202,29 @@ process_limit = 2000
 export_dir = "/home/you/rtop-exports"   # 支持 ~/ 前缀
 watch_pid = 1234
 follow_focus = false
+
+[hotkeys]
+enabled = true
+popup = "SUPER + ALT + R"
+overview = "SUPER + F1"
+processes = "SUPER + F2"
+disks = "SUPER + F3"
+network = "SUPER + F4"
+sensors = "SUPER + F5"
+services = "SUPER + F6"
+hardware = "SUPER + F7"
+
+[watch]
+fields = ["focus.title", "process.name", "process.cpu", "process.mem", "process.rss", "process.threads", "process.io", "system.cpu", "system.mem", "system.load", "system.temp", "gpu", "battery"]
+interval_ms = 1000
+auto_window = true
+
+[desktop]
+terminal = "foot"      # 留空自动检测 foot/kitty/alacritty/ghostty/wezterm/xterm
+popup_width = 1100
+popup_height = 760
+watch_width = 760
+watch_height = 620
 ~~~
 
 <code>rtop config init</code> 写入默认配置；<code>rtop config check</code> 校验；TUI 中 <code>:save</code> 保存当前会话设置。
@@ -222,18 +271,23 @@ curl -s -X POST 'localhost:8642/api/v1/service/sshd/restart?scope=system'
 curl -s localhost:8642/metrics | grep rtop_cpu
 ~~~
 
-网页面板：<code>rtop gui</code> 或在浏览器打开 <code>http://127.0.0.1:8642/</code>。面板支持中英切换、深浅主题、实时图表、进程/服务操作、令牌设置与 JSON 导出。
+快照中的 GPU 字段：<code>utilization_percent</code>、<code>memory_used_bytes</code>、<code>memory_total_bytes</code>、<code>temperature_c</code>、<code>power_w</code>；块设备新增 <code>path</code>、<code>parent</code>、<code>mountpoints</code>、<code>fstype</code>、<code>is_system</code>。磁盘格式化/dd 属于高风险写操作，只通过本地 CLI/TUI 提供，不开放 HTTP API。
+
+网页面板：<code>rtop gui</code> 或在浏览器打开 <code>http://127.0.0.1:8642/</code>。面板支持中英切换、深浅主题、实时图表、GPU 卡片、进程/服务操作、令牌设置与 JSON 导出。
 
 ## 修改能力与安全
 
 - **进程**：SIGTERM/SIGKILL/SIGINT/SIGHUP/SIGQUIT/SIGUSR1/SIGUSR2/SIGSTOP/SIGCONT；nice（-20..19）；CPU 亲和性（仅 Linux）。
 - **服务**：systemd system/user 服务的 start/stop/restart/enable/disable。
 - **系统**：sysctl 读取/写入（写入通常需要 root）。
+- **磁盘**：挂载/卸载；格式化与 dd 只接受未挂载、非系统、可移动设备（CLI <code>--force</code> 可放行非可移动设备），必须加 <code>--yes</code>，需要 root；TUI 会在新终端中以 sudo 执行并显示进度。
+- **选择显示内容**：<code>[watch] fields</code> 决定焦点监视窗口显示哪些信息；<code>rtop watch --fields</code> 可临时覆盖。
 - **确认**：默认所有修改都弹出确认框；<code>confirm_actions = false</code> 可关闭（不建议）。
 - **拒绝危险目标**：PID 0、PID 1（init/systemd）、rtop 自身。
 - **权限边界**：只做调用者权限允许的事，不主动提权；失败会显示权限提示，不会静默。
 - **API 暴露**：绑定非回环地址会自动生成令牌；请勿在无令牌情况下把守护进程暴露到网络。
-- **不做的事**：不直接写硬件寄存器、不改内核模块、不执行任意 shell 字符串；服务名与 sysctl key 都经过白名单校验。
+- **不做的事**：不直接写硬件寄存器、不改内核模块、不执行任意 shell 字符串；服务名、sysctl key、磁盘设备路径与文件系统类型都经过校验。
+- **磁盘保护**：系统盘及其所有分区标记为 system，拒绝格式化/dd；已挂载设备先卸载；设备分辨率与镜像大小会校验。
 
 ## 平台支持
 
@@ -247,6 +301,9 @@ curl -s localhost:8642/metrics | grep rtop_cpu
 | 信号/nice | 支持 | 支持 | 终止进程 |
 | CPU 亲和性 | 支持 | — | — |
 | 焦点窗口跟随 | Hyprland/X11 | — | — |
+| GPU 实时指标 | nvidia-smi / sysfs | — | — |
+| 磁盘挂载/格式化/dd | udisks/mkfs/dd | — | — |
+| 全局快捷键安装 | Omarchy/Hyprland Lua | 打印片段 | 打印片段 |
 
 macOS/Windows 代码路径与 Linux 专属功能通过条件编译隔离；模块通过 sysinfo 提供跨平台回退。Linux 是当前主要测试平台，Windows（x86_64-pc-windows-gnu）与 macOS（x86_64-apple-darwin）已完成 cargo check 交叉编译验证。
 
@@ -281,11 +338,14 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、TUI 状态与渲染）均覆盖 118 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI（130x42，真实 480+ 进程/212 服务）、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘命令构造、TUI 状态与渲染）覆盖 141 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、悬浮面板的打开/关闭/浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭、GPU 实时指标、磁盘列表/安全校验/命令预览、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 
-- 托盘图标尚未实现（README 形态清单中列为后续工作）；当前用网页面板 + systemd 守护覆盖常驻形态。
+- 托盘图标尚未实现（README 形态清单中列为后续工作）；当前用悬浮面板 + 网页面板 + systemd 守护覆盖常驻形态。
+- 全局快捷键自动安装面向 Omarchy/Hyprland Lua；Sway/sxhkd 只打印片段，其他桌面需手动绑定。
+- GPU 利用率优先 nvidia-smi，其次 AMD sysfs；部分 Intel 核显没有通用利用率接口，会显示 —。
+- 磁盘格式化/dd 依赖 Linux 的 udisksctl、mkfs.* 与 dd，需要 root；不做分区表编辑。TUI 只对可移动设备开放格式化和 dd。
 - 没有原生 GUI 窗口；<code>rtop gui</code> 打开的是内置网页面板。
 - 焦点跟随目前支持 Hyprland（hyprctl）与 X11（xdotool）；其他 Wayland 合成器可用 <code>RTOP_FOCUS_PID</code> 指定。
 - macOS/Windows 的传感器、服务、焦点检测为部分支持；欢迎按平台补充。
@@ -318,7 +378,13 @@ cargo build --release
 
 ### CLI
 
-Command help is bilingual: <code>rtop --help</code>. Main commands: <code>tui</code>, <code>info</code>, <code>processes</code>, <code>export</code>, <code>daemon</code>, <code>gui</code>, <code>service</code>, <code>doctor</code>, <code>config</code>. Global <code>--lang auto|zh|en</code>.
+Command help is bilingual: <code>rtop --help</code>. Main commands: <code>tui</code>, <code>info</code>, <code>processes</code>, <code>export</code>, <code>daemon</code>, <code>gui</code>, <code>popup</code>, <code>watch</code>, <code>hotkey</code>, <code>disk</code>, <code>service</code>, <code>doctor</code>, <code>config</code>. Global <code>--lang auto|zh|en</code>.
+
+### Popup, hotkeys and watch window
+
+<code>rtop popup</code> opens the panel in its own floating terminal; <code>rtop popup --toggle [-s SECTION]</code> is what the global hotkeys call. <code>rtop hotkey install</code> writes Omarchy/Hyprland Lua bindings and window rules (defaults: SUPER+ALT+R panel, SUPER+F1..F7 sections), validates them with <code>hyprctl configerrors</code>, and restores backups on failure. <code>rtop hotkey check</code> detects conflicts; edit <code>[hotkeys]</code> to change keys.
+
+<code>rtop watch --follow-focus</code> opens a small always-current window with only the fields selected by <code>[watch] fields</code> (or <code>--fields</code>). The TUI opens/closes it automatically when focus following (<code>f</code>) is toggled.
 
 ### API
 
@@ -326,6 +392,6 @@ Run <code>rtop daemon</code> on <code>127.0.0.1:8642</code>. When <code>api_toke
 
 ### Safety
 
-All mutations are confirmed by default. PID 0, PID 1 and rtop itself are refused. Operations never escalate privileges; run as a user with the required rights (mostly root for service/sysctl changes). Never expose the daemon off loopback without a token. Linux is the primary platform; macOS/Windows provide a sysinfo-based subset (no systemd/sysctl/hwmon-specific services/focus detection).
+All mutations are confirmed by default. PID 0, PID 1 and rtop itself are refused. Operations never escalate privileges; run as a user with the required rights (mostly root for service/sysctl changes). Disk format/dd additionally require <code>--yes</code>, an unmounted device, a non-system disk, and (unless <code>--force</code>) removable media. Never expose the daemon off loopback without a token. Linux is the primary platform; macOS/Windows provide a sysinfo-based subset (no systemd/sysctl/hwmon-specific services/focus detection or disk formatting helpers).
 
 MIT licensed.

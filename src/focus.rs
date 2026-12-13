@@ -74,6 +74,15 @@ pub fn parse_hyprland(json: &str) -> Option<FocusInfo> {
     if class.is_empty() && title.is_empty() && pid.is_none() {
         return None;
     }
+    // Never follow rtop's own floating windows, otherwise opening the panel or
+    // watch window would make focus following track itself.
+    if class == "rtop-watch"
+        || class == "rtop-popup"
+        || title.starts_with("rtop watch")
+        || title.starts_with("rtop ·")
+    {
+        return None;
+    }
     Some(FocusInfo {
         pid,
         app: class.clone(),
@@ -144,6 +153,8 @@ mod tests {
         let focus = parse_hyprland("{\"class\":\"\",\"title\":\"only title\"}").unwrap();
         assert_eq!(focus.title, "only title");
         assert_eq!(focus.pid, None);
+        assert!(parse_hyprland("{\"class\":\"rtop-watch\",\"title\":\"rtop watch\"}").is_none());
+        assert!(parse_hyprland("{\"class\":\"foot\",\"title\":\"rtop · 进程\"}").is_none());
     }
 
     #[test]

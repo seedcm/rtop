@@ -85,6 +85,10 @@ pub fn collect_hardware() -> HardwareInfo {
 
 pub fn refresh_batteries(_hardware: &mut HardwareInfo) {}
 
+pub fn refresh_gpus(_hardware: &mut HardwareInfo) {}
+
+pub fn refresh_block_devices(_hardware: &mut HardwareInfo) {}
+
 pub fn collect_services(
     _cache: &mut Option<ServiceCache>,
     _ttl: Duration,

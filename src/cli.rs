@@ -11,6 +11,8 @@ use crate::VERSION;
 use crate::collect::{self, CollectOptions};
 use crate::config::Config;
 use crate::daemon;
+use crate::desktop;
+use crate::diskops::{self, Filesystem};
 use crate::error::{Error, Result};
 use crate::export::{self, ExportFormat};
 use crate::i18n::{Lang, tr};
@@ -19,6 +21,7 @@ use crate::report::{self, ReportOptions};
 use crate::service::{self, UnitOptions};
 use crate::tui::{self, TuiOptions};
 use crate::util::{self, ProcessSort};
+use crate::watch::{self, WatchOptions};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -51,6 +54,14 @@ pub enum CliCommand {
     Daemon(DaemonArgs),
     /// 启动守护并打开网页面板 / open the web dashboard
     Gui(DaemonArgs),
+    /// 呼出/切换悬浮面板 / open or toggle the floating panel
+    Popup(PopupArgs),
+    /// 打开焦点监视窗口 / open the focus-watch window
+    Watch(WatchArgs),
+    /// 安装/检查全局快捷键 / install or check global hotkeys
+    Hotkey(HotkeyArgs),
+    /// 磁盘列表、挂载、格式化、写入镜像 / disk list, mount, format, dd
+    Disk(DiskArgs),
     /// 安装/管理 systemd 用户服务 / manage the systemd user unit
     Service(ServiceArgs),
     /// 环境自检 / environment diagnostics
@@ -70,6 +81,131 @@ pub struct TuiArgs {
     /// 启动时监视的进程 PID / process pid to watch on start
     #[arg(short, long, value_name = "PID")]
     pub watch: Option<u32>,
+}
+
+#[derive(Debug, Args)]
+pub struct PopupArgs {
+    /// 启动分区 / starting section
+    #[arg(short, long, value_name = "NAME|1-7")]
+    pub section: Option<String>,
+    /// 切换已有悬浮窗（按快捷键时使用）/ toggle the existing floating window
+    #[arg(long)]
+    pub toggle: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct WatchArgs {
+    /// 固定监视一个 PID / watch a fixed pid
+    #[arg(short, long, value_name = "PID")]
+    pub pid: Option<u32>,
+    /// 跟随焦点窗口（默认）/ follow the focused window (default)
+    #[arg(long)]
+    pub follow_focus: bool,
+    /// 逗号分隔的字段列表 / comma separated field keys
+    #[arg(short, long, value_name = "FIELDS")]
+    pub fields: Option<String>,
+    /// 刷新间隔毫秒 / refresh interval in milliseconds
+    #[arg(long, value_name = "MS")]
+    pub interval: Option<u64>,
+    /// 列出可显示字段 / list available fields
+    #[arg(long)]
+    pub list_fields: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct DiskArgs {
+    #[command(subcommand)]
+    pub command: DiskCmd,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DiskCmd {
+    /// 列出磁盘与分区 / list disks and partitions
+    List {
+        /// JSON 输出 / JSON output
+        #[arg(long)]
+        json: bool,
+    },
+    /// 通过 udisks 挂载 / mount through udisks
+    Mount {
+        /// 设备或挂载点 / device path, name or mountpoint
+        device: String,
+    },
+    /// 卸载设备 / unmount a device
+    Unmount {
+        /// 设备或挂载点 / device path, name or mountpoint
+        device: String,
+    },
+    /// 格式化设备（危险）/ format a device (destructive)
+    Format {
+        /// 设备路径或名称 / device path or name
+        device: String,
+        /// 文件系统 / filesystem: ext4, exfat, vfat, btrfs, xfs, f2fs
+        #[arg(short, long, default_value = "ext4")]
+        fs: String,
+        /// 卷标 / filesystem label
+        #[arg(short = 'L', long)]
+        label: Option<String>,
+        /// 确认执行 / confirm execution
+        #[arg(long)]
+        yes: bool,
+        /// 允许非可移动设备 / allow a non-removable device
+        #[arg(long)]
+        force: bool,
+        /// 只打印命令 / print the command only
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 用 dd 写入镜像（危险）/ write an image with dd (destructive)
+    Dd {
+        /// ISO/IMG 镜像 / image file
+        image: PathBuf,
+        /// 目标设备 / target device
+        device: String,
+        /// 确认执行 / confirm execution
+        #[arg(long)]
+        yes: bool,
+        /// 允许非可移动设备 / allow a non-removable device
+        #[arg(long)]
+        force: bool,
+        /// 只打印命令 / print the command only
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[derive(Debug, Args)]
+pub struct HotkeyArgs {
+    #[command(subcommand)]
+    pub command: HotkeyCmd,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HotkeyCmd {
+    /// 打印生成的热键/窗口规则配置 / print generated hotkey config
+    Print {
+        /// 目标桌面 / target desktop
+        #[arg(long, value_enum, default_value_t = HotkeyBackend::Omarchy)]
+        backend: HotkeyBackend,
+    },
+    /// 安装到 Omarchy/Hyprland（含备份与校验）/ install with backup + validation
+    Install {
+        /// 已有冲突时仍然安装 / install even if a key is already bound
+        #[arg(long)]
+        force: bool,
+    },
+    /// 移除 rtop 生成的热键与窗口规则 / remove generated bindings
+    Uninstall,
+    /// 检查与现有快捷键的冲突 / check for conflicts
+    Check,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum HotkeyBackend {
+    Omarchy,
+    Hyprland,
+    Sway,
+    Sxhkd,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -243,6 +379,10 @@ pub fn run() -> Result<()> {
         Some(CliCommand::Export(args)) => run_export(&config, lang, args),
         Some(CliCommand::Daemon(args)) => run_daemon(config, lang, args, false),
         Some(CliCommand::Gui(args)) => run_daemon(config, lang, args, true),
+        Some(CliCommand::Popup(args)) => run_popup(config, lang, args),
+        Some(CliCommand::Watch(args)) => run_watch(config, lang, args),
+        Some(CliCommand::Hotkey(args)) => run_hotkey(&config, lang, args),
+        Some(CliCommand::Disk(args)) => run_disk(&config, lang, args),
         Some(CliCommand::Service(args)) => run_service(&config, lang, args),
         Some(CliCommand::Doctor) => run_doctor(&config, lang),
         Some(CliCommand::Config(args)) => run_config(&config, lang, args),
@@ -416,6 +556,299 @@ fn run_daemon(config: Config, lang: Lang, args: DaemonArgs, force_open: bool) ->
     let mut config = config;
     config.language = lang.code().to_string();
     daemon::run(config, args.bind, args.token, args.open || force_open)
+}
+
+fn parse_section(value: Option<&str>) -> Result<Option<Section>> {
+    match value {
+        Some(value) => {
+            Ok(Some(Section::parse(value).ok_or_else(|| {
+                Error::invalid(format!("unknown section: {value:?}"))
+            })?))
+        }
+        None => Ok(None),
+    }
+}
+
+fn run_popup(config: Config, lang: Lang, args: PopupArgs) -> Result<()> {
+    let section = parse_section(args.section.as_deref())?;
+    if args.toggle {
+        let outcome = desktop::toggle_popup(&config, section, lang)?;
+        let message = match outcome {
+            desktop::ToggleOutcome::Spawned => {
+                tr(lang, "已打开 rtop 悬浮面板", "Opened the rtop panel")
+            }
+            desktop::ToggleOutcome::Closed => {
+                tr(lang, "已关闭 rtop 悬浮面板", "Closed the rtop panel")
+            }
+            desktop::ToggleOutcome::Switched => {
+                tr(lang, "已切换到所选分区", "Switched the panel section")
+            }
+        };
+        return write_stdout(&format!("{message}\n"));
+    }
+    run_tui(
+        config,
+        TuiOptions {
+            section,
+            lang,
+            ..Default::default()
+        },
+    )
+}
+
+fn run_disk(config: &Config, lang: Lang, args: DiskArgs) -> Result<()> {
+    let snapshot = collect_snapshot(config, lang, false, 5_000);
+    match args.command {
+        DiskCmd::List { json } => {
+            if json {
+                let body = serde_json::json!({
+                    "count": snapshot.hardware.block_devices.len(),
+                    "devices": snapshot.hardware.block_devices,
+                });
+                return write_stdout(&format!("{}\n", serde_json::to_string_pretty(&body)?));
+            }
+            let mut out = String::new();
+            let _ = writeln!(
+                out,
+                "{:<18} {:>10} {:<10} {:<8} {:<8} {:<16} {}",
+                tr(lang, "设备", "DEVICE"),
+                tr(lang, "容量", "SIZE"),
+                tr(lang, "类型", "TYPE"),
+                tr(lang, "挂载", "MOUNT"),
+                tr(lang, "属性", "FLAGS"),
+                tr(lang, "型号", "MODEL"),
+                tr(lang, "文件系统", "FS")
+            );
+            for device in &snapshot.hardware.block_devices {
+                let mut flags = Vec::new();
+                if device.is_system {
+                    flags.push(tr(lang, "系统", "system"));
+                }
+                if device.removable {
+                    flags.push(tr(lang, "可移动", "removable"));
+                }
+                let _ = writeln!(
+                    out,
+                    "{:<18} {:>10} {:<10} {:<8} {:<8} {:<16} {}",
+                    device.path,
+                    util::human_bytes(device.size_bytes),
+                    device.kind,
+                    util::truncate_width(device.mountpoints.join(","), 8),
+                    util::truncate_width(flags.join(","), 8),
+                    util::truncate_width(device.model.as_deref().unwrap_or("—"), 16),
+                    device.fstype.as_deref().unwrap_or("—")
+                );
+            }
+            write_stdout(&out)
+        }
+        DiskCmd::Mount { device } => {
+            let device = diskops::find_device(&snapshot, &device)?;
+            let plan = diskops::mount_plan(device)?;
+            let message = diskops::execute_user(&plan)?;
+            write_stdout(&format!("{}\n", message.text(lang)))
+        }
+        DiskCmd::Unmount { device } => {
+            let device = diskops::find_device(&snapshot, &device)?;
+            let plan = diskops::unmount_plan(device)?;
+            let message = diskops::execute_user(&plan)?;
+            write_stdout(&format!("{}\n", message.text(lang)))
+        }
+        DiskCmd::Format {
+            device,
+            fs,
+            label,
+            yes,
+            force,
+            dry_run,
+        } => {
+            let filesystem = Filesystem::parse(&fs)
+                .ok_or_else(|| Error::invalid(format!("unknown filesystem: {fs}")))?;
+            let device = diskops::find_device(&snapshot, &device)?;
+            let plan = diskops::format_plan(device, filesystem, label.as_deref(), force)?;
+            if !yes && !dry_run {
+                return Err(Error::invalid(format!(
+                    "refusing to format {} without --yes / 需要 --yes 确认",
+                    device.path
+                )));
+            }
+            let mut out = String::new();
+            let _ = writeln!(
+                out,
+                "{} {} · {} · {} · {}",
+                tr(lang, "目标", "target"),
+                device.path,
+                util::human_bytes(device.size_bytes),
+                device.model.as_deref().unwrap_or("—"),
+                filesystem.label(lang)
+            );
+            let _ = writeln!(out, "{}", plan.display());
+            write_stdout(&out)?;
+            if dry_run {
+                return Ok(());
+            }
+            let message = diskops::execute(&plan, false, lang)?;
+            write_stdout(&format!("{}\n", message.text(lang)))
+        }
+        DiskCmd::Dd {
+            image,
+            device,
+            yes,
+            force,
+            dry_run,
+        } => {
+            let device = diskops::find_device(&snapshot, &device)?;
+            let plan = diskops::dd_plan(&image, device, force)?;
+            if !yes && !dry_run {
+                return Err(Error::invalid(format!(
+                    "refusing to write {} to {} without --yes / 需要 --yes 确认",
+                    image.display(),
+                    device.path
+                )));
+            }
+            let mut out = String::new();
+            let _ = writeln!(
+                out,
+                "{} {} → {} · {}",
+                tr(lang, "目标", "target"),
+                image.display(),
+                device.path,
+                util::human_bytes(device.size_bytes)
+            );
+            let _ = writeln!(out, "{}", plan.display());
+            write_stdout(&out)?;
+            if dry_run {
+                return Ok(());
+            }
+            let message = diskops::execute(&plan, false, lang)?;
+            write_stdout(&format!("{}\n", message.text(lang)))
+        }
+    }
+}
+
+fn run_watch(config: Config, lang: Lang, args: WatchArgs) -> Result<()> {
+    if args.list_fields {
+        let mut out = String::new();
+        for field in watch::available_fields() {
+            let _ = writeln!(out, "  {:<18} {} / {}", field.key, field.zh, field.en);
+        }
+        return write_stdout(&out);
+    }
+    if !std::io::stdout().is_terminal() || !std::io::stdin().is_terminal() {
+        return Err(Error::invalid(
+            "focus-watch requires an interactive terminal / 焦点监视需要交互式终端",
+        ));
+    }
+    let follow_focus = args.follow_focus || args.pid.is_none();
+    let fields = watch::parse_fields(args.fields.as_deref(), &config.watch.fields)?;
+    let interval_ms = args
+        .interval
+        .unwrap_or(config.watch.interval_ms)
+        .clamp(300, 10_000);
+    watch::run(
+        config,
+        WatchOptions {
+            pid: args.pid,
+            follow_focus,
+            fields,
+            interval_ms,
+            lang,
+        },
+    )
+}
+
+fn run_hotkey(config: &Config, lang: Lang, args: HotkeyArgs) -> Result<()> {
+    match args.command {
+        HotkeyCmd::Print { backend } => {
+            let text = match backend {
+                HotkeyBackend::Omarchy => desktop::generate_omarchy_lua(config, lang)?,
+                HotkeyBackend::Hyprland => desktop::generate_hyprland_conf(config, lang)?,
+                HotkeyBackend::Sway => desktop::generate_sway(config, lang)?,
+                HotkeyBackend::Sxhkd => desktop::generate_sxhkd(config, lang)?,
+            };
+            write_stdout(&text)
+        }
+        HotkeyCmd::Check => {
+            let conflicts = desktop::check_hotkey_conflicts(config, lang)?;
+            if conflicts.is_empty() {
+                write_stdout(&format!(
+                    "{}\n",
+                    tr(lang, "没有发现快捷键冲突", "No hotkey conflicts found")
+                ))
+            } else {
+                let mut out = String::new();
+                let _ = writeln!(
+                    out,
+                    "{}",
+                    tr(
+                        lang,
+                        "以下快捷键已被占用:",
+                        "These shortcuts are already bound:"
+                    )
+                );
+                for conflict in conflicts {
+                    let _ = writeln!(out, "  {conflict}");
+                }
+                let _ = writeln!(
+                    out,
+                    "{}",
+                    tr(
+                        lang,
+                        "请修改配置文件中的 [hotkeys] 后重新检查。",
+                        "Edit [hotkeys] in the config file and check again."
+                    )
+                );
+                write_stdout(&out)
+            }
+        }
+        HotkeyCmd::Install { force } => {
+            let conflicts = desktop::check_hotkey_conflicts(config, lang)?;
+            if !conflicts.is_empty() && !force {
+                return Err(Error::invalid(format!(
+                    "{}: {} (use --force to override / 使用 --force 覆盖)",
+                    tr(lang, "快捷键冲突", "hotkey conflicts"),
+                    conflicts.join(", ")
+                )));
+            }
+            let report = desktop::install_omarchy_hotkeys(config, lang)?;
+            let mut out = String::new();
+            let _ = writeln!(
+                out,
+                "{} {}",
+                tr(lang, "已安装 rtop 热键:", "Installed rtop hotkeys:"),
+                report.config_path.display()
+            );
+            let _ = writeln!(
+                out,
+                "{} {}",
+                tr(lang, "主配置:", "main config:"),
+                report.main_config.display()
+            );
+            for binding in report.bindings {
+                let _ = writeln!(out, "  {binding}");
+            }
+            let _ = writeln!(
+                out,
+                "{}",
+                tr(
+                    lang,
+                    "Hyprland 已重新加载并校验；修改 [hotkeys] 后重新运行本命令即可更新。",
+                    "Hyprland was reloaded and validated; re-run after editing [hotkeys]."
+                )
+            );
+            write_stdout(&out)
+        }
+        HotkeyCmd::Uninstall => {
+            desktop::uninstall_omarchy_hotkeys()?;
+            write_stdout(&format!(
+                "{}\n",
+                tr(
+                    lang,
+                    "已移除 rtop 热键与窗口规则",
+                    "Removed rtop hotkeys and window rules"
+                )
+            ))
+        }
+    }
 }
 
 fn run_service(config: &Config, lang: Lang, args: ServiceArgs) -> Result<()> {

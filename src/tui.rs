@@ -45,15 +45,22 @@ pub fn run(mut config: Config, options: TuiOptions) -> Result<()> {
     if let Some(section) = options.section {
         app.set_section(section);
     }
+    app.enable_desktop();
 
     install_panic_hook();
     let mut terminal = setup_terminal()?;
+    if app.follow_focus && app.config.watch.auto_window {
+        let initial_pid = app
+            .watched_pid
+            .or_else(|| app.snapshot.focus.as_ref().and_then(|focus| focus.pid));
+        let _ = crate::desktop::spawn_watch(&app.config, options.lang, initial_pid);
+    }
     let result = event_loop(&mut terminal, &mut app);
     restore_terminal();
     result.map_err(Error::Io)
 }
 
-fn setup_terminal() -> Result<DefaultTerminal> {
+pub(crate) fn setup_terminal() -> Result<DefaultTerminal> {
     enable_raw_mode()?;
     let mut output = stdout();
     execute!(output, EnterAlternateScreen, EnableMouseCapture)?;
@@ -63,13 +70,13 @@ fn setup_terminal() -> Result<DefaultTerminal> {
     Ok(terminal)
 }
 
-fn restore_terminal() {
+pub(crate) fn restore_terminal() {
     let _ = disable_raw_mode();
     let mut output: Stdout = stdout();
     let _ = execute!(output, DisableMouseCapture, LeaveAlternateScreen, Show);
 }
 
-fn install_panic_hook() {
+pub(crate) fn install_panic_hook() {
     let original = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         restore_terminal();

@@ -6,10 +6,149 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::i18n::Lang;
+use crate::model::Section;
 
 pub const MIN_REFRESH_MS: u64 = 200;
 pub const MAX_REFRESH_MS: u64 = 60_000;
 pub const DEFAULT_REFRESH_MS: u64 = 1_500;
+
+/// Global desktop shortcut configuration. Bindings are installed into the
+/// desktop's keybinding file by `rtop hotkey install` (Omarchy/Hyprland Lua).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeyConfig {
+    pub enabled: bool,
+    /// Toggle the floating rtop panel.
+    pub popup: String,
+    pub overview: String,
+    pub processes: String,
+    pub disks: String,
+    pub network: String,
+    pub sensors: String,
+    pub services: String,
+    pub hardware: String,
+}
+
+impl Default for HotkeyConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            popup: "SUPER + ALT + R".to_string(),
+            overview: "SUPER + F1".to_string(),
+            processes: "SUPER + F2".to_string(),
+            disks: "SUPER + F3".to_string(),
+            network: "SUPER + F4".to_string(),
+            sensors: "SUPER + F5".to_string(),
+            services: "SUPER + F6".to_string(),
+            hardware: "SUPER + F7".to_string(),
+        }
+    }
+}
+
+impl HotkeyConfig {
+    pub fn for_section(&self, section: Section) -> &str {
+        match section {
+            Section::Overview => &self.overview,
+            Section::Processes => &self.processes,
+            Section::Disks => &self.disks,
+            Section::Network => &self.network,
+            Section::Sensors => &self.sensors,
+            Section::Services => &self.services,
+            Section::Hardware => &self.hardware,
+        }
+    }
+
+    pub fn section_bindings(&self) -> Vec<(Section, &str)> {
+        Section::ALL
+            .iter()
+            .map(|section| (*section, self.for_section(*section)))
+            .collect()
+    }
+
+    pub fn sanitized(mut self) -> Self {
+        let defaults = HotkeyConfig::default();
+        let clean = |value: String, fallback: String| {
+            let value = value.trim().to_string();
+            if value.is_empty() { fallback } else { value }
+        };
+        self.popup = clean(self.popup, defaults.popup);
+        self.overview = clean(self.overview, defaults.overview);
+        self.processes = clean(self.processes, defaults.processes);
+        self.disks = clean(self.disks, defaults.disks);
+        self.network = clean(self.network, defaults.network);
+        self.sensors = clean(self.sensors, defaults.sensors);
+        self.services = clean(self.services, defaults.services);
+        self.hardware = clean(self.hardware, defaults.hardware);
+        self
+    }
+}
+
+/// Floating focus-watch window configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WatchConfig {
+    /// Field keys shown in `rtop watch`, e.g. `process.cpu` or `gpu`.
+    pub fields: Vec<String>,
+    pub interval_ms: u64,
+    /// Open/close the floating watch window together with focus following.
+    pub auto_window: bool,
+}
+
+impl Default for WatchConfig {
+    fn default() -> Self {
+        Self {
+            fields: default_watch_fields(),
+            interval_ms: 1_000,
+            auto_window: true,
+        }
+    }
+}
+
+pub fn default_watch_fields() -> Vec<String> {
+    [
+        "focus.title",
+        "process.name",
+        "process.cpu",
+        "process.mem",
+        "process.rss",
+        "process.threads",
+        "process.io",
+        "system.cpu",
+        "system.mem",
+        "system.load",
+        "system.temp",
+        "gpu",
+        "battery",
+    ]
+    .iter()
+    .map(|field| (*field).to_string())
+    .collect()
+}
+
+/// Desktop/window integration settings.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DesktopConfig {
+    /// Terminal executable (`foot`, `kitty`, `alacritty`, `ghostty`, `wezterm` or `xterm`).
+    /// Empty/None auto-detects.
+    pub terminal: Option<String>,
+    pub popup_width: u16,
+    pub popup_height: u16,
+    pub watch_width: u16,
+    pub watch_height: u16,
+}
+
+impl Default for DesktopConfig {
+    fn default() -> Self {
+        Self {
+            terminal: None,
+            popup_width: 1_100,
+            popup_height: 760,
+            watch_width: 760,
+            watch_height: 620,
+        }
+    }
+}
 
 /// Persistent settings. Unknown keys are ignored.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,6 +170,9 @@ pub struct Config {
     pub watch_pid: Option<u32>,
     /// Follow the focused window automatically.
     pub follow_focus: bool,
+    pub hotkeys: HotkeyConfig,
+    pub watch: WatchConfig,
+    pub desktop: DesktopConfig,
 }
 
 impl Default for Config {
@@ -48,6 +190,9 @@ impl Default for Config {
             export_dir: None,
             watch_pid: None,
             follow_focus: false,
+            hotkeys: HotkeyConfig::default(),
+            watch: WatchConfig::default(),
+            desktop: DesktopConfig::default(),
         }
     }
 }
@@ -76,6 +221,28 @@ impl Config {
             .api_token
             .map(|token| token.trim().to_string())
             .filter(|token| !token.is_empty());
+        self.hotkeys = self.hotkeys.sanitized();
+        self.watch.interval_ms = self.watch.interval_ms.clamp(300, 10_000);
+        self.watch.fields = self
+            .watch
+            .fields
+            .iter()
+            .map(|field| field.trim().to_string())
+            .filter(|field| !field.is_empty())
+            .take(64)
+            .collect();
+        if self.watch.fields.is_empty() {
+            self.watch.fields = default_watch_fields();
+        }
+        self.desktop.terminal = self
+            .desktop
+            .terminal
+            .map(|terminal| terminal.trim().to_string())
+            .filter(|terminal| !terminal.is_empty());
+        self.desktop.popup_width = self.desktop.popup_width.clamp(480, 4_000);
+        self.desktop.popup_height = self.desktop.popup_height.clamp(320, 3_000);
+        self.desktop.watch_width = self.desktop.watch_width.clamp(360, 4_000);
+        self.desktop.watch_height = self.desktop.watch_height.clamp(300, 3_000);
         self
     }
 
@@ -267,6 +434,46 @@ api_token = "  secret  "
         assert_eq!(loaded.theme, "light");
         assert_eq!(loaded.language, "en");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn nested_hotkey_watch_and_desktop_settings() {
+        let config = Config::from_toml(
+            r#"
+[hotkeys]
+popup = "CTRL + ALT + P"
+processes = ""
+[watch]
+fields = ["process.cpu", "gpu", ""]
+interval_ms = 100
+auto_window = false
+[desktop]
+terminal = " foot "
+popup_width = 100
+"#,
+        )
+        .unwrap();
+        assert_eq!(config.hotkeys.popup, "CTRL + ALT + P");
+        assert_eq!(config.hotkeys.processes, "SUPER + F2");
+        assert_eq!(config.watch.fields, vec!["process.cpu", "gpu"]);
+        assert_eq!(config.watch.interval_ms, 300);
+        assert!(!config.watch.auto_window);
+        assert_eq!(config.desktop.terminal.as_deref(), Some("foot"));
+        assert_eq!(config.desktop.popup_width, 480);
+        assert_eq!(config.hotkeys.for_section(Section::Hardware), "SUPER + F7");
+        assert!(config.watch.fields.iter().all(|field| !field.is_empty()));
+    }
+
+    #[test]
+    fn default_watch_fields_are_populated() {
+        let config = Config::default();
+        assert!(config.hotkeys.enabled);
+        assert!(config.watch.auto_window);
+        assert!(config.watch.fields.iter().any(|field| field == "gpu"));
+        assert!(config.hotkeys.section_bindings().len() == 7);
+        let roundtrip = Config::from_toml(&config.to_toml().unwrap()).unwrap();
+        assert_eq!(roundtrip.hotkeys.popup, config.hotkeys.popup);
+        assert_eq!(roundtrip.watch.fields, config.watch.fields);
     }
 
     #[cfg(unix)]

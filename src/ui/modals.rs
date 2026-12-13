@@ -149,10 +149,64 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
                 "w",
                 tr(lang, "在概览中监视选中进程", "watch the selected process"),
             ),
-            ("f", tr(lang, "跟随焦点窗口", "follow the focused window")),
+            (
+                "f",
+                tr(
+                    lang,
+                    "跟随焦点窗口并打开监视小窗",
+                    "follow the focused window and open the watch window",
+                ),
+            ),
             (
                 "Enter",
                 tr(lang, "显示进程/服务详情", "show process/service details"),
+            ),
+        ],
+        theme,
+    );
+    add_section(
+        &mut lines,
+        tr(lang, "硬件与磁盘", "Hardware & disks"),
+        &[
+            (
+                "x",
+                tr(
+                    lang,
+                    "在硬件分区打开磁盘操作菜单",
+                    "open disk actions in the hardware section",
+                ),
+            ),
+            (
+                "mount",
+                tr(
+                    lang,
+                    "挂载选中的磁盘/分区（udisks）",
+                    "mount the selected device (udisks)",
+                ),
+            ),
+            (
+                "format",
+                tr(
+                    lang,
+                    "格式化（仅可移动、未挂载、非系统盘）",
+                    "format (removable, unmounted, non-system only)",
+                ),
+            ),
+            (
+                "dd",
+                tr(
+                    lang,
+                    "选择 ISO/IMG 后在新终端用 sudo 写入",
+                    "write an ISO/IMG with sudo in a new terminal",
+                ),
+            ),
+            (
+                ":disk list",
+                tr(
+                    lang,
+                    "查看全部设备与命令用法",
+                    "list devices and command usage",
+                ),
             ),
         ],
         theme,
@@ -453,6 +507,31 @@ pub fn export(frame: &mut Frame, app: &App) {
         ),
         theme.info_style(),
     )));
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+pub fn input(frame: &mut Frame, app: &App) {
+    let theme = Theme::new(app.dark);
+    let area = frame.area();
+    let rect = bottom_sheet(area, 88, 4);
+    frame.render_widget(Clear, rect);
+    let block = panel(app.input_title.clone(), &theme);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let lines = vec![
+        Line::from(vec![
+            Span::styled("> ", theme.accent_style()),
+            Span::styled(app.input.display_with_cursor(), theme.text_style()),
+        ]),
+        Line::from(Span::styled(
+            tr(
+                app.lang,
+                " 输入路径后按 Enter；确认框中再次确认才会执行",
+                " Enter a path, then confirm in the confirmation dialog",
+            ),
+            theme.muted_style(),
+        )),
+    ];
     frame.render_widget(Paragraph::new(lines), inner);
 }
 

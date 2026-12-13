@@ -415,7 +415,104 @@ fn block_kind(name: &str) -> &'static str {
     }
 }
 
-pub fn collect_block_devices(root: &Path) -> Vec<BlockDevice> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MountEntry {
+    pub source: String,
+    pub mountpoint: String,
+    pub fstype: String,
+}
+
+fn unescape_mount(value: &str) -> String {
+    value
+        .replace("\\040", " ")
+        .replace("\\011", "\t")
+        .replace("\\012", "\n")
+        .replace("\\134", "\\")
+}
+
+/// Parse /proc/mounts style lines.
+pub fn parse_mounts(text: &str) -> Vec<MountEntry> {
+    let mut mounts = Vec::new();
+    for line in text.lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(source), Some(mountpoint), Some(fstype)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        mounts.push(MountEntry {
+            source: unescape_mount(source),
+            mountpoint: unescape_mount(mountpoint),
+            fstype: unescape_mount(fstype),
+        });
+    }
+    mounts
+}
+
+fn is_system_mount(mountpoint: &str) -> bool {
+    const CRITICAL: [&str; 10] = [
+        "/", "/boot", "/home", "/usr", "/etc", "/var", "/opt", "/srv", "/root", "/nix",
+    ];
+    CRITICAL
+        .iter()
+        .any(|critical| mountpoint == *critical || mountpoint.starts_with(&format!("{critical}/")))
+        || mountpoint == "/DATA"
+}
+
+fn mountpoint_dup(mounts: &[String], mountpoint: &str) -> bool {
+    mounts.iter().any(|existing| existing == mountpoint)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_block_device(
+    devices: &mut Vec<BlockDevice>,
+    mounts: &[MountEntry],
+    name: &str,
+    path: String,
+    parent: Option<String>,
+    sectors: u64,
+    model: Option<String>,
+    rotational: Option<bool>,
+    removable: bool,
+    kind: &str,
+) {
+    if sectors == 0 {
+        return;
+    }
+    let mut mountpoints = Vec::new();
+    let mut fstype = None;
+    for mount in mounts {
+        if mount.source == path {
+            if !mountpoint_dup(&mountpoints, &mount.mountpoint) {
+                mountpoints.push(mount.mountpoint.clone());
+            }
+            if fstype.is_none() {
+                fstype = Some(mount.fstype.clone());
+            }
+        }
+    }
+    let is_system = mountpoints
+        .iter()
+        .any(|mountpoint| is_system_mount(mountpoint));
+    devices.push(BlockDevice {
+        name: name.to_string(),
+        path,
+        parent,
+        size_bytes: sectors.saturating_mul(512),
+        model,
+        rotational,
+        removable,
+        kind: kind.to_string(),
+        mountpoints,
+        fstype,
+        is_system,
+        children_mounted: false,
+    });
+}
+
+/// Enumerate physical devices and partitions below root (usually /sys/block).
+/// mounts comes from /proc/mounts and adds mountpoint/fstype/is_system data.
+pub fn collect_block_devices_with_mounts(root: &Path, mounts: &[MountEntry]) -> Vec<BlockDevice> {
     let Ok(entries) = fs::read_dir(root) else {
         return Vec::new();
     };
@@ -434,20 +531,88 @@ pub fn collect_block_devices(root: &Path) -> Vec<BlockDevice> {
         if sectors == 0 {
             continue;
         }
-        devices.push(BlockDevice {
-            size_bytes: sectors.saturating_mul(512),
-            model: read_trim(dir.join("device/model"))
-                .or_else(|| read_trim(dir.join("device/name"))),
-            rotational: read_trim(dir.join("queue/rotational")).map(|value| value == "1"),
-            removable: read_trim(dir.join("removable"))
-                .map(|value| value == "1")
-                .unwrap_or(false),
-            kind: block_kind(&name).to_string(),
-            name,
-        });
+        let model =
+            read_trim(dir.join("device/model")).or_else(|| read_trim(dir.join("device/name")));
+        let rotational = read_trim(dir.join("queue/rotational")).map(|value| value == "1");
+        let removable = read_trim(dir.join("removable"))
+            .map(|value| value == "1")
+            .unwrap_or(false);
+        push_block_device(
+            &mut devices,
+            mounts,
+            &name,
+            format!("/dev/{name}"),
+            None,
+            sectors,
+            model.clone(),
+            rotational,
+            removable,
+            block_kind(&name),
+        );
+        if let Ok(children) = fs::read_dir(&dir) {
+            let mut partitions = Vec::new();
+            for child in children.flatten() {
+                let child_path = child.path();
+                if !child_path.is_dir() || !child_path.join("partition").is_file() {
+                    continue;
+                }
+                let part_name = child.file_name().to_string_lossy().into_owned();
+                let part_sectors = read_u64(child_path.join("size")).unwrap_or(0);
+                if part_sectors == 0 {
+                    continue;
+                }
+                push_block_device(
+                    &mut partitions,
+                    mounts,
+                    &part_name,
+                    format!("/dev/{part_name}"),
+                    Some(name.clone()),
+                    part_sectors,
+                    model.clone(),
+                    rotational,
+                    removable,
+                    "Partition",
+                );
+            }
+            devices.extend(partitions);
+        }
     }
-    devices.sort_by(|a, b| a.name.cmp(&b.name));
+    let system_disks: Vec<String> = devices
+        .iter()
+        .filter(|device| device.is_system)
+        .filter_map(|device| device.parent.clone())
+        .collect();
+    let mounted_parents: Vec<String> = devices
+        .iter()
+        .filter(|device| !device.mountpoints.is_empty())
+        .filter_map(|device| device.parent.clone())
+        .collect();
+    for device in &mut devices {
+        // Protect the whole system disk and every partition on it. This is
+        // deliberately conservative: a LUKS/LVM root may not show up as a
+        // mounted partition, so the disk-level /boot mount must protect it.
+        if device.parent.is_none() && system_disks.contains(&device.name) {
+            device.is_system = true;
+        }
+        if let Some(parent) = &device.parent
+            && system_disks.contains(parent)
+        {
+            device.is_system = true;
+        }
+        if device.parent.is_none() && mounted_parents.contains(&device.name) {
+            device.children_mounted = true;
+        }
+    }
+    devices.sort_by(|a, b| a.path.cmp(&b.path));
     devices
+}
+
+pub fn collect_block_devices(root: &Path) -> Vec<BlockDevice> {
+    let mounts = fs::read_to_string("/proc/mounts")
+        .ok()
+        .map(|text| parse_mounts(&text))
+        .unwrap_or_default();
+    collect_block_devices_with_mounts(root, &mounts)
 }
 
 fn battery_energy_wh(dir: &Path) -> Option<f64> {
@@ -602,10 +767,181 @@ fn collect_gpus() -> Vec<GpuInfo> {
             device_id,
             driver,
             pci_address,
+            ..Default::default()
         });
     }
     gpus.sort_by(|a, b| a.pci_address.cmp(&b.pci_address));
     gpus
+}
+
+/// Live GPU readings from one source.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct GpuMetrics {
+    pub utilization_percent: Option<f32>,
+    pub memory_used_bytes: Option<u64>,
+    pub memory_total_bytes: Option<u64>,
+    pub temperature_c: Option<f32>,
+    pub power_w: Option<f32>,
+}
+
+impl GpuMetrics {
+    pub fn is_empty(&self) -> bool {
+        self.utilization_percent.is_none()
+            && self.memory_used_bytes.is_none()
+            && self.memory_total_bytes.is_none()
+            && self.temperature_c.is_none()
+            && self.power_w.is_none()
+    }
+}
+
+fn nvidia_number(value: &str) -> Option<f32> {
+    let value = value.trim();
+    if value.is_empty() || value.contains('[') {
+        return None;
+    }
+    value
+        .parse::<f32>()
+        .ok()
+        .filter(|number| number.is_finite())
+}
+
+/// Parse \`nvidia-smi --query-gpu=name,pci.bus_id,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw
+/// --format=csv,noheader,nounits\` into (name, normalized PCI, metrics).
+pub fn parse_nvidia_smi(text: &str) -> Vec<(String, String, GpuMetrics)> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split(',').map(str::trim).collect();
+        if fields.len() < 7 || fields[0].is_empty() || fields[1].is_empty() {
+            continue;
+        }
+        let name = fields[0].to_string();
+        let pci = normalize_pci(fields[1]);
+        let metrics = GpuMetrics {
+            utilization_percent: nvidia_number(fields[2]),
+            memory_used_bytes: nvidia_number(fields[3])
+                .map(|value| value.max(0.0) as u64 * 1024 * 1024),
+            memory_total_bytes: nvidia_number(fields[4])
+                .map(|value| value.max(0.0) as u64 * 1024 * 1024),
+            temperature_c: nvidia_number(fields[5]),
+            power_w: nvidia_number(fields[6]),
+        };
+        out.push((name, pci, metrics));
+    }
+    out
+}
+
+/// Expand a 16-digit PCI domain (\`00000000:01:00.0\`) to the sysfs form.
+pub fn normalize_pci(value: &str) -> String {
+    let value = value.trim().to_lowercase();
+    match value.split_once(':') {
+        Some((domain, rest)) if domain.len() > 4 => format!("0000:{rest}"),
+        _ => value,
+    }
+}
+
+fn read_optional_u64(path: impl AsRef<Path>) -> Option<u64> {
+    read_u64(path)
+}
+
+/// Read AMD/Intel sysfs metrics below one PCI device directory.
+pub fn read_sysfs_gpu_metrics(base: &Path) -> GpuMetrics {
+    let mut metrics = GpuMetrics {
+        utilization_percent: read_f64(base.join("gpu_busy_percent")).map(|value| value as f32),
+        memory_used_bytes: read_optional_u64(base.join("mem_info_vram_used")),
+        memory_total_bytes: read_optional_u64(base.join("mem_info_vram_total")),
+        ..Default::default()
+    };
+    if metrics.utilization_percent.is_none() {
+        metrics.utilization_percent =
+            read_f64(base.join("gt_busy_percent")).map(|value| value as f32);
+    }
+    if let Ok(entries) = fs::read_dir(base.join("hwmon")) {
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            if metrics.temperature_c.is_none() {
+                metrics.temperature_c =
+                    read_f64(dir.join("temp1_input")).map(|value| (value / 1000.0) as f32);
+            }
+            if metrics.power_w.is_none() {
+                metrics.power_w =
+                    read_f64(dir.join("power1_average")).map(|value| (value / 1_000_000.0) as f32);
+            }
+        }
+    }
+    metrics
+}
+
+fn nvidia_smi_metrics() -> Vec<(String, String, GpuMetrics)> {
+    Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=name,pci.bus_id,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| parse_nvidia_smi(&String::from_utf8_lossy(&output.stdout)))
+        .unwrap_or_default()
+}
+
+fn apply_gpu_metrics(gpu: &mut GpuInfo, metrics: GpuMetrics, source: &str) {
+    if metrics.is_empty() {
+        return;
+    }
+    gpu.utilization_percent = metrics.utilization_percent;
+    gpu.memory_used_bytes = metrics.memory_used_bytes;
+    gpu.memory_total_bytes = metrics.memory_total_bytes;
+    gpu.temperature_c = metrics.temperature_c;
+    gpu.power_w = metrics.power_w;
+    gpu.source = Some(source.to_string());
+}
+
+/// Refresh live GPU metrics. Inventory came from DRM/lspci; missing metrics
+/// stay \`None\` so every front-end can show what it actually knows.
+pub fn refresh_gpus(hardware: &mut HardwareInfo) {
+    if hardware.gpus.is_empty() {
+        return;
+    }
+    let nvidia = nvidia_smi_metrics();
+    for gpu in &mut hardware.gpus {
+        let address = gpu.pci_address.clone();
+        let matched = address.as_ref().and_then(|address| {
+            nvidia
+                .iter()
+                .find(|(_, pci, _)| pci == address)
+                .map(|(name, _, metrics)| (name.clone(), metrics.clone()))
+        });
+        if let Some((name, metrics)) = matched {
+            if gpu.name.starts_with("GPU ") {
+                gpu.name = name;
+            }
+            apply_gpu_metrics(gpu, metrics, "nvidia-smi");
+            continue;
+        }
+        let Some(address) = address else {
+            continue;
+        };
+        let base = Path::new("/sys/bus/pci/devices").join(&address);
+        let metrics = read_sysfs_gpu_metrics(&base);
+        apply_gpu_metrics(gpu, metrics, "sysfs");
+    }
+    for (name, pci, metrics) in nvidia {
+        if hardware
+            .gpus
+            .iter()
+            .any(|gpu| gpu.pci_address.as_deref() == Some(pci.as_str()))
+        {
+            continue;
+        }
+        let mut gpu = GpuInfo {
+            name,
+            pci_address: Some(pci),
+            source: Some("nvidia-smi".to_string()),
+            ..Default::default()
+        };
+        apply_gpu_metrics(&mut gpu, metrics, "nvidia-smi");
+        hardware.gpus.push(gpu);
+    }
 }
 
 pub fn collect_hardware() -> HardwareInfo {
@@ -628,6 +964,10 @@ pub fn collect_hardware() -> HardwareInfo {
 
 pub fn refresh_batteries(hardware: &mut HardwareInfo) {
     hardware.batteries = collect_batteries(Path::new("/sys/class/power_supply"));
+}
+
+pub fn refresh_block_devices(hardware: &mut HardwareInfo) {
+    hardware.block_devices = collect_block_devices(Path::new("/sys/block"));
 }
 
 fn systemctl(scope: ServiceScope, args: &[&str]) -> std::result::Result<String, String> {
@@ -1054,6 +1394,33 @@ SwapTotal:       8192000 kB
     }
 
     #[test]
+    fn partitions_mounts_and_busy_disk_flags() {
+        let root = temp_dir("partitions");
+        let usb = root.join("sdb");
+        fs::create_dir_all(usb.join("queue")).unwrap();
+        fs::create_dir_all(usb.join("sdb1")).unwrap();
+        fs::write(usb.join("size"), "2000\n").unwrap();
+        fs::write(usb.join("queue/rotational"), "1\n").unwrap();
+        fs::write(usb.join("removable"), "1\n").unwrap();
+        fs::write(usb.join("sdb1/partition"), "1\n").unwrap();
+        fs::write(usb.join("sdb1/size"), "100\n").unwrap();
+        let mounts = parse_mounts(
+            "/dev/sdb1 /media/USB\\040disk vfat rw 0 0\n/dev/nvme0n1p1 /boot vfat rw 0 0\n",
+        );
+        let devices = collect_block_devices_with_mounts(&root, &mounts);
+        assert_eq!(devices.len(), 2);
+        let disk = devices.iter().find(|d| d.path == "/dev/sdb").unwrap();
+        let part = devices.iter().find(|d| d.path == "/dev/sdb1").unwrap();
+        assert_eq!(part.parent.as_deref(), Some("sdb"));
+        assert_eq!(part.mountpoints, vec!["/media/USB disk"]);
+        assert_eq!(part.fstype.as_deref(), Some("vfat"));
+        assert!(disk.children_mounted);
+        assert!(!part.children_mounted);
+        assert!(!disk.is_system);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn systemctl_parsing() {
         let text = r#"
   accounts-daemon.service     loaded active running Accounts Service
@@ -1112,6 +1479,42 @@ SwapTotal:       8192000 kB
         assert!(sysctl_read_at(&root, "../etc/passwd").is_err());
         assert!(sysctl_read_at(&root, "..").is_err());
         assert!(sysctl_write_at(&root, "vm.swappiness", "10\n20").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn nvidia_smi_parsing_and_pci_normalization() {
+        let text = "NVIDIA GeForce RTX 4060 Laptop GPU, 00000000:01:00.0, 12, 1234, 8188, 44.95, 20.50\n\
+                    NVIDIA GeForce RTX 4090, 00000000:02:00.0, [N/A], [N/A], 24564, [N/A], [N/A]";
+        let parsed = parse_nvidia_smi(text);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].0, "NVIDIA GeForce RTX 4060 Laptop GPU");
+        assert_eq!(parsed[0].1, "0000:01:00.0");
+        assert_eq!(parsed[0].2.utilization_percent, Some(12.0));
+        assert_eq!(parsed[0].2.memory_used_bytes, Some(1234 * 1024 * 1024));
+        assert_eq!(parsed[0].2.memory_total_bytes, Some(8188 * 1024 * 1024));
+        assert_eq!(parsed[0].2.temperature_c, Some(44.95));
+        assert_eq!(parsed[0].2.power_w, Some(20.5));
+        assert!(parsed[1].2.utilization_percent.is_none());
+        assert_eq!(normalize_pci("00000000:01:00.0"), "0000:01:00.0");
+        assert_eq!(normalize_pci("0000:01:00.0"), "0000:01:00.0");
+    }
+
+    #[test]
+    fn sysfs_gpu_metrics() {
+        let root = temp_dir("gpu");
+        std::fs::write(root.join("gpu_busy_percent"), "42\n").unwrap();
+        std::fs::write(root.join("mem_info_vram_used"), "2147483648\n").unwrap();
+        std::fs::write(root.join("mem_info_vram_total"), "8589934592\n").unwrap();
+        fs::create_dir_all(root.join("hwmon/hwmon0")).unwrap();
+        std::fs::write(root.join("hwmon/hwmon0/temp1_input"), "55000\n").unwrap();
+        std::fs::write(root.join("hwmon/hwmon0/power1_average"), "20000000\n").unwrap();
+        let metrics = read_sysfs_gpu_metrics(&root);
+        assert_eq!(metrics.utilization_percent, Some(42.0));
+        assert_eq!(metrics.memory_used_bytes, Some(2 * 1024 * 1024 * 1024));
+        assert_eq!(metrics.memory_total_bytes, Some(8 * 1024 * 1024 * 1024));
+        assert_eq!(metrics.temperature_c, Some(55.0));
+        assert_eq!(metrics.power_w, Some(20.0));
         let _ = fs::remove_dir_all(&root);
     }
 

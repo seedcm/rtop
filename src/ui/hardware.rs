@@ -119,6 +119,30 @@ fn gpu_card(frame: &mut Frame, area: Rect, hardware: &HardwareInfo, app: &App, t
                 theme.muted_style(),
             )));
         }
+        let mut metric_spans = Vec::new();
+        if let Some(usage) = gpu.utilization_percent {
+            metric_spans.push(Span::styled(
+                format!("{usage:.0}%"),
+                Style::new().fg(theme.level(usage)),
+            ));
+            metric_spans.push(Span::raw("  "));
+        }
+        if let (Some(used), Some(total)) = (gpu.memory_used_bytes, gpu.memory_total_bytes) {
+            metric_spans.push(Span::styled(
+                format!("{} / {}", util::human_bytes(used), util::human_bytes(total)),
+                theme.muted_style(),
+            ));
+            metric_spans.push(Span::raw("  "));
+        }
+        if let Some(temp) = gpu.temperature_c {
+            metric_spans.push(Span::styled(
+                format!("{temp:.0}°C"),
+                Style::new().fg(theme.temperature(temp)),
+            ));
+        }
+        if !metric_spans.is_empty() {
+            lines.push(Line::from(metric_spans));
+        }
         lines.push(Line::from(""));
     }
     if lines.is_empty() {
@@ -198,22 +222,26 @@ fn block_table(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
         .enumerate()
     {
         let selected = start + index == app.selected;
-        rows.push(block_row(device, selected, theme));
+        rows.push(block_row(device, selected, lang, theme));
     }
     let widths = [
-        Constraint::Length(12),
+        Constraint::Length(16),
         Constraint::Length(10),
-        Constraint::Min(16),
-        Constraint::Length(9),
+        Constraint::Min(14),
+        Constraint::Length(16),
+        Constraint::Length(10),
         Constraint::Length(8),
+        Constraint::Length(9),
     ];
     let header = header_row(
         vec![
             tr(lang, "设备", "Device"),
             tr(lang, "容量", "Size"),
             tr(lang, "型号", "Model"),
+            tr(lang, "挂载", "Mount"),
             tr(lang, "类型", "Type"),
-            tr(lang, "介质", "Media"),
+            tr(lang, "文件系统", "FS"),
+            tr(lang, "属性", "Flags"),
         ],
         theme,
     );
@@ -248,21 +276,43 @@ fn block_table(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     }
 }
 
-fn block_row(device: &BlockDevice, selected: bool, theme: &Theme) -> Row<'static> {
+fn block_row(
+    device: &BlockDevice,
+    selected: bool,
+    lang: crate::i18n::Lang,
+    theme: &Theme,
+) -> Row<'static> {
     let media = match device.rotational {
         Some(true) => "HDD",
         Some(false) => "SSD",
         None => "—",
     };
+    let mut flags = Vec::new();
+    if device.is_system {
+        flags.push(tr(lang, "系统", "SYS"));
+    }
+    if device.removable {
+        flags.push(tr(lang, "可移动", "USB"));
+    }
+    if flags.is_empty() {
+        flags.push(media);
+    }
+    let mount = if device.mountpoints.is_empty() {
+        "—".to_string()
+    } else {
+        device.mountpoints.join(", ")
+    };
     Row::new(vec![
-        Cell::from(device.name.clone()),
+        Cell::from(device.path.clone()),
         Cell::from(util::human_bytes(device.size_bytes)),
         Cell::from(util::truncate_width(
             device.model.as_deref().unwrap_or("—"),
             32,
         )),
+        Cell::from(util::truncate_width(&mount, 18)),
         Cell::from(device.kind.clone()),
-        Cell::from(media),
+        Cell::from(device.fstype.clone().unwrap_or_else(|| "—".into())),
+        Cell::from(util::truncate_width(flags.join(" "), 9)),
     ])
     .style(if selected {
         theme.selected_style()

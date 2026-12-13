@@ -372,11 +372,33 @@ pub fn render_text(snapshot: &Snapshot, options: &ReportOptions) -> String {
                 );
             }
             for gpu in &hardware.gpus {
+                let mut metrics = Vec::new();
+                if let Some(usage) = gpu.utilization_percent {
+                    metrics.push(format!("{usage:.0}%"));
+                }
+                if let (Some(used), Some(total)) = (gpu.memory_used_bytes, gpu.memory_total_bytes) {
+                    metrics.push(format!(
+                        "{}/{}",
+                        util::human_bytes(used),
+                        util::human_bytes(total)
+                    ));
+                }
+                if let Some(temp) = gpu.temperature_c {
+                    metrics.push(format!("{temp:.0} °C"));
+                }
+                if let Some(power) = gpu.power_w {
+                    metrics.push(format!("{power:.0} W"));
+                }
                 let _ = writeln!(
                     out,
-                    "  {:<10} {} {}",
+                    "  {:<10} {} {} {}",
                     "GPU",
-                    util::truncate_width(&gpu.name, 70),
+                    util::truncate_width(&gpu.name, 60),
+                    if metrics.is_empty() {
+                        String::new()
+                    } else {
+                        format!("· {}", metrics.join(" · "))
+                    },
                     gpu.driver
                         .as_ref()
                         .map(|driver| format!("[{driver}]"))
@@ -749,7 +771,30 @@ pub fn render_markdown(snapshot: &Snapshot, options: &ReportOptions) -> String {
                 let _ = writeln!(out, "- BIOS: {}", util::md_cell(bios));
             }
             for gpu in &hardware.gpus {
-                let _ = writeln!(out, "- GPU: {}", util::md_cell(&gpu.name));
+                let mut metrics = Vec::new();
+                if let Some(usage) = gpu.utilization_percent {
+                    metrics.push(format!("{usage:.0}%"));
+                }
+                if let (Some(used), Some(total)) = (gpu.memory_used_bytes, gpu.memory_total_bytes) {
+                    metrics.push(format!(
+                        "{}/{}",
+                        util::human_bytes(used),
+                        util::human_bytes(total)
+                    ));
+                }
+                if let Some(temp) = gpu.temperature_c {
+                    metrics.push(format!("{temp:.0} °C"));
+                }
+                let _ = writeln!(
+                    out,
+                    "- GPU: {}{}",
+                    util::md_cell(&gpu.name),
+                    if metrics.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · {}", metrics.join(" · "))
+                    }
+                );
             }
             for battery in &hardware.batteries {
                 let _ = writeln!(
