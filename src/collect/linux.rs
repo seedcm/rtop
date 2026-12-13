@@ -837,6 +837,7 @@ fn nvidia_number(value: &str) -> Option<f32> {
 
 /// Parse \`nvidia-smi --query-gpu=name,pci.bus_id,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw
 /// --format=csv,noheader,nounits\` into (name, normalized PCI, metrics).
+#[allow(dead_code)]
 pub fn parse_nvidia_smi(text: &str) -> Vec<(String, String, GpuMetrics)> {
     let mut out = Vec::new();
     for line in text.lines() {
@@ -901,17 +902,28 @@ pub fn read_sysfs_gpu_metrics(base: &Path) -> GpuMetrics {
     metrics
 }
 
-fn nvidia_smi_metrics() -> Vec<(String, String, GpuMetrics)> {
-    Command::new("nvidia-smi")
-        .args([
-            "--query-gpu=name,pci.bus_id,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| parse_nvidia_smi(&String::from_utf8_lossy(&output.stdout)))
-        .unwrap_or_default()
+fn nvml_metrics(hardware: &HardwareInfo) -> Vec<(String, String, GpuMetrics)> {
+    let addresses: Vec<String> = hardware
+        .gpus
+        .iter()
+        .filter_map(|gpu| gpu.pci_address.clone())
+        .collect();
+    crate::nvml::collect(&addresses)
+        .into_iter()
+        .map(|gpu| {
+            (
+                gpu.name,
+                gpu.pci,
+                GpuMetrics {
+                    utilization_percent: gpu.utilization_percent,
+                    memory_used_bytes: gpu.memory_used_bytes,
+                    memory_total_bytes: gpu.memory_total_bytes,
+                    temperature_c: gpu.temperature_c,
+                    power_w: gpu.power_w,
+                },
+            )
+        })
+        .collect()
 }
 
 fn apply_gpu_metrics(gpu: &mut GpuInfo, metrics: GpuMetrics, source: &str) {
@@ -932,7 +944,7 @@ pub fn refresh_gpus(hardware: &mut HardwareInfo) {
     if hardware.gpus.is_empty() {
         return;
     }
-    let nvidia = nvidia_smi_metrics();
+    let nvidia = nvml_metrics(hardware);
     for gpu in &mut hardware.gpus {
         let address = gpu.pci_address.clone();
         let matched = address.as_ref().and_then(|address| {
@@ -945,7 +957,7 @@ pub fn refresh_gpus(hardware: &mut HardwareInfo) {
             if gpu.name.starts_with("GPU ") {
                 gpu.name = name;
             }
-            apply_gpu_metrics(gpu, metrics, "nvidia-smi");
+            apply_gpu_metrics(gpu, metrics, "nvml");
             continue;
         }
         let Some(address) = address else {
@@ -966,10 +978,10 @@ pub fn refresh_gpus(hardware: &mut HardwareInfo) {
         let mut gpu = GpuInfo {
             name,
             pci_address: Some(pci),
-            source: Some("nvidia-smi".to_string()),
+            source: Some("nvml".to_string()),
             ..Default::default()
         };
-        apply_gpu_metrics(&mut gpu, metrics, "nvidia-smi");
+        apply_gpu_metrics(&mut gpu, metrics, "nvml");
         hardware.gpus.push(gpu);
     }
 }

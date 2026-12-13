@@ -32,6 +32,7 @@ pub mod memory_view;
 pub mod model;
 pub mod netdiag;
 pub mod netops;
+pub mod nvml;
 pub mod partops;
 pub mod privilege;
 pub mod report;

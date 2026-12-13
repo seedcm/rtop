@@ -555,7 +555,7 @@ pub struct GpuInfo {
     pub device_id: Option<String>,
     pub driver: Option<String>,
     pub pci_address: Option<String>,
-    /// Live metrics (Linux: nvidia-smi or sysfs; missing when unavailable).
+    /// Live metrics (Linux: NVML or sysfs; missing when unavailable).
     pub utilization_percent: Option<f32>,
     pub memory_used_bytes: Option<u64>,
     pub memory_total_bytes: Option<u64>,

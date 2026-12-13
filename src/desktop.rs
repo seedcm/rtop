@@ -473,9 +473,12 @@ fn apply_runtime_rules(config: &Config) {
     if !hyprland_available() {
         return;
     }
-    let _ = Command::new("hyprctl")
-        .args(["eval", &window_rules_lua(config)])
-        .output();
+    let script = format!("eval {}", window_rules_lua(config));
+    if crate::hypr::request(&script).is_none() {
+        let _ = Command::new("hyprctl")
+            .args(["eval", &window_rules_lua(config)])
+            .output();
+    }
 }
 
 pub fn spawn_popup(config: &Config, section: Option<Section>, lang: Lang) -> Result<u32> {
@@ -546,6 +549,12 @@ pub fn close_window(app_id: &str) -> Result<bool> {
     let Some(client) = hyprland_window(app_id)? else {
         return Ok(false);
     };
+    let native = format!("dispatch closewindow address:{}", client.address);
+    if let Some(reply) = crate::hypr::request(&native)
+        && !reply.trim().starts_with("error")
+    {
+        return Ok(true);
+    }
     // Hyprland 0.57+ parses dispatch arguments as Lua. Older releases use the
     // legacy "closewindow address:..." form, so try the modern call first.
     let lua = format!(
@@ -876,6 +885,9 @@ pub fn strip_lua_require(text: &str) -> String {
 }
 
 fn run_hyprctl(args: &[&str]) -> Result<String> {
+    if let Some(reply) = crate::hypr::request(&args.join(" ")) {
+        return Ok(reply.trim().to_string());
+    }
     let output = Command::new("hyprctl")
         .args(args)
         .output()
