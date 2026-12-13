@@ -615,11 +615,22 @@ pub fn input(frame: &mut Frame, app: &App) {
             Span::styled(app.input.display_with_cursor(), theme.text_style()),
         ]),
         Line::from(Span::styled(
-            tr(
-                app.lang,
-                " 输入路径后按 Enter；确认框中再次确认才会执行",
-                " Enter a path, then confirm in the confirmation dialog",
-            ),
+            if matches!(
+                app.input_purpose,
+                Some(crate::app::InputPurpose::SaveRecords { .. })
+            ) {
+                tr(
+                    app.lang,
+                    " 编辑保存路径后按 Enter；默认已填充应用数据目录",
+                    " Edit the save path and press Enter; the app data directory is prefilled",
+                )
+            } else {
+                tr(
+                    app.lang,
+                    " 输入路径后按 Enter；确认框中再次确认才会执行",
+                    " Enter a path, then confirm in the confirmation dialog",
+                )
+            },
             theme.muted_style(),
         )),
     ];
