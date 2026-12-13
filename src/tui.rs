@@ -30,6 +30,8 @@ pub struct TuiOptions {
     pub lang: Lang,
     /// Pin this panel to a captured focus process.
     pub locked: Option<LockedFocus>,
+    /// Register this process in the cross-instance manager.
+    pub instance_kind: crate::instances::InstanceKind,
 }
 
 pub fn run(mut config: Config, options: TuiOptions) -> Result<()> {
@@ -50,8 +52,37 @@ pub fn run(mut config: Config, options: TuiOptions) -> Result<()> {
     if let Some(section) = options.section {
         app.set_section(section);
     }
+    let instance_target = options
+        .locked
+        .as_ref()
+        .map(|locked| (locked.pid, locked.app.clone(), locked.title.clone()));
+    let instance_kind = options.instance_kind;
     if let Some(locked) = options.locked {
         app.lock_focus(locked);
+    }
+    if let Some((pid, app_name, title)) = instance_target {
+        let label = if title.is_empty() {
+            app_name.clone()
+        } else {
+            title.clone()
+        };
+        if let Some(guard) = crate::instances::InstanceGuard::register(
+            instance_kind,
+            Some(pid),
+            app_name,
+            title,
+            format!("rtop · {label} [{pid}]"),
+        ) {
+            app.attach_instance(guard);
+        }
+    } else if let Some(guard) = crate::instances::InstanceGuard::register(
+        instance_kind,
+        None,
+        String::new(),
+        String::new(),
+        "rtop".to_string(),
+    ) {
+        app.attach_instance(guard);
     }
     app.enable_desktop();
 

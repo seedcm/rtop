@@ -42,6 +42,7 @@ pub enum Mode {
     Text,
     Input,
     Memory,
+    Instances,
 }
 
 /// Severity of a footer toast.
@@ -281,6 +282,10 @@ pub enum PendingKind {
         args: Vec<String>,
         description: String,
     },
+    CloseInstance {
+        pid: u32,
+        label: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -410,6 +415,10 @@ pub struct App {
     pub collecting: bool,
     pub memory: Option<MemoryState>,
     pub network_details: Option<netops::NetworkDetails>,
+    pub instance: Option<crate::instances::InstanceGuard>,
+    pub instances: Vec<crate::instances::InstanceRecord>,
+    pub instance_selected: usize,
+    pub instances_loaded: Instant,
     /// Keep asking the background sampler for fresh data after a root action.
     pub refresh_burst_until: Option<Instant>,
 }
@@ -484,6 +493,10 @@ impl App {
             collecting: false,
             memory: None,
             network_details: None,
+            instance: None,
+            instances: Vec::new(),
+            instance_selected: 0,
+            instances_loaded: Instant::now(),
             refresh_burst_until: None,
         };
         app.rebuild_views();
@@ -1995,6 +2008,22 @@ impl App {
                 ));
                 (tr(lang, "确认格式化", "Confirm format").to_string(), body)
             }
+            PendingKind::CloseInstance { pid, label } => (
+                tr(lang, "确认关闭 rtop 实例", "Close rtop instance").to_string(),
+                format!(
+                    "{} PID {pid} · {label}\n\n{}",
+                    tr(
+                        lang,
+                        "将结束该实例及其窗口",
+                        "This terminates the instance and its window"
+                    ),
+                    tr(
+                        lang,
+                        "未保存的修改表/内存编辑状态会丢失。",
+                        "Unsaved memory/table state will be lost."
+                    )
+                ),
+            ),
             PendingKind::RootRtop { args, description } => (
                 tr(lang, "确认执行 root 操作", "Confirm root operation").to_string(),
                 format!(
@@ -2106,6 +2135,12 @@ impl App {
                     )
                 })
             }
+            PendingKind::CloseInstance { pid, .. } => crate::instances::close(*pid).map(|_| {
+                ActionMessage::new(
+                    "已请求关闭该 rtop 实例。",
+                    "Requested that the rtop instance exit.",
+                )
+            }),
             PendingKind::RootRtop { args, .. } => {
                 self.after_root_action();
                 desktop::spawn_root_rtop_command(&self.config, lang, args).map(|_| {
@@ -2291,13 +2326,153 @@ impl App {
         ));
     }
 
-    pub fn toggle_pause(&mut self) {
-        self.paused = !self.paused;
+    pub fn set_paused(&mut self, paused: bool) {
+        if self.paused == paused {
+            return;
+        }
+        self.paused = paused;
+        if let Some(instance) = self.instance.as_mut() {
+            instance.set_paused(paused);
+        }
         self.toast_info(if self.paused {
             tr(self.lang, "已暂停刷新", "Refreshing paused")
         } else {
             tr(self.lang, "已恢复刷新", "Refreshing resumed")
         });
+    }
+
+    pub fn toggle_pause(&mut self) {
+        self.set_paused(!self.paused);
+    }
+
+    pub fn attach_instance(&mut self, instance: crate::instances::InstanceGuard) {
+        self.instance = Some(instance);
+    }
+
+    pub fn open_instances(&mut self) {
+        self.refresh_instances();
+        self.instance_selected = self
+            .instances
+            .iter()
+            .position(|record| record.pid == std::process::id())
+            .unwrap_or(0);
+        self.mode = Mode::Instances;
+        self.instances_loaded = Instant::now();
+    }
+
+    pub fn refresh_instances(&mut self) {
+        let selected = self
+            .instances
+            .get(self.instance_selected)
+            .map(|record| record.pid);
+        self.instances = crate::instances::scan();
+        if let Some(pid) = selected
+            && let Some(index) = self.instances.iter().position(|record| record.pid == pid)
+        {
+            self.instance_selected = index;
+        }
+        self.instance_selected = self
+            .instance_selected
+            .min(self.instances.len().saturating_sub(1));
+        self.instances_loaded = Instant::now();
+    }
+
+    fn instance_selected_record(&self) -> Option<&crate::instances::InstanceRecord> {
+        self.instances.get(self.instance_selected)
+    }
+
+    fn handle_instances_key(&mut self, key: KeyEvent) -> bool {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('o') | KeyCode::Char('q') => {
+                self.mode = Mode::Normal;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.instance_selected = self.instance_selected.saturating_sub(1);
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if !self.instances.is_empty() {
+                    self.instance_selected =
+                        (self.instance_selected + 1).min(self.instances.len() - 1);
+                }
+            }
+            KeyCode::Char('g') => self.instance_selected = 0,
+            KeyCode::Char('G') => {
+                self.instance_selected = self.instances.len().saturating_sub(1);
+            }
+            KeyCode::Char('r') => self.refresh_instances(),
+            KeyCode::Char('p') => {
+                let Some(record) = self.instance_selected_record().cloned() else {
+                    return false;
+                };
+                if record.pid == std::process::id() {
+                    self.set_paused(!self.paused);
+                } else if record.paused {
+                    match crate::instances::resume(record.pid) {
+                        Ok(()) => self.toast_info(tr(self.lang, "已请求恢复", "Resume requested")),
+                        Err(error) => self.toast_error(error.to_string()),
+                    }
+                } else {
+                    match crate::instances::pause(record.pid) {
+                        Ok(()) => self.toast_info(tr(self.lang, "已请求暂停", "Pause requested")),
+                        Err(error) => self.toast_error(error.to_string()),
+                    }
+                }
+                self.refresh_instances();
+            }
+            KeyCode::Char('m') => {
+                let Some(record) = self.instance_selected_record().cloned() else {
+                    return false;
+                };
+                match crate::instances::toggle_minimized(&record) {
+                    Ok(updated) => {
+                        self.toast_info(if updated.minimized {
+                            tr(self.lang, "已最小化", "Minimized")
+                        } else {
+                            tr(self.lang, "已恢复窗口", "Window restored")
+                        });
+                        self.refresh_instances();
+                    }
+                    Err(error) => self.toast_error(format!(
+                        "{}: {error}",
+                        tr(self.lang, "窗口操作失败", "Window operation failed")
+                    )),
+                }
+            }
+            KeyCode::Char('x') => {
+                let Some(record) = self.instance_selected_record().cloned() else {
+                    return false;
+                };
+                if record.pid == std::process::id() {
+                    self.toast_warn(tr(
+                        self.lang,
+                        "当前实例请按 q 退出，不能从自身管理器关闭",
+                        "Press q to exit the current instance; it cannot close itself here",
+                    ));
+                } else {
+                    self.request_action(PendingKind::CloseInstance {
+                        pid: record.pid,
+                        label: record.target_label(),
+                    });
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    fn handle_instance_command(&mut self) {
+        let Some(command) = self
+            .instance
+            .as_ref()
+            .and_then(|instance| instance.take_command())
+        else {
+            return;
+        };
+        match command {
+            crate::instances::InstanceCommand::Pause => self.set_paused(true),
+            crate::instances::InstanceCommand::Resume => self.set_paused(false),
+            crate::instances::InstanceCommand::Close => self.should_quit = true,
+        }
     }
 
     pub fn save_config(&mut self) {
@@ -2817,6 +2992,12 @@ impl App {
     }
 
     pub fn tick(&mut self) {
+        self.handle_instance_command();
+        if self.mode == Mode::Instances
+            && self.instances_loaded.elapsed() >= Duration::from_millis(500)
+        {
+            self.refresh_instances();
+        }
         if let Some(memory) = self.memory.as_mut() {
             memory.tick();
             if memory.setup_requested {
@@ -2894,6 +3075,7 @@ impl App {
             return self.should_quit;
         }
         match self.mode {
+            Mode::Instances => return self.handle_instances_key(key),
             Mode::Help => {
                 match key.code {
                     KeyCode::Char('j') | KeyCode::Down => self.help_scroll += 1,
@@ -3160,6 +3342,7 @@ impl App {
             KeyCode::Char('v') => self.toggle_sort_direction(),
             KeyCode::Char('x') => self.open_action_menu(),
             KeyCode::Char('m') => self.open_memory(),
+            KeyCode::Char('o') => self.open_instances(),
             KeyCode::Char('e') => self.open_export(),
             KeyCode::Char('w') => {
                 let pid = match self.section {
