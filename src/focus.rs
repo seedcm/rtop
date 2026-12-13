@@ -11,6 +11,80 @@ use std::process::Command;
 
 use crate::model::FocusInfo;
 
+/// The terminal emulator process hosting this rtop instance. The compositor
+/// reports it as the focused window while the user is inside the TUI, which
+/// must not replace an explicitly selected watch target.
+#[cfg(target_os = "linux")]
+pub fn terminal_ancestor() -> Option<u32> {
+    if let Some(pid) = tmux_client_terminal() {
+        return Some(pid);
+    }
+    terminal_from(std::process::id())
+}
+
+#[cfg(target_os = "linux")]
+fn tmux_client_terminal() -> Option<u32> {
+    std::env::var_os("TMUX")?;
+    let output = Command::new("tmux")
+        .args(["display-message", "-p", "#{client_pid}"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let client = String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u32>()
+        .ok()?;
+    terminal_from(client)
+}
+
+#[cfg(target_os = "linux")]
+fn terminal_from(start: u32) -> Option<u32> {
+    const TERMINALS: &[&str] = &[
+        "foot",
+        "kitty",
+        "alacritty",
+        "ghostty",
+        "wezterm",
+        "xterm",
+        "konsole",
+        "gnome-terminal",
+        "terminal",
+        "tilix",
+        "terminator",
+        "urxvt",
+        "st",
+        "tabby",
+        "code",
+    ];
+    let mut pid = start;
+    for _ in 0..10 {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        let after = stat.rsplit_once(')')?.1;
+        let mut fields = after.split_whitespace();
+        let _state = fields.next()?;
+        let ppid = fields.next()?.parse::<u32>().ok()?;
+        if ppid <= 1 {
+            break;
+        }
+        let comm = std::fs::read_to_string(format!("/proc/{ppid}/comm"))
+            .ok()?
+            .trim()
+            .to_lowercase();
+        if TERMINALS.iter().any(|terminal| comm.contains(terminal)) {
+            return Some(ppid);
+        }
+        pid = ppid;
+    }
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn terminal_ancestor() -> Option<u32> {
+    None
+}
+
 /// Detect the focused window, if the environment supports it.
 pub fn detect() -> Option<FocusInfo> {
     if let Ok(value) = std::env::var("RTOP_FOCUS_PID")
