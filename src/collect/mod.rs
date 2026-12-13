@@ -199,6 +199,7 @@ impl Collector {
         snap.networks = self.network_info();
         if options.processes {
             snap.processes = self.process_info(options);
+            snap.windows = platform::window_map();
         }
         let sensors_fresh = self
             .sensor_cache

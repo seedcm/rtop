@@ -1,5 +1,7 @@
 //! Data model shared by collectors, TUI, CLI and HTTP API.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::Lang;
@@ -120,6 +122,9 @@ pub struct Snapshot {
     pub services: Vec<ServiceInfo>,
     pub hardware: HardwareInfo,
     pub focus: Option<FocusInfo>,
+    /// Best-effort PID -> visible application/window mapping.
+    #[serde(default)]
+    pub windows: HashMap<u32, WindowInfo>,
     pub capabilities: Capabilities,
     pub warnings: Vec<String>,
 }
@@ -598,6 +603,37 @@ pub struct BlockDevice {
     pub is_system: bool,
     /// A partition on this whole disk is currently mounted.
     pub children_mounted: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WindowInfo {
+    pub app: String,
+    pub class: String,
+    pub title: String,
+}
+
+impl WindowInfo {
+    pub fn label(&self) -> String {
+        let app = if !self.app.is_empty() {
+            &self.app
+        } else {
+            &self.class
+        };
+        if self.title.is_empty() {
+            app.clone()
+        } else if app.is_empty() {
+            self.title.clone()
+        } else {
+            format!("{app} · {}", self.title)
+        }
+    }
+
+    pub fn matches(&self, needle: &str) -> bool {
+        needle.is_empty()
+            || self.app.to_lowercase().contains(needle)
+            || self.class.to_lowercase().contains(needle)
+            || self.title.to_lowercase().contains(needle)
+    }
 }
 
 /// Best-effort description of the focused GUI window.

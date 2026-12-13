@@ -763,6 +763,7 @@ impl App {
             family
         });
         let filter = self.process_filter.to_lowercase();
+        let windows = &self.snapshot.windows;
         let mut processes: Vec<ProcessInfo> = self
             .snapshot
             .processes
@@ -772,7 +773,13 @@ impl App {
                     .as_ref()
                     .is_none_or(|family| family.contains(&process.pid))
             })
-            .filter(|process| locked_pid == Some(process.pid) || process.matches(&filter))
+            .filter(|process| {
+                locked_pid == Some(process.pid)
+                    || process.matches(&filter)
+                    || windows
+                        .get(&process.pid)
+                        .is_some_and(|window| window.matches(&filter))
+            })
             .cloned()
             .collect();
         util::sort_processes(&mut processes, self.sort, self.sort_desc);
@@ -4431,6 +4438,27 @@ mod tests {
         let target = app.watch_popup_target().unwrap();
         assert_eq!(target.0, 3);
         assert_eq!(target.1, "gamma");
+    }
+
+    #[test]
+    fn process_filter_matches_window_title_and_class() {
+        let mut app = App::demo(fixture(), Lang::Zh);
+        app.set_section(Section::Processes);
+        app.snapshot.windows.insert(
+            2,
+            crate::model::WindowInfo {
+                app: "Firefox".into(),
+                class: "Firefox".into(),
+                title: "只有窗口标题才有的关键字".into(),
+            },
+        );
+        app.process_filter = "窗口标题才有".into();
+        app.rebuild_views();
+        assert!(app.process_view.iter().any(|process| process.pid == 2));
+        assert!(!app.process_view.iter().any(|process| process.pid == 1));
+        app.process_filter = "firefox".into();
+        app.rebuild_views();
+        assert!(app.process_view.iter().any(|process| process.pid == 2));
     }
 
     #[test]

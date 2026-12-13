@@ -1040,6 +1040,26 @@ fn parse_pci_uevent(text: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// Best-effort Hyprland window mapping for the process table. Empty when no
+/// compositor socket is available; callers simply show no window column value.
+pub fn window_map() -> HashMap<u32, crate::model::WindowInfo> {
+    let mut map: HashMap<u32, crate::model::WindowInfo> = HashMap::new();
+    for window in crate::instances::clients() {
+        if window.pid == 0 {
+            continue;
+        }
+        let entry = map.entry(window.pid).or_default();
+        if entry.class.is_empty() {
+            entry.class = window.class.clone();
+            entry.app = window.class;
+        }
+        if entry.title.is_empty() || window.title.len() > entry.title.len() {
+            entry.title = window.title;
+        }
+    }
+    map
+}
+
 /// Best-effort list of TCP/UDP sockets owned by a process. Reads the process'
 /// fd table for socket inodes, then filters its network namespace's tables.
 pub fn process_connections(pid: u32) -> Vec<crate::model::ProcessConnection> {

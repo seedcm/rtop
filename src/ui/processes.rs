@@ -117,6 +117,8 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         &mut app.scroll,
     );
 
+    let show_window = area.width >= 90;
+    let windows = &app.snapshot.windows;
     let mut rows: Vec<Row> = Vec::new();
     let main_pid = app.locked.as_ref().map(|locked| locked.pid);
     for (index, process) in app.process_view[start..end].iter().enumerate() {
@@ -134,42 +136,43 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         };
         let cpu_style = Style::new().fg(theme.level(process.cpu_percent));
         let mem = process.mem_percent(app.snapshot.total_memory());
-        rows.push(
-            Row::new(vec![
-                Cell::from(process.pid.to_string()),
-                Cell::from(util::truncate_width(
-                    process.user.as_deref().unwrap_or("—"),
-                    10,
-                )),
-                Cell::from(process.nice.map(util::signed).unwrap_or_else(|| "-".into())),
-                Cell::from(process.status_letter()),
-                Cell::from(if is_watched {
-                    Span::styled("◉", theme.watched_style())
-                } else {
-                    Span::raw(" ")
-                }),
-                Cell::from(Span::styled(
-                    format!("{:.1}", process.cpu_percent),
-                    cpu_style,
-                )),
-                Cell::from(Span::styled(
-                    format!("{mem:.1}"),
-                    Style::new().fg(theme.level(mem)),
-                )),
-                Cell::from(util::human_bytes(process.memory_bytes)),
-                Cell::from(util::process_time(process.run_time_secs)),
-                Cell::from(format!(
-                    "{}{}{}",
-                    if is_main { "★ " } else { "" },
-                    if is_watched { "◉ " } else { "" },
-                    process.command_line()
-                )),
-            ])
-            .style(style),
-        );
+        let mut cells = vec![
+            Cell::from(process.pid.to_string()),
+            Cell::from(util::truncate_width(
+                process.user.as_deref().unwrap_or("—"),
+                10,
+            )),
+            Cell::from(process.nice.map(util::signed).unwrap_or_else(|| "-".into())),
+            Cell::from(process.status_letter()),
+            Cell::from(if is_watched {
+                Span::styled("◉", theme.watched_style())
+            } else {
+                Span::raw(" ")
+            }),
+            Cell::from(Span::styled(
+                format!("{:.1}", process.cpu_percent),
+                cpu_style,
+            )),
+            Cell::from(Span::styled(
+                format!("{mem:.1}"),
+                Style::new().fg(theme.level(mem)),
+            )),
+            Cell::from(util::human_bytes(process.memory_bytes)),
+            Cell::from(util::process_time(process.run_time_secs)),
+        ];
+        if show_window {
+            cells.push(Cell::from(window_cell(process.pid, windows)));
+        }
+        cells.push(Cell::from(format!(
+            "{}{}{}",
+            if is_main { "★ " } else { "" },
+            if is_watched { "◉ " } else { "" },
+            process.command_line()
+        )));
+        rows.push(Row::new(cells).style(style));
     }
 
-    let widths = [
+    let mut widths = vec![
         Constraint::Length(7),
         Constraint::Length(10),
         Constraint::Length(4),
@@ -179,23 +182,25 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         Constraint::Length(6),
         Constraint::Length(9),
         Constraint::Length(8),
-        Constraint::Min(10),
     ];
-    let header = header_row(
-        vec![
-            "PID",
-            tr(lang, "用户", "USER"),
-            "NI",
-            "S",
-            "W",
-            "CPU%",
-            "MEM%",
-            "RSS",
-            "TIME+",
-            tr(lang, "命令", "COMMAND"),
-        ],
-        &theme,
-    );
+    let mut headers = vec![
+        "PID",
+        tr(lang, "用户", "USER"),
+        "NI",
+        "S",
+        "W",
+        "CPU%",
+        "MEM%",
+        "RSS",
+        "TIME+",
+    ];
+    if show_window {
+        widths.push(Constraint::Length(18));
+        headers.push(tr(lang, "应用/窗口", "APP/WINDOW"));
+    }
+    widths.push(Constraint::Min(10));
+    headers.push(tr(lang, "命令", "COMMAND"));
+    let header = header_row(headers, &theme);
     let watch_note = app
         .watched_pid
         .map(|pid| format!(" · {} {pid}", tr(lang, "监视", "watch")))
@@ -266,6 +271,25 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     }
 }
 
+fn window_cell(
+    pid: u32,
+    windows: &std::collections::HashMap<u32, crate::model::WindowInfo>,
+) -> String {
+    windows
+        .get(&pid)
+        .map(|window| {
+            let label = if window.class.is_empty() {
+                window.title.clone()
+            } else if window.title.is_empty() {
+                window.class.clone()
+            } else {
+                format!("{} · {}", window.class, window.title)
+            };
+            util::truncate_width(&label, 22)
+        })
+        .unwrap_or_else(|| "—".into())
+}
+
 fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
     let theme = Theme::new(app.dark);
     let lang = app.lang;
@@ -308,6 +332,18 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
         ),
         theme.muted_style(),
     )));
+    if let Some(window) = app.snapshot.windows.get(&process.pid) {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{} ", tr(lang, "应用/窗口", "app/window")),
+                theme.muted_style(),
+            ),
+            Span::styled(
+                util::truncate_width(&window.label(), width),
+                theme.text_style(),
+            ),
+        ]));
+    }
     lines.push(Line::from(vec![
         Span::styled("CPU ", theme.muted_style()),
         Span::styled(
