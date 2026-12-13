@@ -25,7 +25,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         ])
         .split(rows[0]);
         system_card(frame, top[0], &app.snapshot.hardware, app, &theme);
-        gpu_card(frame, top[1], &app.snapshot.hardware, app, &theme);
+        gpu_card(frame, top[1], app, &theme);
         battery_card(frame, top[2], &app.snapshot.hardware, app, &theme);
         block_table(frame, rows[1], app, &theme);
     } else {
@@ -37,7 +37,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         ])
         .split(area);
         system_card(frame, rows[0], &app.snapshot.hardware, app, &theme);
-        gpu_card(frame, rows[1], &app.snapshot.hardware, app, &theme);
+        gpu_card(frame, rows[1], app, &theme);
         battery_card(frame, rows[2], &app.snapshot.hardware, app, &theme);
         block_table(frame, rows[3], app, &theme);
     }
@@ -97,11 +97,11 @@ fn system_card(frame: &mut Frame, area: Rect, hardware: &HardwareInfo, app: &App
     );
 }
 
-fn gpu_card(frame: &mut Frame, area: Rect, hardware: &HardwareInfo, app: &App, theme: &Theme) {
+fn gpu_card(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let lang = app.lang;
     let width = area.width.saturating_sub(4) as usize;
     let mut lines = Vec::new();
-    for gpu in &hardware.gpus {
+    for gpu in app.visible_gpus() {
         lines.push(Line::from(Span::styled(
             util::truncate_width(&gpu.name, width),
             theme.text_style(),
@@ -147,7 +147,15 @@ fn gpu_card(frame: &mut Frame, area: Rect, hardware: &HardwareInfo, app: &App, t
     }
     if lines.is_empty() {
         lines.push(Line::from(Span::styled(
-            tr(lang, "没有检测到 GPU", "No GPU detected"),
+            if app.is_locked() {
+                tr(
+                    lang,
+                    "锁定进程未使用 GPU",
+                    "The locked process does not use a GPU",
+                )
+            } else {
+                tr(lang, "没有检测到 GPU", "No GPU detected")
+            },
             theme.muted_style(),
         )));
     }

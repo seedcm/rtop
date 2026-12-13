@@ -43,24 +43,37 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     };
     let lock = app
         .locked_label()
-        .map(|label| format!("🔒 {}  ·  ", util::truncate_width(&label, 42)))
+        .map(|label| format!("🔒 {}  ·  ", util::truncate_width(&label, 34)))
         .unwrap_or_default();
-    let info = format!(
-        "{lock}{}: {}  ·  {}: {} {}  ·  {} {}/{}  ·  {}",
-        tr(lang, "筛选", "filter"),
-        util::truncate_width(&filter, 24),
-        tr(lang, "排序", "sort"),
-        app.sort.label(lang),
-        if app.sort_desc { "↓" } else { "↑" },
-        tr(lang, "匹配", "matches"),
-        app.process_view.len(),
-        total,
-        tr(
-            lang,
-            "Enter 详情 · x 操作 · / 搜索",
-            "Enter details · x actions · / search"
+    let info = if app.is_locked() {
+        let main = app.locked.as_ref().map(|locked| locked.pid).unwrap_or(0);
+        format!(
+            "{lock}{} {main}  ·  {} {}（★）  ·  {} {}  ·  {}",
+            tr(lang, "主 PID", "main PID"),
+            tr(lang, "关联", "related"),
+            app.process_view.len(),
+            tr(lang, "筛选", "filter"),
+            util::truncate_width(&filter, 18),
+            tr(lang, "Enter 详情 · x 操作", "Enter details · x actions")
         )
-    );
+    } else {
+        format!(
+            "{lock}{}: {}  ·  {}: {} {}  ·  {} {}/{}  ·  {}",
+            tr(lang, "筛选", "filter"),
+            util::truncate_width(&filter, 24),
+            tr(lang, "排序", "sort"),
+            app.sort.label(lang),
+            if app.sort_desc { "↓" } else { "↑" },
+            tr(lang, "匹配", "matches"),
+            app.process_view.len(),
+            total,
+            tr(
+                lang,
+                "Enter 详情 · x 操作 · / 搜索",
+                "Enter details · x actions · / search"
+            )
+        )
+    };
     frame.render_widget(
         Paragraph::new(Span::styled(
             util::truncate_width(&info, area.width as usize),
@@ -80,10 +93,14 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     );
 
     let mut rows: Vec<Row> = Vec::new();
+    let main_pid = app.locked.as_ref().map(|locked| locked.pid);
     for (index, process) in app.process_view[start..end].iter().enumerate() {
         let selected = start + index == app.selected;
+        let is_main = main_pid == Some(process.pid);
         let style = if selected {
             theme.selected_style()
+        } else if is_main {
+            Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)
         } else {
             Style::new()
         };
@@ -108,7 +125,11 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
                 )),
                 Cell::from(util::human_bytes(process.memory_bytes)),
                 Cell::from(util::process_time(process.run_time_secs)),
-                Cell::from(process.command_line().to_string()),
+                Cell::from(format!(
+                    "{}{}",
+                    if is_main { "★ " } else { "" },
+                    process.command_line()
+                )),
             ])
             .style(style),
         );
@@ -141,9 +162,11 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     );
     let title = if let Some(locked) = &app.locked {
         format!(
-            "{} · {}",
-            tr(lang, "锁定进程", "Locked process"),
-            util::truncate_width(locked.short_title(), 42)
+            "{} · {} · {} {}",
+            tr(lang, "关联进程", "Related processes"),
+            util::truncate_width(locked.short_title(), 34),
+            app.process_view.len(),
+            tr(lang, "个", "total")
         )
     } else {
         format!(

@@ -23,6 +23,8 @@ pub mod error;
 pub mod export;
 pub mod focus;
 pub mod i18n;
+pub mod memory;
+pub mod memory_view;
 pub mod model;
 pub mod report;
 pub mod service;

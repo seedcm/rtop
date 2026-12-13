@@ -143,6 +143,42 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
     );
     add_section(
         &mut lines,
+        tr(
+            lang,
+            "内存编辑（锁定进程）",
+            "Memory editor (locked process)",
+        ),
+        &[
+            (
+                "m",
+                tr(
+                    lang,
+                    "打开内存工作区（映射/扫描/结果/修改表/Hex）",
+                    "open the memory workspace (maps/scans/results/table/hex)",
+                ),
+            ),
+            ("1-5", tr(lang, "切换内存页", "switch memory pages")),
+            (
+                "P",
+                tr(
+                    lang,
+                    "设置 helper 的 CAP_SYS_PTRACE（一次性）",
+                    "grant the helper CAP_SYS_PTRACE (one-time)",
+                ),
+            ),
+            (
+                "写入",
+                tr(
+                    lang,
+                    "内存写入立即生效，错误地址可能导致进程崩溃",
+                    "memory writes are immediate; a wrong address can crash the process",
+                ),
+            ),
+        ],
+        theme,
+    );
+    add_section(
+        &mut lines,
         tr(lang, "锁定面板", "Locked panel"),
         &[
             (

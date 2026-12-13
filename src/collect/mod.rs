@@ -83,6 +83,9 @@ pub struct Collector {
     hardware: Option<HardwareInfo>,
     last_net: Option<(Instant, NetTotals)>,
     focus_cache: Option<(Instant, Option<FocusInfo>)>,
+    sensor_cache: Option<(Instant, Vec<Sensor>)>,
+    gpu_cache_at: Option<Instant>,
+    block_cache_at: Option<Instant>,
 }
 
 impl std::fmt::Debug for Collector {
@@ -113,6 +116,9 @@ impl Collector {
             hardware: None,
             last_net: None,
             focus_cache: None,
+            sensor_cache: None,
+            gpu_cache_at: None,
+            block_cache_at: None,
         };
         collector.system.refresh_all();
         collector.refresh_networks();
@@ -183,7 +189,21 @@ impl Collector {
         if options.processes {
             snap.processes = self.process_info(options);
         }
-        snap.sensors = platform::collect_sensors(&mut self.components);
+        let sensors_fresh = self
+            .sensor_cache
+            .as_ref()
+            .is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(3));
+        if sensors_fresh {
+            snap.sensors = self
+                .sensor_cache
+                .as_ref()
+                .map(|(_, sensors)| sensors.clone())
+                .unwrap_or_default();
+        } else {
+            let sensors = platform::collect_sensors(&mut self.components);
+            self.sensor_cache = Some((Instant::now(), sensors.clone()));
+            snap.sensors = sensors;
+        }
 
         platform::apply_host(&mut snap.host);
         platform::apply_cpu(&mut snap.cpu);
@@ -221,11 +241,27 @@ impl Collector {
         if self.hardware.is_none() {
             self.hardware = Some(platform::collect_hardware());
         }
+        let refresh_gpus = self
+            .gpu_cache_at
+            .is_none_or(|at| at.elapsed() >= Duration::from_secs(3));
+        let refresh_blocks = self
+            .block_cache_at
+            .is_none_or(|at| at.elapsed() >= Duration::from_secs(2));
         if let Some(hardware) = self.hardware.as_mut() {
             platform::refresh_batteries(hardware);
-            platform::refresh_gpus(hardware);
-            platform::refresh_block_devices(hardware);
+            if refresh_gpus {
+                platform::refresh_gpus(hardware);
+            }
+            if refresh_blocks {
+                platform::refresh_block_devices(hardware);
+            }
             snap.hardware = hardware.clone();
+        }
+        if refresh_gpus {
+            self.gpu_cache_at = Some(Instant::now());
+        }
+        if refresh_blocks {
+            self.block_cache_at = Some(Instant::now());
         }
 
         if self.networks.is_none() {
@@ -505,6 +541,11 @@ fn env_first(keys: &[&str]) -> Option<String> {
 /// Best-effort TCP/UDP sockets owned by one process. Used by locked panels.
 pub fn process_connections(pid: u32) -> Vec<ProcessConnection> {
     platform::process_connections(pid)
+}
+
+/// PCI addresses of GPUs this process has opened a DRM node for.
+pub fn process_gpu_pci(pid: u32) -> Vec<String> {
+    platform::process_gpu_pci(pid)
 }
 
 /// Create, warm up and sample once (used by the CLI and API).

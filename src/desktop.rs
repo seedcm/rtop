@@ -269,6 +269,20 @@ pub fn popup_locked_plan(
     terminal_plan(config, POPUP_APP_ID, &title, &argv)
 }
 
+/// Open a normal terminal that runs the one-time setcap command for the
+/// memory helper. This keeps sudo's password prompt out of the TUI.
+pub fn spawn_memory_setup(config: &Config, _lang: Lang) -> Result<u32> {
+    let helper = crate::memory::helper_path()
+        .ok_or_else(|| Error::Unsupported("rtop-mem-helper is not installed".to_string()))?;
+    let argv = vec![
+        "sudo".to_string(),
+        "setcap".to_string(),
+        "cap_sys_ptrace=ep".to_string(),
+        helper.display().to_string(),
+    ];
+    terminal_plan(config, "rtop-mem-setup", "rtop · memory permission", &argv)?.spawn_detached()
+}
+
 pub fn spawn_popup_locked(
     config: &Config,
     section: Option<Section>,

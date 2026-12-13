@@ -32,7 +32,11 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 - **进程监视与焦点跟随**：<code>w</code> 固定监视进程，<code>f</code> 跟随焦点窗口（Hyprland / X11），概览中实时显示并提供操作入口。
 - **悬浮锁定面板与单一全局快捷键**：<code>rtop hotkey install</code> 只安装 <code>SUPER+ALT+R</code>。按下时先捕获当前焦点窗口进程，再打开一个锁定该 PID 的新浮动面板；可对不同窗口重复呼出多个面板，互不影响。面板内 <code>←/→</code> 在概览、进程、磁盘、网络、传感器、服务、硬件之间切换。
 - **焦点监视独立窗口**：开启焦点跟随后自动创建 <code>rtop watch</code> 小窗口，只显示用户选择的进程/系统/硬件/GPU/电池字段。
+- **锁定进程家族**：锁定面板的进程页显示主进程及其全部后代，主进程用 ★ 高亮；网络、磁盘、服务仍按主 PID 收敛。
+- **进程级 GPU 可见性**：只有锁定进程实际打开了 DRM 渲染节点时才显示 GPU；不使用的进程不占用界面。
+- **Rust 内存编辑器**：锁定面板按 <code>m</code> 打开映射、十六进制读写、精确/未知/再次扫描、结果表、冻结、保存/加载；独立 helper 提供窄权限 CAP_SYS_PTRACE。
 - **GPU 实时信息**：概览新增 GPU 卡片，显示利用率、显存与温度（Linux 使用 nvidia-smi 或 sysfs；暂无数据时显示 —）。
+- **后台采样**：/proc、hwmon、nvidia-smi 和网络/磁盘刷新在独立线程完成；传感器/GPU/块设备使用短 TTL 缓存，TUI 事件循环不再被采样阻塞。
 - **磁盘操作**：硬件分区可挂载/卸载、格式化、选择 ISO/IMG 用 dd 制作启动 U 盘；对应 CLI 为 <code>rtop disk</code>，带严格校验和二次确认。
 - **真实可用的修改能力**：信号、nice、CPU 亲和性、systemd 启停/自启、sysctl 读写；默认全部二次确认。
 - **四类导出**：JSON、CSV、Markdown、纯文本，可导出当前完整快照。
@@ -50,6 +54,7 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 cd /DATA/GIT/repos/rtop
 cargo build --release
 install -Dm755 target/release/rtop ~/.local/bin/rtop
+install -Dm755 target/release/rtop-mem-helper ~/.local/bin/rtop-mem-helper
 # 或安装到 Cargo 的 bin 目录
 cargo install --path . --locked
 ~~~
@@ -98,6 +103,7 @@ rtop disk list             # 查看磁盘与分区
 | <code>T</code> | 深色/浅色主题切换 |
 | <code>p</code> / <code>r</code> | 暂停 / 立即刷新 |
 | <code>+</code> / <code>-</code> | 加快 / 放慢刷新（200–60000 ms） |
+| <code>m</code> | 锁定面板内存编辑（映射/扫描/冻结/Hex） |
 | <code>e</code> | 导出对话框（JSON/CSV/Markdown/文本） |
 | <code>q</code> / <code>Ctrl+C</code> | 退出 |
 
@@ -123,13 +129,25 @@ rtop disk list             # 查看磁盘与分区
 
 - 在别的窗口工作时按 <code>SUPER + ALT + R</code>：rtop 先捕获当前焦点窗口的 PID，再打开一个锁定该进程的新浮动面板。可切换到其他窗口继续按，得到多个独立锁定面板。
 - 面板内用 <code>← / →</code> 在七个模块之间切换；<code>1-7</code>、<code>Tab</code> 也可用。
-- 锁定后：进程只显示该 PID；磁盘只显示它的 cwd/exe 所在挂载点；网络只显示它持有的 TCP/UDP socket；服务只显示其 cgroup 所属 systemd unit。概览显示该进程与环境；传感器/硬件显示它所在主机的硬件上下文。
+- 锁定后：进程页显示主进程及其全部后代，<code>★</code> 高亮主进程；磁盘只显示主进程 cwd/exe 所在挂载点；网络只显示主进程持有的 TCP/UDP socket；服务只显示其 cgroup 所属 systemd unit。概览显示该进程与环境；传感器/硬件显示它所在主机的硬件上下文。
+- GPU 只有在锁定进程实际打开 DRM 渲染节点时才显示；不使用 GPU 的进程不会出现 GPU 条带。
+- 按 <code>m</code> 打开内存编辑器：映射 / 扫描 / 结果 / 修改表 / Hex 五页；支持 u8..u64、i8..i64、f32/f64、UTF-8，精确/未知/变化/未变化/增减过滤，冻结与 JSON 表保存。
+- 内存编辑只针对锁定进程；写入立即生效。首次使用若提示权限受限，按 <code>P</code> 在新终端执行一次 <code>sudo setcap cap_sys_ptrace=ep ~/.local/bin/rtop-mem-helper</code>，返回后按 <code>R</code> 重试。helper 以你的用户身份运行，只接受同 UID 的单一目标进程。
 - 同一个快捷键不再 toggle，每次按下都会打开新的锁定面板。手动 <code>rtop popup --toggle</code> 仍可用于切换一个普通（未锁定）面板。
 - 修改 <code>rtop.toml</code> 的 <code>[hotkeys]</code>（只有 <code>popup</code> 一项）后执行 <code>rtop hotkey install</code>；<code>rtop hotkey check</code> 检查冲突，<code>rtop hotkey print</code> 打印生成的配置，<code>rtop hotkey uninstall</code> 移除。
 - Omarchy/Hyprland 安装会写入 <code>~/.config/hypr/rtop.lua</code>，在 <code>hyprland.lua</code> 中添加一行 <code>require("hypr.rtop")</code>，备份后执行 <code>hyprctl reload</code> 与 <code>hyprctl configerrors</code>；若校验失败会自动恢复备份。
 - 其他桌面可用 <code>rtop hotkey print --backend hyprland|sway|sxhkd</code> 生成配置片段。
 - TUI 中按 <code>f</code> 开启焦点跟随时，会自动打开一个独立的 <code>rtop watch</code> 浮动窗口；再次按 <code>f</code> 关闭。小窗口只显示 <code>[watch] fields</code> 中列出的字段。
 - <code>rtop watch --list-fields</code> 列出全部字段；<code>rtop watch --fields process.cpu,gpu,battery</code> 可临时覆盖；窗口内 <code>p</code> 暂停、<code>r</code> 刷新、<code>f</code> 切换跟随/固定、<code>L</code> 语言、<code>T</code> 主题、<code>q</code> 退出。
+
+### 内存编辑（仅锁定面板）
+
+- 锁定面板按 <code>m</code> 进入五页内存工作区：映射、扫描、结果、修改表、Hex。<code>1-5</code> 切页，<code>j/k</code> 选择，<code>Esc</code>/<code>m</code> 返回。
+- 扫描：<code>i</code> 输入数值，<code>Enter</code> 首次精确扫描，<code>u</code> 未知值扫描，<code>n</code> 再次扫描；<code>t</code> 类型、<code>g</code> 范围、<code>a</code> 对齐、<code>p</code> 变化过滤、<code>/</code> 路径过滤。
+- 结果：<code>a</code> 加入修改表，<code>e</code> 改值，<code>n</code> 再次扫描，<code>p</code> 过滤，<code>v</code> Hex。
+- 修改表：<code>f</code> 冻结，<code>e</code> 改值，<code>d</code> 说明，<code>x</code> 删除，<code>s</code>/<code>l</code> 保存/加载，<code>c</code> 清空。
+- Hex：<code>g</code> 跳转地址，<code>w</code> 写入十六进制字节，<code>r</code> 刷新，<code>PgUp/PgDn</code> 翻页。
+- 首次使用若显示“权限受限”，按 <code>P</code> 在新终端执行一次 <code>sudo setcap cap_sys_ptrace=ep ~/.local/bin/rtop-mem-helper</code>；返回后按 <code>R</code> 重试。helper 是独立 Rust 二进制，以当前用户运行，只接受同 UID 的单一目标进程。
 
 ### 硬件与磁盘操作
 
@@ -285,7 +303,8 @@ curl -s localhost:8642/metrics | grep rtop_cpu
 - **系统**：sysctl 读取/写入（写入通常需要 root）。
 - **磁盘**：挂载/卸载；格式化与 dd 只接受未挂载、非系统、可移动设备（CLI <code>--force</code> 可放行非可移动设备），必须加 <code>--yes</code>，需要 root；TUI 会在新终端中以 sudo 执行并显示进度。
 - **选择显示内容**：<code>[watch] fields</code> 决定焦点监视窗口显示哪些信息；<code>rtop watch --fields</code> 可临时覆盖。
-- **确认**：默认所有修改都弹出确认框；<code>confirm_actions = false</code> 可关闭（不建议）。
+- **确认**：默认所有修改都弹出确认框；<code>confirm_actions = false</code> 可关闭（不建议）。内存写入通过显式地址/值输入执行，不经过通用确认框，错误地址可能使目标进程崩溃。
+- **内存 helper**：只在需要读取非子进程时使用；helper 是独立二进制，带 <code>cap_sys_ptrace=ep</code>，以当前用户运行、只服务同 UID 的单目标，不修改 ptrace_scope，也不以 root 运行。
 - **拒绝危险目标**：PID 0、PID 1（init/systemd）、rtop 自身。
 - **权限边界**：只做调用者权限允许的事，不主动提权；失败会显示权限提示，不会静默。
 - **API 暴露**：绑定非回环地址会自动生成令牌；请勿在无令牌情况下把守护进程暴露到网络。
@@ -306,6 +325,7 @@ curl -s localhost:8642/metrics | grep rtop_cpu
 | 焦点窗口跟随 | Hyprland/X11 | — | — |
 | GPU 实时指标 | nvidia-smi / sysfs | — | — |
 | 磁盘挂载/格式化/dd | udisks/mkfs/dd | — | — |
+| 内存编辑 | /proc + 可选 CAP_SYS_PTRACE helper | — | — |
 | 全局快捷键安装 | Omarchy/Hyprland Lua | 打印片段 | 打印片段 |
 
 macOS/Windows 代码路径与 Linux 专属功能通过条件编译隔离；模块通过 sysinfo 提供跨平台回退。Linux 是当前主要测试平台，Windows（x86_64-pc-windows-gnu）与 macOS（x86_64-apple-darwin）已完成 cargo check 交叉编译验证。
@@ -341,7 +361,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘命令构造、TUI 状态与渲染）覆盖 146 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、捕获焦点并创建多个锁定面板、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、左右方向键切换模块、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭、GPU 实时指标、磁盘列表/安全校验/命令预览、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘命令构造、内存访问/扫描、TUI 状态与渲染）覆盖 156 个单元测试 + 2 个端到端 CLI 冒烟测试；本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、捕获焦点并创建多个锁定面板、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限提示、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭、磁盘列表/安全校验/命令预览、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 
@@ -377,11 +397,21 @@ cargo build --release
 
 ### Keys
 
-<code>1</code>–<code>7</code> sections · <code>←/→</code> previous/next section · <code>Tab</code> next · <code>↑↓/jk</code> move · <code>Enter</code> details · <code>x</code> action menu · <code>/</code> search · <code>s/v</code> sort · <code>w</code> watch · <code>f</code> follow focus · <code>e</code> export · <code>:</code> command palette · <code>?</code> help · <code>p</code> pause · <code>L</code> language · <code>T</code> theme · <code>q</code> quit. Mouse: click tabs/rows, wheel to scroll.
+<code>1</code>–<code>7</code> sections · <code>←/→</code> previous/next section · <code>m</code> memory editor · <code>Tab</code> next · <code>↑↓/jk</code> move · <code>Enter</code> details · <code>x</code> action menu · <code>/</code> search · <code>s/v</code> sort · <code>w</code> watch · <code>f</code> follow focus · <code>e</code> export · <code>:</code> command palette · <code>?</code> help · <code>p</code> pause · <code>L</code> language · <code>T</code> theme · <code>q</code> quit. Mouse: click tabs/rows, wheel to scroll.
 
 ### CLI
 
 Command help is bilingual: <code>rtop --help</code>. Main commands: <code>tui</code>, <code>info</code>, <code>processes</code>, <code>export</code>, <code>daemon</code>, <code>gui</code>, <code>popup</code>, <code>watch</code>, <code>hotkey</code>, <code>disk</code>, <code>service</code>, <code>doctor</code>, <code>config</code>. Global <code>--lang auto|zh|en</code>.
+
+### Memory editor
+
+In a locked panel press <code>m</code>. The workspace has five pages: memory maps, scan, results, edit table and hex. It supports u8–u64, i8–i64, f32/f64 and UTF-8, first scans (exact/unknown), next scans (exact/changed/unchanged/increased/decreased), alignment and map-path filters, writes, freeze, and JSON table save/load.
+
+Direct access works for a child/descendant process. For an already-running process, press <code>P</code> once to run the narrow helper setup in a terminal:
+
+<code>sudo setcap cap_sys_ptrace=ep ~/.local/bin/rtop-mem-helper</code>
+
+The helper is a separate binary, runs as your user, accepts one peer with the same UID and opens exactly one target PID. Press <code>R</code> after setup. Writes are immediate; a wrong address can crash the target.
 
 ### Popup, hotkeys and watch window
 

@@ -1,7 +1,8 @@
 //! Terminal setup, event loop and restoration.
 
 use std::io::{Stdout, stdout};
-use std::time::Duration;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use crossterm::cursor::Show;
 use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event};
@@ -12,7 +13,7 @@ use crossterm::terminal::{
 use ratatui::DefaultTerminal;
 use ratatui::backend::CrosstermBackend;
 
-use crate::app::App;
+use crate::app::{App, SamplerHandle, SamplerRequest, SamplerResult};
 use crate::collect::{CollectOptions, Collector};
 use crate::config::{Config, MAX_REFRESH_MS, MIN_REFRESH_MS};
 use crate::error::{Error, Result};
@@ -43,7 +44,9 @@ pub fn run(mut config: Config, options: TuiOptions) -> Result<()> {
     let mut collector = Collector::new()?;
     collector.warm_up();
     let snapshot = collector.collect(&CollectOptions::from_config(&config));
-    let mut app = App::new(snapshot, config, Some(collector));
+    let sampler = start_sampler(collector);
+    let mut app = App::new(snapshot, config, None);
+    app.attach_sampler(sampler);
     if let Some(section) = options.section {
         app.set_section(section);
     }
@@ -89,6 +92,32 @@ pub(crate) fn install_panic_hook() {
     }));
 }
 
+fn start_sampler(mut collector: Collector) -> SamplerHandle {
+    let (requests, request_rx) = mpsc::channel::<SamplerRequest>();
+    let (result_tx, results) = mpsc::channel::<SamplerResult>();
+    let _ = std::thread::Builder::new()
+        .name("rtop-sampler".into())
+        .spawn(move || {
+            while let Ok(request) = request_rx.recv() {
+                if request.invalidate_services {
+                    collector.invalidate_services();
+                }
+                let started = Instant::now();
+                let snapshot = collector.collect(&request.options);
+                if result_tx
+                    .send(SamplerResult {
+                        snapshot,
+                        elapsed: started.elapsed(),
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+    SamplerHandle { requests, results }
+}
+
 fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
     loop {
         app.tick();
@@ -96,7 +125,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> std::io::Result<
         if app.should_quit {
             break;
         }
-        if event::poll(Duration::from_millis(200))? {
+        if event::poll(Duration::from_millis(50))? {
             match event::read()? {
                 Event::Key(key) => {
                     if app.handle_key(key) {
