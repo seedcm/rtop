@@ -57,7 +57,7 @@ mod imp {
             return None;
         }
 
-        let mut request = vec![0u8; 16 + 56];
+        let mut request = [0u8; 16 + 56];
         let len = request.len() as u32;
         request[0..4].copy_from_slice(&len.to_ne_bytes());
         request[4..6].copy_from_slice(&SOCK_DIAG_BY_FAMILY.to_ne_bytes());
