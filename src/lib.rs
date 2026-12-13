@@ -29,6 +29,7 @@ pub mod instances;
 pub mod memory;
 pub mod memory_view;
 pub mod model;
+pub mod netdiag;
 pub mod netops;
 pub mod partops;
 pub mod privilege;
