@@ -433,6 +433,26 @@ pub fn spawn_memory_setup(config: &Config, _lang: Lang) -> Result<u32> {
     terminal_plan(config, "rtop-mem-setup", "rtop · memory permission", &argv)?.spawn_detached()
 }
 
+/// Open a popup locked to an explicitly selected process, not the compositor
+/// focus. Used by the TUI's W shortcut after w enabled watching.
+pub fn spawn_popup_locked_for_process(
+    config: &Config,
+    section: Option<Section>,
+    lang: Lang,
+    pid: u32,
+    name: &str,
+    title: &str,
+) -> Result<u32> {
+    let focus = crate::model::FocusInfo {
+        pid: Some(pid),
+        app: name.to_string(),
+        title: title.to_string(),
+        class: name.to_string(),
+        source: "watch".into(),
+    };
+    spawn_popup_locked(config, section, lang, &focus)
+}
+
 pub fn spawn_popup_locked(
     config: &Config,
     section: Option<Section>,

@@ -935,8 +935,8 @@ impl App {
         match (section, lang) {
             (Section::Overview, Lang::Zh) => "概览：1-7 切换分区 · w 监视进程 · f 跟随焦点窗口 · x 操作 · ? 帮助".into(),
             (Section::Overview, Lang::En) => "Overview: 1-7 sections · w watch · f follow focus · x actions · ? help".into(),
-            (Section::Processes, Lang::Zh) => "进程：↑↓ 选择 · Enter 详情 · x 操作 · / 搜索 · s 排序 · w 监视 · e 导出".into(),
-            (Section::Processes, Lang::En) => "Processes: ↑↓ select · Enter details · x actions · / search · s sort · w watch · e export".into(),
+            (Section::Processes, Lang::Zh) => "进程：↑↓ 选择 · Enter 详情 · x 操作 · / 搜索 · s 排序 · w 监视/取消 · W 锁定弹窗 · e 导出".into(),
+            (Section::Processes, Lang::En) => "Processes: ↑↓ select · Enter details · x actions · / search · s sort · w watch toggle · W lock popup · e export".into(),
             (Section::Disks, Lang::Zh) => "磁盘：↑↓ 选择 · Enter 详情 · x 锁定文件 · F 文件 · r 刷新".into(),
             (Section::Disks, Lang::En) => "Disks: ↑↓ select · Enter details · x scoped files · F files · r refresh".into(),
             (Section::Network, Lang::Zh) => "网络：↑↓ 选择 · Enter 详情 · x 网络/VPN/代理 · r 刷新".into(),
@@ -2281,6 +2281,121 @@ impl App {
         self.force_next_refresh();
     }
 
+    fn watch_popup_for(&self, pid: u32) -> Option<crate::instances::InstanceRecord> {
+        crate::instances::scan().into_iter().find(|record| {
+            record.kind == crate::instances::InstanceKind::Popup
+                && record.target_pid == Some(pid)
+                && crate::instances::alive(record.pid)
+        })
+    }
+
+    fn focus_watch_popup(&mut self, pid: u32) -> bool {
+        let Some(record) = self.watch_popup_for(pid) else {
+            return false;
+        };
+        let result = if record.minimized {
+            crate::instances::restore(&record)
+        } else {
+            crate::instances::focus(&record)
+        };
+        match result {
+            Ok(_) => true,
+            Err(error) => {
+                self.toast_warn(format!(
+                    "{}: {error}",
+                    tr(self.lang, "监视弹窗聚焦失败", "Could not focus watch popup")
+                ));
+                false
+            }
+        }
+    }
+
+    fn minimize_watch_popup(&mut self, pid: u32) {
+        if let Some(record) = self.watch_popup_for(pid)
+            && !record.minimized
+            && let Err(error) = crate::instances::minimize(&record)
+        {
+            self.toast_warn(format!(
+                "{}: {error}",
+                tr(
+                    self.lang,
+                    "监视弹窗失焦失败",
+                    "Could not unfocus watch popup"
+                )
+            ));
+        }
+    }
+
+    fn toggle_watch_selected(&mut self) {
+        if self.section != Section::Processes {
+            self.toast_warn(tr(
+                self.lang,
+                "请在进程列表选中进程后再按 w",
+                "Select a process in the process list before pressing w",
+            ));
+            return;
+        }
+        let Some(pid) = self.selected_process().map(|process| process.pid) else {
+            return;
+        };
+        self.follow_focus = false;
+        self.config.follow_focus = false;
+        if self.watched_pid == Some(pid) {
+            self.set_watch(None);
+        } else {
+            self.set_watch(Some(pid));
+        }
+    }
+
+    fn open_watch_popup(&mut self) {
+        if self.section != Section::Processes {
+            self.toast_warn(tr(
+                self.lang,
+                "请在进程列表选中一个正在监视的进程",
+                "Select a watched process in the process list",
+            ));
+            return;
+        }
+        let Some(process) = self.selected_process() else {
+            return;
+        };
+        let pid = process.pid;
+        let name = process.name.clone();
+        let title = process.command_line().to_string();
+        if self.watched_pid != Some(pid) {
+            self.toast_warn(tr(
+                self.lang,
+                "该进程尚未开启监视；先按 w",
+                "This process is not watched; press w first",
+            ));
+            return;
+        }
+        if self.focus_watch_popup(pid) {
+            self.toast_info(format!(
+                "{} PID {pid}",
+                tr(self.lang, "已聚焦监视弹窗", "Focused the watch popup")
+            ));
+            return;
+        }
+        match crate::desktop::spawn_popup_locked_for_process(
+            &self.config,
+            Some(Section::Processes),
+            self.lang,
+            pid,
+            &name,
+            &title,
+        ) {
+            Ok(_) => self.toast_info(format!(
+                "{} PID {pid} {name}",
+                tr(self.lang, "已打开锁定监视弹窗", "Opened locked watch popup")
+            )),
+            Err(error) => self.toast_error(format!(
+                "{}: {error}",
+                tr(self.lang, "监视弹窗打开失败", "Could not open watch popup")
+            )),
+        }
+    }
+
     pub fn set_watch(&mut self, pid: Option<u32>) {
         self.pin_watch_selection = pid.is_some();
         if let Some(locked) = &self.locked {
@@ -2295,8 +2410,17 @@ impl App {
             ));
             return;
         }
+        let previous = self.watched_pid;
         self.watched_pid = pid;
         self.config.watch_pid = pid;
+        if previous != pid
+            && let Some(previous) = previous
+        {
+            self.minimize_watch_popup(previous);
+        }
+        if let Some(pid) = pid {
+            let _ = self.focus_watch_popup(pid);
+        }
         match pid {
             Some(pid) => {
                 let name = self
@@ -3917,20 +4041,23 @@ impl App {
             KeyCode::Char('o') => self.open_instances(),
             KeyCode::Char('e') => self.open_export(),
             KeyCode::Char('w') => {
-                let pid = match self.section {
-                    Section::Processes => self.selected_process().map(|process| process.pid),
-                    Section::Overview => self
-                        .watched_pid
-                        .or_else(|| self.snapshot.focus.as_ref().and_then(|focus| focus.pid)),
-                    _ => None,
-                };
-                if pid.is_some() {
-                    self.follow_focus = false;
-                    self.config.follow_focus = false;
+                if self.section == Section::Processes {
+                    self.toggle_watch_selected();
+                } else {
+                    let pid = match self.section {
+                        Section::Overview => self
+                            .watched_pid
+                            .or_else(|| self.snapshot.focus.as_ref().and_then(|focus| focus.pid)),
+                        _ => None,
+                    };
+                    if pid.is_some() {
+                        self.follow_focus = false;
+                        self.config.follow_focus = false;
+                    }
+                    self.set_watch(pid);
                 }
-                self.set_watch(pid);
             }
-            KeyCode::Char('W') => self.jump_to_watched(),
+            KeyCode::Char('W') => self.open_watch_popup(),
             KeyCode::Char('f') => self.toggle_follow_focus(),
             KeyCode::Char('F') => self.open_files_from_context(),
             KeyCode::Char('A') => self.open_activity(),
@@ -4289,6 +4416,18 @@ mod tests {
         app.handle_key(key(KeyCode::Char('n')));
         assert_eq!(app.mode, Mode::Normal);
         assert!(app.confirm.is_none());
+    }
+
+    #[test]
+    fn w_toggles_selected_process_watch_off() {
+        let mut app = App::demo(fixture(), Lang::Zh);
+        app.set_section(Section::Processes);
+        app.selected = 0;
+        let selected = app.selected_process().map(|process| process.pid).unwrap();
+        app.handle_key(key(KeyCode::Char('w')));
+        assert_eq!(app.watched_pid, Some(selected));
+        app.handle_key(key(KeyCode::Char('w')));
+        assert_eq!(app.watched_pid, None);
     }
 
     #[test]
