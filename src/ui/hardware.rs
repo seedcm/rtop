@@ -336,19 +336,35 @@ fn block_detail(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        tr(
-            lang,
-            "x 磁盘/分区操作 · Enter 关闭详情",
-            "x disk/partition actions · Enter closes details",
-        ),
+        if app.is_locked() {
+            tr(
+                lang,
+                "x 锁定文件入口 · F 文件 · Enter 关闭详情",
+                "x scoped files · F files · Enter closes details",
+            )
+        } else {
+            tr(
+                lang,
+                "x 磁盘/分区操作 · Enter 关闭详情",
+                "x disk/partition actions · Enter closes details",
+            )
+        },
         theme.info_style(),
     )));
     lines.push(Line::from(Span::styled(
-        tr(
-            lang,
-            "分区表/创建/删除/调整/合并/格式化需要 root 确认",
-            "partition table/create/delete/resize/merge/format need root confirmation",
-        ),
+        if app.is_locked() {
+            tr(
+                lang,
+                "锁定面板不执行主机磁盘/分区命令，只允许锁定进程范围内的文件操作",
+                "Locked panels disable host disk/partition commands; only scoped file operations are allowed",
+            )
+        } else {
+            tr(
+                lang,
+                "分区表/创建/删除/调整/合并/格式化需要 root 确认",
+                "partition table/create/delete/resize/merge/format need root confirmation",
+            )
+        },
         theme.muted_style(),
     )));
     lines.push(Line::from(""));
@@ -366,6 +382,9 @@ fn block_detail(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             util::truncate_width(command, width),
             theme.accent_style(),
         )));
+    }
+    if app.is_locked() {
+        lines.retain(|line| !line.spans.iter().any(|span| span.content.contains(":disk")));
     }
     frame.render_widget(Paragraph::new(lines), inner);
 }

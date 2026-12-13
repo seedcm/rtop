@@ -47,11 +47,19 @@ fn draw_disks_list(frame: &mut Frame, area: Rect, app: &mut App) {
         util::human_bytes(total_size),
         tr(lang, "挂载点", "mounts"),
         disks.len(),
-        tr(
-            lang,
-            "↑↓ 选择 · Enter 详情 · x 磁盘/分区 · F 文件 · r 刷新",
-            "↑↓ select · Enter details · x disk/partition · F files · r refresh"
-        )
+        if app.is_locked() {
+            tr(
+                lang,
+                "↑↓ 选择 · Enter 详情 · x 锁定文件 · F 文件 · r 刷新",
+                "↑↓ select · Enter details · x scoped files · F files · r refresh",
+            )
+        } else {
+            tr(
+                lang,
+                "↑↓ 选择 · Enter 详情 · x 磁盘/分区 · F 文件 · r 刷新",
+                "↑↓ select · Enter details · x disk/partition · F files · r refresh",
+            )
+        }
     );
     frame.render_widget(
         Paragraph::new(Span::styled(
@@ -703,11 +711,31 @@ fn draw_disk_detail(frame: &mut Frame, area: Rect, app: &App) {
         ),
         Line::from(""),
         Line::from(Span::styled(
-            tr(
-                lang,
-                "x 打开磁盘/分区操作菜单",
-                "x opens disk/partition actions",
-            ),
+            if app.is_locked() {
+                tr(
+                    lang,
+                    "锁定面板：仅允许锁定进程 cwd/可执行目录内的文件操作；主机磁盘/分区命令已禁用",
+                    "Locked panel: only file operations inside the target cwd/exe; host disk/partition commands are disabled",
+                )
+            } else {
+                ""
+            },
+            theme.warn_style(),
+        )),
+        Line::from(Span::styled(
+            if app.is_locked() {
+                tr(
+                    lang,
+                    "x 仅提供锁定范围文件入口",
+                    "x offers scoped file entries only",
+                )
+            } else {
+                tr(
+                    lang,
+                    "x 打开磁盘/分区操作菜单",
+                    "x opens disk/partition actions",
+                )
+            },
             theme.info_style(),
         )),
         Line::from(Span::styled(
@@ -744,6 +772,9 @@ fn draw_disk_detail(frame: &mut Frame, area: Rect, app: &App) {
             theme.accent_style(),
         )),
     ];
+    if app.is_locked() {
+        lines.retain(|line| !line.spans.iter().any(|span| span.content.contains(":disk")));
+    }
     let partition_like =
         disk.name.rsplit_once('p').is_some_and(|(_, tail)| {
             !tail.is_empty() && tail.chars().all(|ch| ch.is_ascii_digit())

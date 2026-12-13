@@ -929,8 +929,8 @@ impl App {
             (Section::Overview, Lang::En) => "Overview: 1-7 sections · w watch · f follow focus · x actions · ? help".into(),
             (Section::Processes, Lang::Zh) => "进程：↑↓ 选择 · Enter 详情 · x 操作 · / 搜索 · s 排序 · w 监视 · e 导出".into(),
             (Section::Processes, Lang::En) => "Processes: ↑↓ select · Enter details · x actions · / search · s sort · w watch · e export".into(),
-            (Section::Disks, Lang::Zh) => "磁盘：↑↓ 选择 · Enter 详情 · x 磁盘/分区 · F 文件 · r 刷新".into(),
-            (Section::Disks, Lang::En) => "Disks: ↑↓ select · Enter details · x disk/partition · F files · r refresh".into(),
+            (Section::Disks, Lang::Zh) => "磁盘：↑↓ 选择 · Enter 详情 · x 锁定文件 · F 文件 · r 刷新".into(),
+            (Section::Disks, Lang::En) => "Disks: ↑↓ select · Enter details · x scoped files · F files · r refresh".into(),
             (Section::Network, Lang::Zh) => "网络：↑↓ 选择 · Enter 详情 · x 网络/VPN/代理 · r 刷新".into(),
             (Section::Network, Lang::En) => "Network: ↑↓ select · Enter details · x network/VPN/proxy · r refresh".into(),
             (Section::Sensors, Lang::Zh) => "传感器：↑↓ 选择 · Enter 详情 · r 刷新".into(),
@@ -1125,6 +1125,14 @@ impl App {
     }
 
     pub fn open_export(&mut self) {
+        if self.is_locked() {
+            self.toast_warn(tr(
+                self.lang,
+                "锁定面板不导出全系统快照；请使用独立 rtop 导出",
+                "A locked panel does not export the full-system snapshot; use standalone rtop",
+            ));
+            return;
+        }
         self.mode = Mode::Export;
         self.export_index = 0;
     }
@@ -1509,7 +1517,49 @@ impl App {
         }
     }
 
+    fn locked_file_menu(&self, title: String) -> MenuState {
+        let lang = self.lang;
+        let path = self
+            .locked_file_scopes()
+            .first()
+            .cloned()
+            .unwrap_or_else(|| PathBuf::from("/"));
+        MenuState {
+            title,
+            choices: vec![
+                MenuChoice {
+                    label: tr(lang, "浏览锁定进程文件…", "browse locked process files…")
+                        .to_string(),
+                    description: format!(
+                        "{} {}",
+                        tr(lang, "仅限 cwd/可执行目录", "scoped to cwd/exe"),
+                        path.display()
+                    ),
+                    action: MenuAction::Files(path.clone()),
+                },
+                MenuChoice {
+                    label: tr(lang, "锁定范围文件对照…", "compare locked files…").to_string(),
+                    description: tr(
+                        lang,
+                        "打开后按 Tab 建立对照；不会访问范围外路径",
+                        "open then press Tab to baseline; outside paths are blocked",
+                    )
+                    .to_string(),
+                    action: MenuAction::Files(path),
+                },
+            ],
+            index: 0,
+        }
+    }
+
     pub fn build_fs_disk_menu(&self, disk: &DiskInfo) -> MenuState {
+        if self.is_locked() {
+            return self.locked_file_menu(format!(
+                "{} {}",
+                tr(self.lang, "锁定文件", "Locked files"),
+                disk.mount_point
+            ));
+        }
         let lang = self.lang;
         let mut choices = vec![
             MenuChoice {
@@ -1554,6 +1604,13 @@ impl App {
         }
     }
     pub fn build_disk_menu(&self, device: &crate::model::BlockDevice) -> MenuState {
+        if self.is_locked() {
+            return self.locked_file_menu(format!(
+                "{} {}",
+                tr(self.lang, "锁定文件", "Locked files"),
+                device.path
+            ));
+        }
         let lang = self.lang;
         let mut choices = Vec::new();
         if device.mountpoints.is_empty() {
@@ -2382,11 +2439,62 @@ impl App {
     }
 
     pub fn open_files(&mut self, path: impl Into<std::path::PathBuf>) {
-        self.files = Some(crate::files::FileBrowser::open(path));
+        let path = path.into();
+        if self.is_locked() {
+            let scopes = self.locked_file_scopes();
+            if scopes.is_empty() {
+                self.toast_warn(tr(
+                    self.lang,
+                    "锁定进程没有可浏览的 cwd/可执行文件目录",
+                    "The locked process has no browsable cwd or executable directory",
+                ));
+                return;
+            }
+            self.files = Some(crate::files::FileBrowser::open_scoped(path, scopes));
+        } else {
+            self.files = Some(crate::files::FileBrowser::open(path));
+        }
         self.mode = Mode::Files;
     }
 
+    fn locked_file_scopes(&self) -> Vec<PathBuf> {
+        let Some(process) = self.locked_process() else {
+            return Vec::new();
+        };
+        let mut scopes = Vec::new();
+        if let Some(cwd) = process.cwd.as_deref()
+            && !cwd.is_empty()
+            && let Ok(path) = std::fs::canonicalize(cwd)
+            && path.is_dir()
+            && path != std::path::Path::new("/")
+        {
+            scopes.push(path);
+        }
+        if let Some(exe) = process.exe.as_deref()
+            && let Some(parent) = std::path::Path::new(exe).parent()
+            && let Ok(path) = std::fs::canonicalize(parent)
+            && path.is_dir()
+            && path != std::path::Path::new("/")
+            && !scopes.contains(&path)
+        {
+            scopes.push(path);
+        }
+        scopes
+    }
+
     fn open_files_from_context(&mut self) {
+        if self.is_locked() {
+            if let Some(path) = self.locked_file_scopes().first().cloned() {
+                self.open_files(path);
+            } else {
+                self.toast_warn(tr(
+                    self.lang,
+                    "锁定进程没有可浏览的 cwd/可执行目录",
+                    "The locked process has no browsable cwd or executable directory",
+                ));
+            }
+            return;
+        }
         let path = match self.section {
             Section::Disks => self.selected_disk().map(|disk| disk.mount_point.clone()),
             Section::Hardware => self.selected_block_device().and_then(|device| {
@@ -2645,7 +2753,71 @@ impl App {
             .unwrap_or_else(|| path.to_string())
     }
 
+    fn locked_command_error(&self, command: &PaletteCommand) -> Option<String> {
+        if !self.is_locked() {
+            return None;
+        }
+        let process_allowed = |pid: u32| {
+            let Some(locked) = &self.locked else {
+                return false;
+            };
+            pid == locked.pid || self.related_pids(locked.pid).contains(&pid)
+        };
+        let denied = |what: &str| {
+            Some(format!(
+                "{}: {what}",
+                tr(
+                    self.lang,
+                    "锁定面板只允许操作锁定进程；请在独立 rtop 中执行",
+                    "A locked panel only operates on its target; use standalone rtop"
+                )
+            ))
+        };
+        match command {
+            PaletteCommand::Signal { pid, .. }
+            | PaletteCommand::Nice { pid, .. }
+            | PaletteCommand::Affinity { pid, .. } => {
+                if !process_allowed(*pid) {
+                    return denied("其他进程");
+                }
+            }
+            PaletteCommand::Service { name, .. } => {
+                let unit = self.locked_service_unit();
+                if unit.as_deref() != Some(name.as_str()) {
+                    return denied("其他 systemd 服务");
+                }
+            }
+            PaletteCommand::Export { .. } => {
+                return denied("全系统导出");
+            }
+            PaletteCommand::DiskList
+            | PaletteCommand::DiskMount(_)
+            | PaletteCommand::DiskUnmount(_)
+            | PaletteCommand::DiskFormat { .. }
+            | PaletteCommand::DiskDd { .. }
+            | PaletteCommand::DiskTable(_)
+            | PaletteCommand::DiskBackup(_)
+            | PaletteCommand::DiskPartition(_)
+            | PaletteCommand::DiskRepairWindows { .. }
+            | PaletteCommand::NetShow(_)
+            | PaletteCommand::NetVpnList
+            | PaletteCommand::NetProxyShow
+            | PaletteCommand::NetAction(_)
+            | PaletteCommand::SysctlGet(_)
+            | PaletteCommand::SysctlSet { .. }
+            | PaletteCommand::SysctlList(_) => {
+                return denied("主机磁盘/网络/sysctl");
+            }
+            _ => {}
+        }
+        None
+    }
+
     pub fn execute_command(&mut self, command: PaletteCommand) {
+        if let Some(error) = self.locked_command_error(&command) {
+            self.toast_warn(error);
+            return;
+        }
         match command {
             PaletteCommand::Help => self.open_help(),
             PaletteCommand::Quit => self.should_quit = true,
@@ -3846,6 +4018,42 @@ mod tests {
         app.handle_key(key(KeyCode::Char('f')));
         assert!(app.follow_focus);
         assert_eq!(app.watched_pid, Some(2));
+    }
+
+    #[test]
+    fn locked_panel_rejects_global_commands_and_unscoped_files() {
+        let mut app = App::demo(fixture(), Lang::Zh);
+        app.lock_focus(LockedFocus {
+            pid: 2,
+            app: "kitty".into(),
+            title: "term".into(),
+            class: "kitty".into(),
+        });
+        app.execute_command(PaletteCommand::DiskList);
+        let toast = app
+            .toast
+            .as_ref()
+            .map(|toast| toast.text.clone())
+            .unwrap_or_default();
+        assert!(toast.contains("锁定面板"), "{toast}");
+
+        app.execute_command(PaletteCommand::Signal {
+            pid: 1,
+            signal: Signal::Term,
+        });
+        let toast = app
+            .toast
+            .as_ref()
+            .map(|toast| toast.text.clone())
+            .unwrap_or_default();
+        assert!(toast.contains("锁定面板"), "{toast}");
+
+        app.mode = Mode::Normal;
+        app.open_export();
+        assert_ne!(app.mode, Mode::Export);
+
+        app.open_files("/etc");
+        assert!(app.files.is_none());
     }
 
     #[test]
