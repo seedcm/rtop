@@ -299,6 +299,13 @@ pub enum PendingKind {
         pid: u32,
         label: String,
     },
+    DeletePath {
+        path: String,
+        is_dir: bool,
+    },
+    ExecutePath {
+        path: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -455,6 +462,7 @@ pub struct App {
     /// Hardware context panes without opening the Activity overlay.
     pub watch_activity: Option<crate::activity::ActivityMonitor>,
     pub file_changes: crate::filemon::GlobalFileMonitor,
+    pub file_changes_selected: usize,
     pub activity_scroll: usize,
     pub privilege: Option<crate::privilege::PrivilegeReport>,
     pub action_return_mode: Option<Mode>,
@@ -545,6 +553,7 @@ impl App {
             activity: None,
             watch_activity: None,
             file_changes: crate::filemon::GlobalFileMonitor::new(),
+            file_changes_selected: 0,
             activity_scroll: 0,
             privilege: None,
             action_return_mode: None,
@@ -1089,6 +1098,222 @@ impl App {
             (Section::Hardware, Lang::Zh) => "硬件：↑↓ 选择 · Enter 详情 · x 磁盘/分区 · F 文件 · r 刷新".into(),
             (Section::Hardware, Lang::En) => "Hardware: ↑↓ select · Enter details · x disk/partition · F files · r refresh".into(),
         }
+    }
+
+    fn global_file_changes_active(&self) -> bool {
+        self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked()
+    }
+
+    fn selected_file_change(&self) -> Option<&crate::filemon::GlobalFileEvent> {
+        self.file_changes.events.get(self.file_changes_selected)
+    }
+
+    fn file_change_path(&self) -> Option<std::path::PathBuf> {
+        self.selected_file_change()
+            .map(|event| std::path::PathBuf::from(&event.path))
+    }
+
+    fn handle_global_file_key(&mut self, key: &KeyEvent) -> bool {
+        if self.pane != PaneFocus::Context || !self.global_file_changes_active() {
+            return false;
+        }
+        let len = self.file_changes.events.len();
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.file_changes_selected = self.file_changes_selected.saturating_sub(1);
+                true
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.file_changes_selected =
+                    (self.file_changes_selected + 1).min(len.saturating_sub(1));
+                true
+            }
+            KeyCode::PageUp => {
+                self.file_changes_selected = self.file_changes_selected.saturating_sub(10);
+                true
+            }
+            KeyCode::PageDown => {
+                self.file_changes_selected =
+                    (self.file_changes_selected + 10).min(len.saturating_sub(1));
+                true
+            }
+            KeyCode::Home | KeyCode::Char('g') => {
+                self.file_changes_selected = 0;
+                true
+            }
+            KeyCode::End | KeyCode::Char('G') => {
+                self.file_changes_selected = len.saturating_sub(1);
+                true
+            }
+            KeyCode::Enter => {
+                self.view_file_change();
+                true
+            }
+            KeyCode::Char('o') => {
+                self.open_file_change_window();
+                true
+            }
+            KeyCode::Char('e') => {
+                self.edit_file_change();
+                true
+            }
+            KeyCode::Char('d') => {
+                self.delete_file_change();
+                true
+            }
+            KeyCode::Char('x') => {
+                self.execute_file_change();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn view_file_change(&mut self) {
+        let Some(path) = self.file_change_path() else {
+            return;
+        };
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        if path.is_dir() {
+            let lines = std::fs::read_dir(&path)
+                .map(|entries| {
+                    entries
+                        .flatten()
+                        .take(2000)
+                        .map(|entry| {
+                            let name = entry.file_name().to_string_lossy().into_owned();
+                            let is_dir =
+                                entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
+                            format!("{}{}", if is_dir { "▸ " } else { "  " }, name)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_else(|error| vec![format!("无法读取目录: {error}")]);
+            self.open_text_modal(
+                format!("{} · {}", tr(self.lang, "目录", "directory"), name),
+                lines,
+            );
+            return;
+        }
+        match std::fs::read(&path) {
+            Ok(data) if data.len() <= 256 * 1024 => {
+                if data.iter().take(8192).any(|byte| *byte == 0) {
+                    self.open_text_modal(
+                        name,
+                        vec![
+                            tr(
+                                self.lang,
+                                "二进制文件，不支持文本查看",
+                                "binary file; text view unavailable",
+                            )
+                            .to_string(),
+                        ],
+                    );
+                } else {
+                    let text = String::from_utf8_lossy(&data);
+                    let lines: Vec<String> = text.lines().take(2000).map(str::to_string).collect();
+                    self.open_text_modal(
+                        format!("{} · {name}", tr(self.lang, "查看", "view")),
+                        lines,
+                    );
+                }
+            }
+            Ok(_) => self.toast_warn(tr(
+                self.lang,
+                "文件过大，无法查看",
+                "file too large to view",
+            )),
+            Err(error) => self.toast_error(format!(
+                "{}: {error}",
+                tr(self.lang, "读取失败", "read failed")
+            )),
+        }
+    }
+
+    fn open_file_change_window(&mut self) {
+        let Some(path) = self.file_change_path() else {
+            return;
+        };
+        match crate::desktop::spawn_files_window(&self.config, self.lang, &path) {
+            Ok(_) => self.toast_info(tr(
+                self.lang,
+                "已在新窗口打开路径",
+                "Opened the path in a new window",
+            )),
+            Err(error) => self.toast_error(format!(
+                "{}: {error}",
+                tr(self.lang, "打开失败", "open failed")
+            )),
+        }
+    }
+
+    fn edit_file_change(&mut self) {
+        let Some(path) = self.file_change_path() else {
+            return;
+        };
+        if path.is_dir() {
+            self.open_file_change_window();
+            return;
+        }
+        #[cfg(unix)]
+        let sudo = {
+            use std::os::unix::ffi::OsStrExt;
+            let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+                return;
+            };
+            (unsafe { libc::access(c_path.as_ptr(), libc::W_OK) }) != 0
+        };
+        #[cfg(not(unix))]
+        let sudo = false;
+        match crate::desktop::spawn_editor(&self.config, &path, sudo, self.lang) {
+            Ok(_) => self.toast_info(tr(self.lang, "已打开编辑器", "Opened editor")),
+            Err(error) => self.toast_error(format!(
+                "{}: {error}",
+                tr(self.lang, "编辑失败", "edit failed")
+            )),
+        }
+    }
+
+    fn delete_file_change(&mut self) {
+        let Some(event) = self.selected_file_change() else {
+            return;
+        };
+        let path = event.path.clone();
+        let is_dir = event.is_dir;
+        self.request_action(PendingKind::DeletePath { path, is_dir });
+    }
+
+    fn execute_file_change(&mut self) {
+        let Some(event) = self.selected_file_change() else {
+            return;
+        };
+        let path = event.path.clone();
+        let meta = std::fs::metadata(&path);
+        let executable = meta.as_ref().map(|meta| meta.is_file()).unwrap_or(false) && {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                meta.as_ref()
+                    .map(|meta| meta.permissions().mode() & 0o111 != 0)
+                    .unwrap_or(false)
+            }
+            #[cfg(not(unix))]
+            {
+                true
+            }
+        };
+        if !executable {
+            self.toast_warn(tr(
+                self.lang,
+                "该路径不是可执行文件",
+                "The path is not an executable file",
+            ));
+            return;
+        }
+        self.request_action(PendingKind::ExecutePath { path });
     }
 
     fn has_context_pane(&self) -> bool {
@@ -2366,6 +2591,37 @@ impl App {
                     )
                 ),
             ),
+            PendingKind::DeletePath { path, is_dir } => (
+                tr(lang, "确认删除文件", "Confirm delete").to_string(),
+                format!(
+                    "{path}\n\n{}\n{}",
+                    tr(
+                        lang,
+                        if *is_dir {
+                            "删除空目录；非空目录会失败。"
+                        } else {
+                            "文件将被永久删除。"
+                        },
+                        if *is_dir {
+                            "The empty directory is removed; non-empty directories fail."
+                        } else {
+                            "The file is permanently deleted."
+                        }
+                    ),
+                    tr(lang, "此操作不可撤销。", "This cannot be undone.")
+                ),
+            ),
+            PendingKind::ExecutePath { path } => (
+                tr(lang, "确认执行文件", "Confirm execution").to_string(),
+                format!(
+                    "{path}\n\n{}",
+                    tr(
+                        lang,
+                        "将在新终端中执行该文件；请确认它是可信程序。",
+                        "The file runs in a new terminal; only execute trusted programs."
+                    )
+                ),
+            ),
             PendingKind::RootRtop { args, description } => (
                 tr(lang, "确认执行 root 操作", "Confirm root operation").to_string(),
                 format!(
@@ -2505,6 +2761,20 @@ impl App {
                     "Requested that the rtop instance exit.",
                 )
             }),
+            PendingKind::DeletePath { path, is_dir } => {
+                let result = if *is_dir {
+                    std::fs::remove_dir(path)
+                } else {
+                    std::fs::remove_file(path)
+                };
+                result
+                    .map_err(crate::error::Error::Io)
+                    .map(|_| ActionMessage::new("已删除选定路径。", "Removed the selected path."))
+            }
+            PendingKind::ExecutePath { path } => {
+                desktop::spawn_executable(&self.config, lang, std::path::Path::new(path))
+                    .map(|_| ActionMessage::new("已在新终端中执行。", "Started in a new terminal."))
+            }
             PendingKind::RootRtop { args, .. } => {
                 self.after_root_action();
                 desktop::spawn_root_rtop_command(&self.config, lang, args).map(|_| {
@@ -4197,7 +4467,23 @@ impl App {
             activity.tick(&self.snapshot);
         }
         if self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked() {
+            let selected_key = self
+                .file_changes
+                .events
+                .get(self.file_changes_selected)
+                .map(|event| (event.at, event.pid, event.path.clone()));
             self.file_changes.tick(&self.snapshot);
+            if let Some(key) = selected_key
+                && let Some(index) = self.file_changes.events.iter().position(|event| {
+                    event.at == key.0 && event.pid == key.1 && event.path == key.2
+                })
+            {
+                self.file_changes_selected = index;
+            } else {
+                self.file_changes_selected = self
+                    .file_changes_selected
+                    .min(self.file_changes.events.len().saturating_sub(1));
+            }
         }
         if self.mode == Mode::Instances
             && self.instances_loaded.elapsed() >= Duration::from_millis(500)
@@ -4548,6 +4834,9 @@ impl App {
             self.should_quit = true;
             return true;
         }
+        if self.pane == PaneFocus::Context && self.handle_global_file_key(&key) {
+            return self.should_quit;
+        }
         match key.code {
             KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
             KeyCode::Char('?') | KeyCode::F(1) => self.open_help(),
@@ -4849,6 +5138,58 @@ mod tests {
         input.clear();
         assert_eq!(input.value, "");
         assert_eq!(input.cursor, 0);
+    }
+
+    #[test]
+    fn global_file_changes_cursor_and_actions() {
+        use std::os::unix::fs::PermissionsExt;
+        let path =
+            std::env::temp_dir().join(format!("rtop-global-action-{}.sh", std::process::id()));
+        std::fs::write(
+            &path,
+            b"#!/bin/sh
+exit 0
+",
+        )
+        .unwrap();
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&path, perms).unwrap();
+        let mut app = App::demo(fixture(), Lang::Zh);
+        app.section = Section::Disks;
+        app.watched_pid = None;
+        app.pane = PaneFocus::Context;
+        for (index, name) in ["a.txt", "b.txt"].iter().enumerate() {
+            app.file_changes
+                .events
+                .push(crate::filemon::GlobalFileEvent {
+                    at: 1,
+                    kind: crate::filemon::GlobalFileKind::Create,
+                    pid: 10 + index as u32,
+                    app: "demo".into(),
+                    process: "demo".into(),
+                    path: path.display().to_string(),
+                    name: (*name).into(),
+                    size: 4,
+                    is_dir: false,
+                });
+        }
+        app.handle_key(key(KeyCode::Down));
+        assert_eq!(app.file_changes_selected, 1);
+        app.handle_key(key(KeyCode::Up));
+        assert_eq!(app.file_changes_selected, 0);
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.mode, Mode::Text);
+        app.mode = Mode::Normal;
+        app.text_modal = None;
+        app.handle_key(key(KeyCode::Char('d')));
+        assert_eq!(app.mode, Mode::Confirm);
+        app.handle_key(key(KeyCode::Char('n')));
+        app.mode = Mode::Normal;
+        app.handle_key(key(KeyCode::Char('x')));
+        assert_eq!(app.mode, Mode::Confirm);
+        app.handle_key(key(KeyCode::Char('n')));
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

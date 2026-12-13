@@ -427,7 +427,17 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             hints.push(("r", tr(lang, "刷新", "refresh")));
         }
     }
-    if app.detail {
+    if app.pane == PaneFocus::Context
+        && app.section == Section::Disks
+        && app.watched_pid.is_none()
+        && !app.is_locked()
+    {
+        hints.push(("Enter", tr(lang, "查看", "view")));
+        hints.push(("o", tr(lang, "新窗口", "new window")));
+        hints.push(("e", tr(lang, "编辑", "edit")));
+        hints.push(("d", tr(lang, "删除", "delete")));
+        hints.push(("x", tr(lang, "执行", "execute")));
+    } else if app.detail {
         hints.push(("PgUp/PgDn", tr(lang, "滚动详情", "scroll details")));
     }
     let adjustable_panel =
