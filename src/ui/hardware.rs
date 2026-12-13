@@ -12,7 +12,7 @@ use crate::model::{BatteryInfo, BlockDevice, HardwareInfo};
 use crate::util;
 
 use super::theme::Theme;
-use super::{bar_spans, header_row, pane_title, panel, visible_window};
+use super::{bar_spans, detail_action_lines, header_row, pane_title, panel, visible_window};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = Theme::new(app.dark);
@@ -340,19 +340,11 @@ fn block_detail(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        if app.is_locked() {
-            tr(
-                lang,
-                "x 锁定文件入口 · F 文件 · Enter 关闭详情",
-                "x scoped files · F files · Enter closes details",
-            )
-        } else {
-            tr(
-                lang,
-                "x 磁盘/分区操作 · Enter 关闭详情",
-                "x disk/partition actions · Enter closes details",
-            )
-        },
+        tr(
+            lang,
+            "↑↓ 选择操作 · Enter 执行 · Esc 关闭",
+            "↑↓ select · Enter run · Esc close",
+        ),
         theme.info_style(),
     )));
     lines.push(Line::from(Span::styled(
@@ -390,6 +382,10 @@ fn block_detail(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     if app.is_locked() {
         lines.retain(|line| !line.spans.iter().any(|span| span.content.contains(":disk")));
     }
+    let lines: Vec<Line> = detail_action_lines(app, lang, theme)
+        .into_iter()
+        .chain(lines)
+        .collect();
     frame.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })

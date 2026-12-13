@@ -229,6 +229,9 @@ pub enum MenuAction {
     DiskImage(String),
     Memory,
     Files(PathBuf),
+    ViewPath(PathBuf),
+    OpenPath(PathBuf),
+    EditPath(PathBuf),
 }
 
 #[derive(Debug, Clone)]
@@ -394,6 +397,8 @@ pub struct App {
     pub mode: Mode,
     pub detail: bool,
     pub detail_scroll: usize,
+    pub detail_actions: Vec<MenuChoice>,
+    pub detail_action_index: usize,
     pub pane: PaneFocus,
     pub context_scroll: usize,
     pub selected: usize,
@@ -500,6 +505,8 @@ impl App {
             mode: Mode::Normal,
             detail: false,
             detail_scroll: 0,
+            detail_actions: Vec::new(),
+            detail_action_index: 0,
             pane: PaneFocus::List,
             context_scroll: 0,
             selected: 0,
@@ -1108,6 +1115,7 @@ impl App {
         self.file_changes.events.get(self.file_changes_selected)
     }
 
+    #[allow(dead_code)]
     fn file_change_path(&self) -> Option<std::path::PathBuf> {
         self.selected_file_change()
             .map(|event| std::path::PathBuf::from(&event.path))
@@ -1146,29 +1154,102 @@ impl App {
                 true
             }
             KeyCode::Enter => {
-                self.view_file_change();
-                true
-            }
-            KeyCode::Char('o') => {
-                self.open_file_change_window();
-                true
-            }
-            KeyCode::Char('e') => {
-                self.edit_file_change();
-                true
-            }
-            KeyCode::Char('d') => {
-                self.delete_file_change();
-                true
-            }
-            KeyCode::Char('x') => {
-                self.execute_file_change();
+                self.open_file_change_detail();
                 true
             }
             _ => false,
         }
     }
 
+    fn open_file_change_detail(&mut self) {
+        let Some(event) = self.selected_file_change().cloned() else {
+            return;
+        };
+        let path = std::path::PathBuf::from(&event.path);
+        let mut choices = vec![
+            MenuChoice {
+                label: tr(self.lang, "查看内容", "View contents").into(),
+                description: tr(
+                    self.lang,
+                    "在文本窗口中查看；目录显示列表",
+                    "View text; directories list entries",
+                )
+                .into(),
+                action: MenuAction::ViewPath(path.clone()),
+            },
+            MenuChoice {
+                label: tr(self.lang, "新窗口打开", "Open in new window").into(),
+                description: tr(
+                    self.lang,
+                    "在文件浏览器窗口打开此路径",
+                    "Open this path in a file browser window",
+                )
+                .into(),
+                action: MenuAction::OpenPath(path.clone()),
+            },
+            MenuChoice {
+                label: tr(self.lang, "编辑", "Edit").into(),
+                description: tr(
+                    self.lang,
+                    "在终端编辑器中打开；无权限时使用 sudo",
+                    "Open in terminal editor; sudo when needed",
+                )
+                .into(),
+                action: MenuAction::EditPath(path.clone()),
+            },
+            MenuChoice {
+                label: tr(self.lang, "删除", "Delete").into(),
+                description: tr(
+                    self.lang,
+                    "删除文件或空目录（需确认）",
+                    "Delete file or empty directory (confirm)",
+                )
+                .into(),
+                action: MenuAction::Pending(PendingKind::DeletePath {
+                    path: event.path.clone(),
+                    is_dir: event.is_dir,
+                }),
+            },
+        ];
+        #[cfg(unix)]
+        let executable = {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(&path)
+                .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+                .unwrap_or(false)
+        };
+        #[cfg(not(unix))]
+        let executable = false;
+        if executable {
+            choices.push(MenuChoice {
+                label: tr(self.lang, "执行", "Execute").into(),
+                description: tr(
+                    self.lang,
+                    "在新终端执行（需确认）",
+                    "Run in a new terminal (confirm)",
+                )
+                .into(),
+                action: MenuAction::Pending(PendingKind::ExecutePath {
+                    path: event.path.clone(),
+                }),
+            });
+        }
+        self.menu = Some(MenuState {
+            title: format!(
+                "{} · {} · PID {} · {} · {}",
+                tr(self.lang, "文件详情", "File details"),
+                event.name,
+                event.pid,
+                event.process,
+                util::human_bytes(event.size)
+            ),
+            choices,
+            index: 0,
+        });
+        self.mode = Mode::ActionMenu;
+    }
+
+    #[allow(dead_code)]
     fn view_file_change(&mut self) {
         let Some(path) = self.file_change_path() else {
             return;
@@ -1233,6 +1314,7 @@ impl App {
         }
     }
 
+    #[allow(dead_code)]
     fn open_file_change_window(&mut self) {
         let Some(path) = self.file_change_path() else {
             return;
@@ -1250,6 +1332,7 @@ impl App {
         }
     }
 
+    #[allow(dead_code)]
     fn edit_file_change(&mut self) {
         let Some(path) = self.file_change_path() else {
             return;
@@ -1277,6 +1360,106 @@ impl App {
         }
     }
 
+    fn view_path(&mut self, path: &std::path::Path) {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        if path.is_dir() {
+            let lines = std::fs::read_dir(path)
+                .map(|entries| {
+                    entries
+                        .flatten()
+                        .take(2000)
+                        .map(|entry| {
+                            let name = entry.file_name().to_string_lossy().into_owned();
+                            let is_dir =
+                                entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
+                            format!("{}{}", if is_dir { "▸ " } else { "  " }, name)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_else(|error| vec![format!("无法读取目录: {error}")]);
+            self.open_text_modal(
+                format!("{} · {}", tr(self.lang, "目录", "directory"), name),
+                lines,
+            );
+            return;
+        }
+        match std::fs::read(path) {
+            Ok(data) if data.len() <= 256 * 1024 => {
+                if data.iter().take(8192).any(|byte| *byte == 0) {
+                    self.open_text_modal(
+                        name,
+                        vec![
+                            tr(
+                                self.lang,
+                                "二进制文件，不支持文本查看",
+                                "binary file; text view unavailable",
+                            )
+                            .to_string(),
+                        ],
+                    );
+                } else {
+                    let text = String::from_utf8_lossy(&data);
+                    let lines: Vec<String> = text.lines().take(2000).map(str::to_string).collect();
+                    self.open_text_modal(
+                        format!("{} · {name}", tr(self.lang, "查看", "view")),
+                        lines,
+                    );
+                }
+            }
+            Ok(_) => self.toast_warn(tr(
+                self.lang,
+                "文件过大，无法查看",
+                "file too large to view",
+            )),
+            Err(error) => self.toast_error(format!(
+                "{}: {error}",
+                tr(self.lang, "读取失败", "read failed")
+            )),
+        }
+    }
+
+    fn open_path_window(&mut self, path: &std::path::Path) {
+        match crate::desktop::spawn_files_window(&self.config, self.lang, path) {
+            Ok(_) => self.toast_info(tr(
+                self.lang,
+                "已在新窗口打开路径",
+                "Opened the path in a new window",
+            )),
+            Err(error) => self.toast_error(format!(
+                "{}: {error}",
+                tr(self.lang, "打开失败", "open failed")
+            )),
+        }
+    }
+
+    fn edit_path(&mut self, path: &std::path::Path) {
+        if path.is_dir() {
+            self.open_path_window(path);
+            return;
+        }
+        #[cfg(unix)]
+        let sudo = {
+            use std::os::unix::ffi::OsStrExt;
+            let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+                return;
+            };
+            (unsafe { libc::access(c_path.as_ptr(), libc::W_OK) }) != 0
+        };
+        #[cfg(not(unix))]
+        let sudo = false;
+        match crate::desktop::spawn_editor(&self.config, path, sudo, self.lang) {
+            Ok(_) => self.toast_info(tr(self.lang, "已打开编辑器", "Opened editor")),
+            Err(error) => self.toast_error(format!(
+                "{}: {error}",
+                tr(self.lang, "编辑失败", "edit failed")
+            )),
+        }
+    }
+
+    #[allow(dead_code)]
     fn delete_file_change(&mut self) {
         let Some(event) = self.selected_file_change() else {
             return;
@@ -1286,6 +1469,7 @@ impl App {
         self.request_action(PendingKind::DeletePath { path, is_dir });
     }
 
+    #[allow(dead_code)]
     fn execute_file_change(&mut self) {
         let Some(event) = self.selected_file_change() else {
             return;
@@ -1424,6 +1608,8 @@ impl App {
         self.scroll = 0;
         self.detail = false;
         self.detail_scroll = 0;
+        self.detail_actions.clear();
+        self.detail_action_index = 0;
         self.pane = PaneFocus::List;
         self.context_scroll = 0;
         if section == Section::Processes {
@@ -2327,6 +2513,10 @@ impl App {
         let index = menu.index.min(menu.choices.len() - 1);
         let action = menu.choices[index].action.clone();
         self.mode = Mode::Normal;
+        self.execute_menu_action(action);
+    }
+
+    fn execute_menu_action(&mut self, action: MenuAction) {
         match action {
             MenuAction::Pending(kind) => self.request_action(kind),
             MenuAction::Palette(text) => self.open_palette_with(text),
@@ -2342,7 +2532,42 @@ impl App {
             MenuAction::SetSection(section) => self.set_section(section),
             MenuAction::DiskImage(device) => self.open_disk_image_input(&device),
             MenuAction::Memory => self.open_memory(),
+            MenuAction::ViewPath(path) => self.view_path(&path),
+            MenuAction::OpenPath(path) => self.open_path_window(&path),
+            MenuAction::EditPath(path) => self.edit_path(&path),
         }
+    }
+
+    fn build_detail_actions(&mut self) {
+        let menu = match self.section {
+            Section::Processes => self.selected_process().map(|p| self.build_process_menu(p)),
+            Section::Services => self.selected_service().map(|s| self.build_service_menu(s)),
+            Section::Hardware => self
+                .selected_block_device()
+                .cloned()
+                .map(|device| self.build_disk_menu(&device)),
+            Section::Disks => self
+                .selected_disk()
+                .cloned()
+                .map(|disk| self.build_fs_disk_menu(&disk)),
+            Section::Network => self
+                .selected_network()
+                .map(|network| self.build_network_menu(&network.name)),
+            _ => None,
+        };
+        self.detail_actions = menu.map(|menu| menu.choices).unwrap_or_default();
+        self.detail_action_index = 0;
+    }
+
+    fn execute_detail_action(&mut self) {
+        if self.detail_actions.is_empty() {
+            return;
+        }
+        let index = self
+            .detail_action_index
+            .min(self.detail_actions.len().saturating_sub(1));
+        let action = self.detail_actions[index].action.clone();
+        self.execute_menu_action(action);
     }
 
     pub fn merge_focus(&mut self, focus: Option<FocusInfo>) {
@@ -4846,12 +5071,25 @@ impl App {
             KeyCode::Right => self.next_section(),
             KeyCode::Left => self.previous_section(),
             KeyCode::Char('j') | KeyCode::Down => match self.pane {
-                PaneFocus::Detail => self.scroll_detail(1),
+                PaneFocus::Detail => {
+                    if !self.detail_actions.is_empty() {
+                        self.detail_action_index = (self.detail_action_index + 1)
+                            .min(self.detail_actions.len().saturating_sub(1));
+                    } else {
+                        self.scroll_detail(1);
+                    }
+                }
                 PaneFocus::Context => self.scroll_context(1),
                 PaneFocus::List => self.move_selection(1),
             },
             KeyCode::Char('k') | KeyCode::Up => match self.pane {
-                PaneFocus::Detail => self.scroll_detail(-1),
+                PaneFocus::Detail => {
+                    if !self.detail_actions.is_empty() {
+                        self.detail_action_index = self.detail_action_index.saturating_sub(1);
+                    } else {
+                        self.scroll_detail(-1);
+                    }
+                }
                 PaneFocus::Context => self.scroll_context(-1),
                 PaneFocus::List => self.move_selection(-1),
             },
@@ -4955,8 +5193,14 @@ impl App {
             KeyCode::Char('-') | KeyCode::Char('_') => self.adjust_interval(250),
             KeyCode::Enter => {
                 if self.pane == PaneFocus::Detail {
+                    if !self.detail_actions.is_empty() {
+                        self.execute_detail_action();
+                        return self.should_quit;
+                    }
                     self.detail = false;
                     self.detail_scroll = 0;
+                    self.detail_actions.clear();
+                    self.detail_action_index = 0;
                     self.pane = PaneFocus::List;
                     return self.should_quit;
                 }
@@ -4968,6 +5212,14 @@ impl App {
                     Section::Processes => {
                         self.detail = !self.detail;
                         self.detail_scroll = 0;
+                        if self.detail {
+                            self.build_detail_actions();
+                            self.pane = PaneFocus::Detail;
+                        } else {
+                            self.detail_actions.clear();
+                            self.detail_action_index = 0;
+                            self.pane = PaneFocus::List;
+                        }
                     }
                     Section::Services
                     | Section::Disks
@@ -4979,11 +5231,27 @@ impl App {
                         }
                         self.detail = !self.detail;
                         self.detail_scroll = 0;
+                        if self.detail {
+                            self.build_detail_actions();
+                            self.pane = PaneFocus::Detail;
+                        } else {
+                            self.detail_actions.clear();
+                            self.detail_action_index = 0;
+                            self.pane = PaneFocus::List;
+                        }
                     }
                 }
             }
             KeyCode::Esc => {
-                if self.pane != PaneFocus::List {
+                if self.pane == PaneFocus::Detail {
+                    self.detail = false;
+                    self.detail_scroll = 0;
+                    self.detail_actions.clear();
+                    self.detail_action_index = 0;
+                    self.pane = PaneFocus::List;
+                    return self.should_quit;
+                }
+                if self.pane == PaneFocus::Context {
                     self.pane = PaneFocus::List;
                     return self.should_quit;
                 }
@@ -4994,6 +5262,8 @@ impl App {
                 }
                 self.detail = false;
                 self.detail_scroll = 0;
+                self.detail_actions.clear();
+                self.detail_action_index = 0;
                 if !self.current_filter().is_empty() {
                     self.clear_filter();
                 }
@@ -5179,14 +5449,20 @@ exit 0
         app.handle_key(key(KeyCode::Up));
         assert_eq!(app.file_changes_selected, 0);
         app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.mode, Mode::ActionMenu);
+        app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.mode, Mode::Text);
-        app.mode = Mode::Normal;
-        app.text_modal = None;
-        app.handle_key(key(KeyCode::Char('d')));
+        app.handle_key(key(KeyCode::Esc));
+        assert_eq!(app.mode, Mode::Normal);
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.mode, Mode::ActionMenu);
+        app.menu.as_mut().unwrap().index = 3;
+        app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.mode, Mode::Confirm);
         app.handle_key(key(KeyCode::Char('n')));
-        app.mode = Mode::Normal;
-        app.handle_key(key(KeyCode::Char('x')));
+        app.handle_key(key(KeyCode::Enter));
+        app.menu.as_mut().unwrap().index = 4;
+        app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.mode, Mode::Confirm);
         app.handle_key(key(KeyCode::Char('n')));
         let _ = std::fs::remove_file(path);
@@ -5207,12 +5483,19 @@ exit 0
         assert_eq!(app.selected, 0);
         app.handle_key(key(KeyCode::Enter));
         assert!(app.detail);
-        app.handle_key(key(KeyCode::Tab));
         assert_eq!(app.pane, PaneFocus::Detail);
-        app.handle_key(key(KeyCode::BackTab));
+        assert!(!app.detail_actions.is_empty());
+        app.handle_key(key(KeyCode::Down));
+        assert_eq!(app.detail_action_index, 1);
+        app.handle_key(key(KeyCode::Up));
+        assert_eq!(app.detail_action_index, 0);
+        app.handle_key(key(KeyCode::Tab));
         assert_eq!(app.pane, PaneFocus::List);
-        app.handle_key(key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::BackTab));
+        assert_eq!(app.pane, PaneFocus::Detail);
+        app.handle_key(key(KeyCode::Esc));
         assert!(!app.detail);
+        assert_eq!(app.pane, PaneFocus::List);
         app.handle_key(key(KeyCode::Right));
         assert_eq!(app.section, Section::Disks);
         app.handle_key(key(KeyCode::Left));
@@ -5419,6 +5702,9 @@ exit 0
         assert!(!app.process_view.iter().any(|process| process.pid == 1));
         app.handle_key(key(KeyCode::Enter));
         assert!(app.detail);
+        app.handle_key(key(KeyCode::Esc));
+        assert!(!app.detail);
+        assert!(app.app_scope.is_some());
         app.handle_key(key(KeyCode::Esc));
         assert!(app.app_scope.is_none());
         assert!(app.process_view.iter().any(|process| process.pid == 1));

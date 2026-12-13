@@ -12,7 +12,7 @@ use crate::model::{DiskInfo, NetInfo, SensorKind};
 use crate::util;
 
 use super::theme::Theme;
-use super::{bar_spans, header_row, pane_title, panel, visible_window};
+use super::{bar_spans, detail_action_lines, header_row, pane_title, panel, visible_window};
 
 pub fn draw_disks(frame: &mut Frame, area: Rect, app: &mut App) {
     if app.detail {
@@ -813,6 +813,10 @@ fn draw_disk_detail(frame: &mut Frame, area: Rect, app: &App) {
             &theme,
         ));
     }
+    let lines: Vec<Line> = detail_action_lines(app, lang, &theme)
+        .into_iter()
+        .chain(lines)
+        .collect();
     frame.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
@@ -1036,6 +1040,10 @@ fn draw_network_detail(frame: &mut Frame, area: Rect, app: &App) {
             theme.muted_style(),
         )));
     }
+    let lines: Vec<Line> = detail_action_lines(app, lang, &theme)
+        .into_iter()
+        .chain(lines)
+        .collect();
     frame.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
@@ -1123,6 +1131,10 @@ fn draw_sensor_detail(frame: &mut Frame, area: Rect, app: &App) {
             theme.muted_style(),
         )),
     ];
+    let lines: Vec<Line> = detail_action_lines(app, lang, &theme)
+        .into_iter()
+        .chain(lines)
+        .collect();
     frame.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
