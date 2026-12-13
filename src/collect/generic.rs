@@ -89,6 +89,10 @@ pub fn refresh_gpus(_hardware: &mut HardwareInfo) {}
 
 pub fn refresh_block_devices(_hardware: &mut HardwareInfo) {}
 
+pub fn window_map() -> std::collections::HashMap<u32, crate::model::WindowInfo> {
+    std::collections::HashMap::new()
+}
+
 pub fn process_connections(_pid: u32) -> Vec<crate::model::ProcessConnection> {
     Vec::new()
 }
