@@ -18,8 +18,10 @@ clippy:
 
 check: fmt clippy test
 
-install:
+install: release
 	cargo install --path . --locked
+	install -Dm755 target/release/rtop $(HOME)/.local/bin/rtop
+	install -Dm755 target/release/rtop-mem-helper $(HOME)/.local/bin/rtop-mem-helper
 	install -Dm755 target/release/rtop-audit-helper $(HOME)/.local/bin/rtop-audit-helper
 	install -Dm755 target/release/rtop-netcap-helper $(HOME)/.local/bin/rtop-netcap-helper
 	install -Dm755 target/release/rtop-ebpf-helper $(HOME)/.local/bin/rtop-ebpf-helper

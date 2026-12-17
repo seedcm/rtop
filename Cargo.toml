@@ -2,6 +2,7 @@
 name = "rtop"
 version = "0.1.0"
 edition = "2024"
+default-run = "rtop"
 rust-version = "1.89"
 description = "rtop — 面向人的系统信息查看、监视与操作工具 / human-friendly system monitor"
 license = "MIT"
