@@ -410,6 +410,10 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         Section::Network => {
             hints.push(("Enter", tr(lang, "详情", "details")));
             hints.push(("x", tr(lang, "网络/VPN 操作", "network/VPN actions")));
+            hints.push(("/", tr(lang, "过滤", "filter")));
+            hints.push(("s", tr(lang, "排序", "sort")));
+            hints.push(("v", tr(lang, "反向", "reverse")));
+            hints.push(("c", tr(lang, "清空", "clear")));
             hints.push(("r", tr(lang, "刷新", "refresh")));
         }
         Section::Sensors => {

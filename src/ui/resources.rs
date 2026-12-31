@@ -201,13 +201,29 @@ pub fn draw_network(frame: &mut Frame, area: Rect, app: &mut App) {
 }
 
 fn network_split(area: Rect, app: &App) -> std::rc::Rc<[Rect]> {
-    let height = app
+    let count = if app.is_locked() {
+        app.connections.len()
+    } else {
+        app.snapshot.networks.len()
+    };
+    let min_activity = app
         .config
         .ui
         .network_rows
-        .min(area.height.saturating_sub(6))
+        .clamp(4, 30)
+        .min(area.height.saturating_sub(5))
         .max(4);
-    Layout::vertical([Constraint::Min(6), Constraint::Length(height)]).split(area)
+    let mut top_needed = (count as u16).saturating_add(4).max(5);
+    if app.detail && !app.network_detail {
+        top_needed = top_needed.max(12);
+    }
+    let max_top = area.height.saturating_sub(min_activity).max(5);
+    let top_height = top_needed.min(max_top).max(5);
+    Layout::vertical([
+        Constraint::Length(top_height),
+        Constraint::Min(min_activity),
+    ])
+    .split(area)
 }
 
 fn draw_network_top(frame: &mut Frame, area: Rect, app: &mut App) {

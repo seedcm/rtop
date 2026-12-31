@@ -478,6 +478,10 @@ pub struct App {
     pub file_changes: crate::filemon::GlobalFileMonitor,
     pub file_changes_selected: usize,
     pub net_records: Vec<crate::netactivity::NetActivityRecord>,
+    pub net_view: Vec<crate::netactivity::NetActivityRecord>,
+    pub net_filter: String,
+    pub net_sort: crate::netactivity::NetSort,
+    pub net_sort_desc: bool,
     pub net_selected: usize,
     pub network_detail: bool,
     pub net_capture_terminals: Vec<u32>,
@@ -589,6 +593,10 @@ impl App {
             file_changes: crate::filemon::GlobalFileMonitor::new(),
             file_changes_selected: 0,
             net_records: Vec::new(),
+            net_view: Vec::new(),
+            net_filter: String::new(),
+            net_sort: crate::netactivity::NetSort::Time,
+            net_sort_desc: true,
             net_selected: 0,
             network_detail: false,
             net_capture_terminals: Vec::new(),
@@ -1094,6 +1102,7 @@ impl App {
         match self.section {
             Section::Processes => &self.process_filter,
             Section::Services => &self.service_filter,
+            Section::Network => &self.net_filter,
             _ => "",
         }
     }
@@ -1138,8 +1147,65 @@ impl App {
         }
     }
 
-    fn selected_net_record(&self) -> Option<&crate::netactivity::NetActivityRecord> {
-        self.net_records.get(self.net_selected)
+    pub fn selected_net_record(&self) -> Option<&crate::netactivity::NetActivityRecord> {
+        self.net_view.get(self.net_selected)
+    }
+
+    fn rebuild_net_view(&mut self) {
+        let selected_key = self
+            .net_view
+            .get(self.net_selected)
+            .map(crate::netactivity::NetActivityRecord::key);
+        self.net_view = crate::netactivity::filter_and_sort(
+            &self.net_records,
+            &self.net_filter,
+            self.net_sort,
+            self.net_sort_desc,
+            crate::timefmt::now(),
+        );
+        if let Some(key) = selected_key.clone()
+            && let Some(index) = self.net_view.iter().position(|record| record.key() == key)
+        {
+            self.net_selected = index;
+        } else {
+            self.net_selected = 0;
+        }
+        let new_key = self
+            .net_view
+            .get(self.net_selected)
+            .map(crate::netactivity::NetActivityRecord::key);
+        if self.network_detail && selected_key != new_key {
+            if let Some(record) = self.net_view.get(self.net_selected).cloned() {
+                self.detail_actions = self.network_activity_choices(&record);
+                self.detail_action_index = 0;
+                self.detail_scroll = 0;
+            } else {
+                self.detail_actions.clear();
+                self.detail_action_index = 0;
+            }
+        }
+    }
+
+    fn cycle_net_sort(&mut self) {
+        self.net_sort = self.net_sort.next();
+        self.rebuild_net_view();
+        self.toast_info(format!(
+            "{}: {} {}",
+            tr(self.lang, "网络活动排序", "network activity sort"),
+            self.net_sort.label(self.lang),
+            if self.net_sort_desc { "↓" } else { "↑" }
+        ));
+    }
+
+    fn toggle_net_sort(&mut self) {
+        self.net_sort_desc = !self.net_sort_desc;
+        self.rebuild_net_view();
+        self.toast_info(format!(
+            "{}: {} {}",
+            tr(self.lang, "网络活动排序", "network activity sort"),
+            self.net_sort.label(self.lang),
+            if self.net_sort_desc { "↓" } else { "↑" }
+        ));
     }
 
     fn network_activity_choices(
@@ -1254,7 +1320,7 @@ impl App {
         if self.section != Section::Network || self.pane != PaneFocus::Context {
             return false;
         }
-        let len = self.net_records.len();
+        let len = self.net_view.len();
         let changed = match key.code {
             KeyCode::Up | KeyCode::Char('k') => {
                 self.net_selected = self.net_selected.saturating_sub(1);
@@ -1290,6 +1356,22 @@ impl App {
             }
             KeyCode::Char('x') => {
                 self.open_network_activity_menu();
+                true
+            }
+            KeyCode::Char('/') => {
+                self.open_filter();
+                true
+            }
+            KeyCode::Char('s') => {
+                self.cycle_net_sort();
+                true
+            }
+            KeyCode::Char('v') => {
+                self.toggle_net_sort();
+                true
+            }
+            KeyCode::Char('c') => {
+                self.clear_filter();
                 true
             }
             _ => false,
@@ -2047,9 +2129,11 @@ impl App {
         match self.section {
             Section::Processes => self.process_filter.clear(),
             Section::Services => self.service_filter.clear(),
+            Section::Network => self.net_filter.clear(),
             _ => {}
         }
         self.rebuild_views();
+        self.rebuild_net_view();
         self.toast_info(tr(self.lang, "已清除过滤", "Filter cleared"));
     }
 
@@ -2057,9 +2141,11 @@ impl App {
         match self.section {
             Section::Processes => self.process_filter = self.filter_input.value.clone(),
             Section::Services => self.service_filter = self.filter_input.value.clone(),
+            Section::Network => self.net_filter = self.filter_input.value.clone(),
             _ => {}
         }
         self.rebuild_views();
+        self.rebuild_net_view();
     }
 
     pub fn open_palette(&mut self) {
@@ -2075,7 +2161,10 @@ impl App {
     }
 
     pub fn open_filter(&mut self) {
-        if !matches!(self.section, Section::Processes | Section::Services) {
+        if !matches!(
+            self.section,
+            Section::Processes | Section::Services | Section::Network
+        ) {
             self.toast_warn(tr(
                 self.lang,
                 "此分区不支持过滤（进程/服务支持）",
@@ -5142,27 +5231,12 @@ impl App {
 
     pub fn tick(&mut self) {
         self.handle_instance_command();
-        let selected_net = self
-            .net_records
-            .get(self.net_selected)
-            .map(crate::netactivity::NetActivityRecord::key);
         crate::netactivity::update_records(
             &mut self.net_records,
             &self.snapshot,
             crate::timefmt::now(),
         );
-        if let Some(key) = selected_net
-            && let Some(index) = self
-                .net_records
-                .iter()
-                .position(|record| record.key() == key)
-        {
-            self.net_selected = index;
-        } else {
-            self.net_selected = self
-                .net_selected
-                .min(self.net_records.len().saturating_sub(1));
-        }
+        self.rebuild_net_view();
         if let Some(files) = self.files.as_mut() {
             files.tick();
         }
@@ -5382,9 +5456,11 @@ impl App {
                         match self.section {
                             Section::Processes => self.process_filter = self.filter_backup.clone(),
                             Section::Services => self.service_filter = self.filter_backup.clone(),
+                            Section::Network => self.net_filter = self.filter_backup.clone(),
                             _ => {}
                         }
                         self.rebuild_views();
+                        self.rebuild_net_view();
                         self.mode = Mode::Normal;
                     }
                     KeyCode::Enter => {
@@ -5392,6 +5468,7 @@ impl App {
                         let count = match self.section {
                             Section::Processes => self.process_view.len(),
                             Section::Services => self.service_view.len(),
+                            Section::Network => self.net_view.len(),
                             _ => 0,
                         };
                         self.toast_info(format!("{}: {}", tr(self.lang, "匹配", "matches"), count));
@@ -5618,6 +5695,10 @@ impl App {
                 if self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked()
                 {
                     self.save_default_records(crate::records::RecordKind::FileChanges);
+                } else if self.section == Section::Network
+                    && (self.pane == PaneFocus::Context || self.network_detail)
+                {
+                    self.cycle_net_sort();
                 } else {
                     self.cycle_sort();
                 }
@@ -5628,7 +5709,15 @@ impl App {
                     self.prompt_save_records(crate::records::RecordKind::FileChanges, Mode::Normal);
                 }
             }
-            KeyCode::Char('v') => self.toggle_sort_direction(),
+            KeyCode::Char('v') => {
+                if self.section == Section::Network
+                    && (self.pane == PaneFocus::Context || self.network_detail)
+                {
+                    self.toggle_net_sort();
+                } else {
+                    self.toggle_sort_direction();
+                }
+            }
             KeyCode::Char('x') => {
                 if self.section == Section::Network
                     && (self.pane == PaneFocus::Context || self.network_detail)
@@ -5928,6 +6017,54 @@ mod tests {
     }
 
     #[test]
+    fn network_activity_filter_and_sort_keys_work() {
+        let mut app = App::demo(fixture(), Lang::Zh);
+        app.section = Section::Network;
+        app.pane = PaneFocus::Context;
+        app.net_records = vec![
+            crate::netactivity::NetActivityRecord {
+                app: "Firefox".into(),
+                pid: 2,
+                process: "firefox".into(),
+                remote: "1.1.1.1".into(),
+                remote_port: 443,
+                active: true,
+                ..Default::default()
+            },
+            crate::netactivity::NetActivityRecord {
+                app: "Steam".into(),
+                pid: 3,
+                process: "steam".into(),
+                remote: "2.2.2.2".into(),
+                remote_port: 27015,
+                active: true,
+                ..Default::default()
+            },
+        ];
+        app.rebuild_net_view();
+        assert_eq!(app.net_view.len(), 2);
+        app.handle_key(key(KeyCode::Char('/')));
+        assert_eq!(app.mode, Mode::Filter);
+        for ch in "steam".chars() {
+            app.handle_key(key(KeyCode::Char(ch)));
+        }
+        assert_eq!(app.net_filter, "steam");
+        assert_eq!(app.net_view.len(), 1);
+        assert_eq!(app.net_view[0].pid, 3);
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.mode, Mode::Normal);
+        app.handle_key(key(KeyCode::Char('c')));
+        assert_eq!(app.net_filter, "");
+        assert_eq!(app.net_view.len(), 2);
+        let before = app.net_sort;
+        app.handle_key(key(KeyCode::Char('s')));
+        assert_ne!(app.net_sort, before);
+        let desc = app.net_sort_desc;
+        app.handle_key(key(KeyCode::Char('v')));
+        assert_ne!(app.net_sort_desc, desc);
+    }
+
+    #[test]
     fn network_activity_actions_wire_to_existing_commands() {
         let make = || {
             let mut app = App::demo(fixture(), Lang::Zh);
@@ -6005,6 +6142,7 @@ mod tests {
                 ..Default::default()
             },
         ];
+        app.rebuild_net_view();
         app.handle_key(key(KeyCode::Down));
         assert_eq!(app.net_selected, 1);
         app.handle_key(key(KeyCode::Enter));

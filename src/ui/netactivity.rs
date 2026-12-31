@@ -48,10 +48,11 @@ pub fn draw_list(frame: &mut Frame, area: Rect, app: &App) {
     let lang = app.lang;
     let compact = area.width < 115;
     let visible = area.height.saturating_sub(3).max(1) as usize;
-    let start = window_start(app.net_selected, app.net_records.len(), visible);
+    let total = app.net_records.len();
+    let start = window_start(app.net_selected, app.net_view.len(), visible);
     let now = timefmt::now();
     let mut rows = Vec::new();
-    for (index, record) in app.net_records.iter().enumerate().skip(start).take(visible) {
+    for (index, record) in app.net_view.iter().enumerate().skip(start).take(visible) {
         let selected =
             (app.pane == PaneFocus::Context || app.network_detail) && index == app.net_selected;
         let style = if selected {
@@ -146,33 +147,40 @@ pub fn draw_list(frame: &mut Frame, area: Rect, app: &App) {
                 app,
                 PaneFocus::Context,
                 format!(
-                    "{} · {} · {} {}",
+                    "{} · {}{} · {} {} · {}: {} {}",
                     if app.watched_pid.is_none() {
                         tr(lang, "全系统网络活动", "system network activity")
                     } else {
                         tr(lang, "网络活动", "network activity")
                     },
-                    app.net_records.len(),
-                    app.net_records
-                        .iter()
-                        .filter(|record| record.active)
-                        .count(),
-                    tr(lang, "活动", "active")
+                    app.net_view.len(),
+                    if app.net_filter.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" / {total} · /{}", app.net_filter)
+                    },
+                    app.net_view.iter().filter(|record| record.active).count(),
+                    tr(lang, "活动", "active"),
+                    tr(lang, "排序", "sort"),
+                    app.net_sort.label(lang),
+                    if app.net_sort_desc { "↓" } else { "↑" }
                 ),
             ),
             &theme,
         ));
     frame.render_widget(table, area);
-    if app.net_records.is_empty() {
+    if app.net_view.is_empty() {
+        let message = if total == 0 {
+            tr(
+                lang,
+                "正在采样网络连接；需要 ss；无 sudo 时仅显示当前用户，x 菜单可获取 sudo 权限",
+                "Sampling connections; needs ss; without sudo only your processes show; use x for sudo",
+            )
+        } else {
+            tr(lang, "没有匹配的网络活动", "no matching network activity")
+        };
         frame.render_widget(
-            Paragraph::new(Span::styled(
-                tr(
-                    lang,
-                    "正在采样网络连接；需要 ss；无 sudo 时仅显示当前用户，x 菜单可获取 sudo 权限",
-                    "Sampling connections; needs ss; without sudo only your processes show; use x for sudo",
-                ),
-                theme.muted_style(),
-            )),
+            Paragraph::new(Span::styled(message, theme.muted_style())),
             Rect::new(
                 area.x + 2,
                 area.y + 3,
@@ -196,7 +204,7 @@ pub fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
     );
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let Some(record) = app.net_records.get(app.net_selected) else {
+    let Some(record) = app.selected_net_record() else {
         frame.render_widget(
             Paragraph::new(Span::styled(
                 tr(lang, "未选择网络活动", "no network activity selected"),
