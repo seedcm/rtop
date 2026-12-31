@@ -8,6 +8,7 @@ pub mod hardware;
 pub mod instances;
 pub mod memory;
 pub mod modals;
+pub mod netactivity;
 pub mod overview;
 pub mod privilege;
 pub mod processes;
@@ -447,6 +448,7 @@ fn normal_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     }
     let adjustable_panel =
         (app.section == Section::Disks && app.watched_pid.is_none() && !app.is_locked())
+            || (app.section == Section::Network && !app.is_locked())
             || (app.watched_pid.is_some()
                 && !app.is_locked()
                 && matches!(

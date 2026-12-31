@@ -33,6 +33,7 @@ pub mod instances;
 pub mod memory;
 pub mod memory_view;
 pub mod model;
+pub mod netactivity;
 pub mod netdiag;
 pub mod netops;
 #[cfg(target_os = "linux")]

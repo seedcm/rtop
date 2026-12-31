@@ -91,6 +91,7 @@ pub struct Collector {
     service_cache: Option<ServiceCache>,
     hardware: Option<HardwareInfo>,
     last_net: Option<(Instant, NetTotals)>,
+    net_usage_prev: HashMap<String, (u64, u64, Instant)>,
     last_disk: Option<(Instant, HashMap<String, DiskIo>)>,
     focus_cache: Option<(Instant, Option<FocusInfo>)>,
     sensor_cache: Option<(Instant, Vec<Sensor>)>,
@@ -125,6 +126,7 @@ impl Collector {
             service_cache: None,
             hardware: None,
             last_net: None,
+            net_usage_prev: HashMap::new(),
             last_disk: None,
             focus_cache: None,
             sensor_cache: None,
@@ -197,6 +199,7 @@ impl Collector {
         snap.load = self.load_info();
         snap.disks = self.disk_info();
         snap.networks = self.network_info();
+        snap.network_usage = platform::collect_network_usage(&mut self.net_usage_prev);
         if options.processes {
             snap.processes = self.process_info(options);
             snap.windows = platform::window_map();

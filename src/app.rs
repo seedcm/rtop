@@ -235,6 +235,8 @@ pub enum MenuAction {
     OpenDefault(PathBuf),
     OpenWith(PathBuf, String),
     ChooseApp(PathBuf, crate::apps::AppPurpose),
+    NetworkCapture(u32),
+    ProcessDetail(u32),
 }
 
 #[derive(Debug, Clone)]
@@ -474,6 +476,10 @@ pub struct App {
     pub watch_activity: Option<crate::activity::ActivityMonitor>,
     pub file_changes: crate::filemon::GlobalFileMonitor,
     pub file_changes_selected: usize,
+    pub net_records: Vec<crate::netactivity::NetActivityRecord>,
+    pub net_selected: usize,
+    pub network_detail: bool,
+    pub net_capture_terminals: Vec<u32>,
     pub activity_scroll: usize,
     pub privilege: Option<crate::privilege::PrivilegeReport>,
     pub action_return_mode: Option<Mode>,
@@ -492,6 +498,17 @@ impl std::fmt::Debug for App {
             .field("selected", &self.selected)
             .field("processes", &self.process_view.len())
             .finish()
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        for pid in &self.net_capture_terminals {
+            unsafe {
+                libc::kill(*pid as i32, libc::SIGTERM);
+            }
+        }
     }
 }
 
@@ -570,6 +587,10 @@ impl App {
             watch_activity: None,
             file_changes: crate::filemon::GlobalFileMonitor::new(),
             file_changes_selected: 0,
+            net_records: Vec::new(),
+            net_selected: 0,
+            network_detail: false,
+            net_capture_terminals: Vec::new(),
             activity_scroll: 0,
             privilege: None,
             action_return_mode: None,
@@ -1116,6 +1137,214 @@ impl App {
         }
     }
 
+    fn selected_net_record(&self) -> Option<&crate::netactivity::NetActivityRecord> {
+        self.net_records.get(self.net_selected)
+    }
+
+    fn network_activity_choices(
+        &self,
+        record: &crate::netactivity::NetActivityRecord,
+    ) -> Vec<MenuChoice> {
+        vec![
+            MenuChoice {
+                label: tr(self.lang, "查看进程详情", "process details").into(),
+                description: tr(
+                    self.lang,
+                    "打开该进程详情与网络历史",
+                    "open the process details and network history",
+                )
+                .into(),
+                action: MenuAction::ProcessDetail(record.pid),
+            },
+            MenuChoice {
+                label: tr(self.lang, "加入监听", "watch process").into(),
+                description: tr(
+                    self.lang,
+                    "在概览和监视上下文中固定该进程",
+                    "pin this process in the overview and context",
+                )
+                .into(),
+                action: MenuAction::Watch(Some(record.pid)),
+            },
+            MenuChoice {
+                label: tr(self.lang, "终止网络访问", "terminate network access").into(),
+                description: tr(
+                    self.lang,
+                    "向该进程发送 SIGTERM（会结束进程，需要确认）",
+                    "send SIGTERM to the process (terminates it; confirm)",
+                )
+                .into(),
+                action: MenuAction::Pending(PendingKind::Signal {
+                    pid: record.pid,
+                    signal: Signal::Term,
+                    process_name: record.process.clone(),
+                }),
+            },
+            MenuChoice {
+                label: tr(self.lang, "网络抓包", "network capture").into(),
+                description: tr(
+                    self.lang,
+                    "在新终端启动 rtop-netcap-helper（需要 sudo）",
+                    "start rtop-netcap-helper in a new terminal (sudo)",
+                )
+                .into(),
+                action: MenuAction::NetworkCapture(record.pid),
+            },
+            MenuChoice {
+                label: tr(self.lang, "编辑网络配置…", "edit network configuration…").into(),
+                description: tr(
+                    self.lang,
+                    "打开命令面板输入 net 配置命令",
+                    "open the command palette with net commands",
+                )
+                .into(),
+                action: MenuAction::Palette("net ".to_string()),
+            },
+        ]
+    }
+
+    fn open_network_activity_detail(&mut self) {
+        let Some(record) = self.selected_net_record().cloned() else {
+            return;
+        };
+        self.network_detail = true;
+        self.detail = true;
+        self.detail_scroll = 0;
+        self.detail_actions = self.network_activity_choices(&record);
+        self.detail_action_index = 0;
+        self.pane = PaneFocus::Detail;
+    }
+
+    fn open_network_activity_menu(&mut self) {
+        let Some(record) = self.selected_net_record().cloned() else {
+            self.toast_warn(tr(
+                self.lang,
+                "当前没有选中的网络活动",
+                "No network activity selected",
+            ));
+            return;
+        };
+        let choices = self.network_activity_choices(&record);
+        self.menu = Some(MenuState {
+            title: format!(
+                "{} · {} PID {}",
+                tr(self.lang, "网络活动操作", "Network activity actions"),
+                record.process,
+                record.pid
+            ),
+            choices,
+            index: 0,
+        });
+        self.menu_return_mode = Some(Mode::Normal);
+        self.mode = Mode::ActionMenu;
+    }
+
+    fn handle_network_activity_key(&mut self, key: &KeyEvent) -> bool {
+        if self.section != Section::Network || self.pane != PaneFocus::Context {
+            return false;
+        }
+        let len = self.net_records.len();
+        let changed = match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.net_selected = self.net_selected.saturating_sub(1);
+                true
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.net_selected = (self.net_selected + 1).min(len.saturating_sub(1));
+                true
+            }
+            KeyCode::PageUp => {
+                self.net_selected = self.net_selected.saturating_sub(10);
+                true
+            }
+            KeyCode::PageDown => {
+                self.net_selected = (self.net_selected + 10).min(len.saturating_sub(1));
+                true
+            }
+            KeyCode::Home | KeyCode::Char('g') => {
+                self.net_selected = 0;
+                true
+            }
+            KeyCode::End | KeyCode::Char('G') => {
+                self.net_selected = len.saturating_sub(1);
+                true
+            }
+            KeyCode::Enter => {
+                if self.network_detail {
+                    self.pane = PaneFocus::Detail;
+                } else {
+                    self.open_network_activity_detail();
+                }
+                true
+            }
+            KeyCode::Char('x') => {
+                self.open_network_activity_menu();
+                true
+            }
+            _ => false,
+        };
+        if changed
+            && self.network_detail
+            && !matches!(key.code, KeyCode::Enter | KeyCode::Char('x'))
+            && let Some(record) = self.selected_net_record().cloned()
+        {
+            self.detail_actions = self.network_activity_choices(&record);
+            self.detail_action_index = 0;
+            self.detail_scroll = 0;
+        }
+        changed
+    }
+
+    fn start_network_capture(&mut self, pid: u32) {
+        let output = crate::instances::runtime_dir()
+            .join("audit")
+            .join(format!("net-{pid}-{}.jsonl", crate::timefmt::now()));
+        if let Some(parent) = output.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match crate::desktop::spawn_netcap(&self.config, pid, &output, self.lang) {
+            Ok(terminal) => {
+                self.net_capture_terminals.push(terminal);
+                self.toast_info(tr(
+                    self.lang,
+                    "网络抓包已在新终端启动；输入 sudo 密码后运行",
+                    "Network capture started; enter sudo password in the new terminal",
+                ));
+            }
+            Err(error) => self.toast_error(format!(
+                "{}: {error}",
+                tr(
+                    self.lang,
+                    "网络抓包启动失败",
+                    "Cannot start network capture"
+                )
+            )),
+        }
+    }
+
+    fn show_process_from_network(&mut self, pid: u32) {
+        self.set_section(Section::Processes);
+        if let Some(index) = self
+            .process_view
+            .iter()
+            .position(|process| process.pid == pid)
+        {
+            self.selected = index;
+            self.detail = true;
+            self.build_detail_actions();
+            self.pane = PaneFocus::Detail;
+        } else {
+            self.toast_warn(format!(
+                "{}: PID {pid}",
+                tr(
+                    self.lang,
+                    "进程已不存在或未在列表中",
+                    "Process is gone or not listed"
+                )
+            ));
+        }
+    }
+
     fn global_file_changes_active(&self) -> bool {
         self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked()
     }
@@ -1525,6 +1754,7 @@ impl App {
             return false;
         }
         (self.section == Section::Disks && self.watched_pid.is_none())
+            || self.section == Section::Network
             || (self.watched_pid.is_some()
                 && matches!(
                     self.section,
@@ -1617,13 +1847,14 @@ impl App {
     fn adjust_panel_rows(&mut self, delta: i16) {
         let is_global_files =
             self.section == Section::Disks && self.watched_pid.is_none() && !self.is_locked();
+        let is_network = self.section == Section::Network && !self.is_locked();
         let is_context = self.watched_pid.is_some()
             && matches!(
                 self.section,
                 Section::Disks | Section::Network | Section::Services | Section::Hardware
             )
             && !self.is_locked();
-        if !is_global_files && !is_context {
+        if !is_global_files && !is_context && !is_network {
             self.toast_info(tr(
                 self.lang,
                 "当前分区没有可调整的信息面板；请到磁盘/网络/服务/硬件查看",
@@ -1633,6 +1864,8 @@ impl App {
         }
         let value = if is_global_files {
             &mut self.config.ui.file_changes_rows
+        } else if is_network && !is_context {
+            &mut self.config.ui.network_rows
         } else {
             &mut self.config.ui.context_rows
         };
@@ -1667,6 +1900,7 @@ impl App {
         self.scroll = 0;
         self.detail = false;
         self.file_change_detail = false;
+        self.network_detail = false;
         self.detail_scroll = 0;
         self.detail_actions.clear();
         self.detail_action_index = 0;
@@ -2620,6 +2854,8 @@ impl App {
             MenuAction::ChooseApp(path, purpose) => {
                 self.open_app_chooser(&path, purpose, Mode::Normal);
             }
+            MenuAction::NetworkCapture(pid) => self.start_network_capture(pid),
+            MenuAction::ProcessDetail(pid) => self.show_process_from_network(pid),
         }
     }
 
@@ -2704,6 +2940,15 @@ impl App {
     }
 
     fn build_detail_actions(&mut self) {
+        if self.network_detail {
+            self.detail_actions = self
+                .net_records
+                .get(self.net_selected)
+                .map(|record| self.network_activity_choices(record))
+                .unwrap_or_default();
+            self.detail_action_index = 0;
+            return;
+        }
         if self.file_change_detail {
             self.detail_actions = self
                 .selected_file_change()
@@ -4870,6 +5115,27 @@ impl App {
 
     pub fn tick(&mut self) {
         self.handle_instance_command();
+        let selected_net = self
+            .net_records
+            .get(self.net_selected)
+            .map(crate::netactivity::NetActivityRecord::key);
+        crate::netactivity::update_records(
+            &mut self.net_records,
+            &self.snapshot,
+            crate::timefmt::now(),
+        );
+        if let Some(key) = selected_net
+            && let Some(index) = self
+                .net_records
+                .iter()
+                .position(|record| record.key() == key)
+        {
+            self.net_selected = index;
+        } else {
+            self.net_selected = self
+                .net_selected
+                .min(self.net_records.len().saturating_sub(1));
+        }
         if let Some(files) = self.files.as_mut() {
             files.tick();
         }
@@ -5251,6 +5517,12 @@ impl App {
         if self.pane == PaneFocus::Context && self.handle_global_file_key(&key) {
             return self.should_quit;
         }
+        if self.pane == PaneFocus::Context
+            && self.section == Section::Network
+            && self.handle_network_activity_key(&key)
+        {
+            return self.should_quit;
+        }
         match key.code {
             KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
             KeyCode::Char('?') | KeyCode::F(1) => self.open_help(),
@@ -5330,7 +5602,15 @@ impl App {
                 }
             }
             KeyCode::Char('v') => self.toggle_sort_direction(),
-            KeyCode::Char('x') => self.open_action_menu(),
+            KeyCode::Char('x') => {
+                if self.section == Section::Network
+                    && (self.pane == PaneFocus::Context || self.network_detail)
+                {
+                    self.open_network_activity_menu();
+                } else {
+                    self.open_action_menu();
+                }
+            }
             KeyCode::Char('m') => self.open_memory(),
             KeyCode::Char('o') => self.open_instances(),
             KeyCode::Char('e') => self.open_export(),
@@ -5434,6 +5714,15 @@ impl App {
                 }
             }
             KeyCode::Esc => {
+                if self.network_detail {
+                    self.network_detail = false;
+                    self.detail = false;
+                    self.detail_scroll = 0;
+                    self.detail_actions.clear();
+                    self.detail_action_index = 0;
+                    self.pane = PaneFocus::List;
+                    return self.should_quit;
+                }
                 if self.file_change_detail {
                     self.file_change_detail = false;
                     self.detail = false;
@@ -5609,6 +5898,51 @@ mod tests {
         input.clear();
         assert_eq!(input.value, "");
         assert_eq!(input.cursor, 0);
+    }
+
+    #[test]
+    fn network_activity_cursor_detail_and_x_menu() {
+        let mut app = App::demo(fixture(), Lang::Zh);
+        app.section = Section::Network;
+        app.pane = PaneFocus::Context;
+        app.net_records = vec![
+            crate::netactivity::NetActivityRecord {
+                app: "app".into(),
+                pid: 10,
+                process: "app".into(),
+                remote: "1.2.3.4".into(),
+                remote_port: 443,
+                active: true,
+                first_seen: 1,
+                last_seen: 1,
+                ..Default::default()
+            },
+            crate::netactivity::NetActivityRecord {
+                app: "b".into(),
+                pid: 11,
+                process: "b".into(),
+                remote: "5.6.7.8".into(),
+                remote_port: 80,
+                active: true,
+                first_seen: 1,
+                last_seen: 1,
+                ..Default::default()
+            },
+        ];
+        app.handle_key(key(KeyCode::Down));
+        assert_eq!(app.net_selected, 1);
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.network_detail);
+        assert_eq!(app.pane, PaneFocus::Detail);
+        assert!(!app.detail_actions.is_empty());
+        app.handle_key(key(KeyCode::Char('x')));
+        assert_eq!(app.mode, Mode::ActionMenu);
+        app.handle_key(key(KeyCode::Esc));
+        assert_eq!(app.mode, Mode::Normal);
+        app.handle_key(key(KeyCode::Esc));
+        assert!(!app.network_detail);
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(app.pane, PaneFocus::Context);
     }
 
     #[test]

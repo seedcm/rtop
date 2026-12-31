@@ -117,6 +117,8 @@ pub struct Snapshot {
     pub load: LoadInfo,
     pub disks: Vec<DiskInfo>,
     pub networks: Vec<NetInfo>,
+    #[serde(default)]
+    pub network_usage: Vec<NetworkUsage>,
     pub sensors: Vec<Sensor>,
     pub processes: Vec<ProcessInfo>,
     pub services: Vec<ServiceInfo>,
@@ -312,6 +314,24 @@ pub struct ProcessConnection {
     pub remote: String,
     pub state: String,
     pub inode: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NetworkUsage {
+    pub pid: u32,
+    pub process: String,
+    pub protocol: String,
+    pub local: String,
+    pub local_port: u16,
+    pub remote: String,
+    pub remote_ip: String,
+    pub remote_port: u16,
+    pub state: String,
+    pub bytes_sent: u64,
+    pub bytes_received: u64,
+    pub send_rate: f64,
+    pub recv_rate: f64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

@@ -120,6 +120,8 @@ pub struct UiConfig {
     pub file_changes_rows: u16,
     /// Width in columns of the side detail pane.
     pub detail_width: u16,
+    /// Rows reserved for the network module's application activity layer.
+    pub network_rows: u16,
 }
 
 impl Default for UiConfig {
@@ -128,6 +130,7 @@ impl Default for UiConfig {
             context_rows: 10,
             file_changes_rows: 12,
             detail_width: 52,
+            network_rows: 12,
         }
     }
 }
@@ -230,6 +233,7 @@ impl Config {
         self.ui.context_rows = self.ui.context_rows.clamp(4, 30);
         self.ui.file_changes_rows = self.ui.file_changes_rows.clamp(4, 30);
         self.ui.detail_width = self.ui.detail_width.clamp(30, 90);
+        self.ui.network_rows = self.ui.network_rows.clamp(4, 30);
         self
     }
 
@@ -435,6 +439,13 @@ detail_width = 200
         assert_eq!(config.ui.context_rows, 30);
         assert_eq!(config.ui.file_changes_rows, 4);
         assert_eq!(config.ui.detail_width, 90);
+        let config = Config::from_toml(
+            "[ui]
+network_rows = 200
+",
+        )
+        .unwrap();
+        assert_eq!(config.ui.network_rows, 30);
     }
 
     #[test]

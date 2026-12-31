@@ -44,7 +44,8 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 - **模块详情**：磁盘、网络、传感器、硬件（以及进程/服务）按 <code>Enter</code> 打开详情；详情顶部列出该对象可用动作，<code>↑↓</code> 选择、<code>Enter</code> 执行、<code>Esc</code> 返回；磁盘详情实时显示读写速率、IOPS、温度、容量与挂载信息，窄终端会整屏显示详情。
 - **文件浏览器与文件对照**：磁盘/硬件分区按 <code>F</code>（或 <code>:files [目录]</code>）打开全屏文件浏览器；默认显示隐藏文件，并为子目录计算/缓存大小（约 30 秒缓存，超时/超限显示 <code>≥</code> 估算值）。支持进入目录、创建文件/目录、重命名、删除、编辑、递归查找、修改八进制权限；进程/文件列表支持视口滚动，选中项移出屏幕时自动上滚。文件对照除新增/删除/修改摘要外，选中变化项按 <code>Enter</code> 可查看逐行内容差异（+/- 行、二进制/过大提示）。按 <code>Tab</code> 建立当前目录的对照基线，实时显示新增/删除/修改文件和路径；可添加多个对照点、手动停止/继续、设置变化数量或时长上限。权限不足会自动弹出 sudo 文件操作确认。
 - **未监视时的实时文件变化**：主程序磁盘模块在未设置监视进程时，底部默认显示全局文件变化表：时间、创建/修改/读取/写入标识、应用名、PID、进程名、文件名/目录名、大小、完整路径；文件/文件夹列优先按实际名称分配宽度，大小与路径列在其右侧顺延；进入侧边详情后左侧使用紧凑列，完整名称和路径仍在详情中展示；基于 1 秒 /proc fd 采样，不需要 root，权限不足的进程自动略过。Tab 切到该窗格后可用 ↑↓ 移动光标，光标尽量保持在列表中间，仅在顶部/底部无更多项目时贴边；Enter 在右侧打开文件变化详情，完整显示时间、操作、应用、PID、进程、名称、类型、大小和路径，并列出“查看内容 / 新窗口打开 / 编辑 / 删除 / 执行”动作，Tab 在左侧文件列表与右侧详情之间切换；左侧 ↑↓ 选择文件并同步详情，右侧 ↑↓ 选择动作、Enter 执行；← 加宽、→ 缩窄、Esc 退出详情。查看和编辑会优先使用系统默认应用，并列出该 MIME 类型的已注册应用供选择。<code>s</code> 保存到默认记录目录，<code>S</code> 编辑保存路径。
-- **可调信息面板高度**：<code>[</code>/<code>]</code> 减少/增加当前磁盘/网络/服务/硬件底部实时信息面板行数，并自动写入配置；也可手动设置 <code>[ui] context_rows</code>（4–30，默认 10）、<code>file_changes_rows</code>（4–30，默认 12）和 <code>detail_width</code>（30–90，默认 52）。详情打开时 <code>←/→</code> 只调整详情宽度并保存，不再切模块（<code>←</code> 加宽、<code>→</code> 缩窄）。减少面板后，对应列表自动获得更多行。
+- **网络模块上下分层与应用网络活动**：网络模块上半部分保持接口/连接内容不变，下半部分滚动显示应用网络活动记录：发生时间、应用、PID、进程、协议、状态、本地端口、远端 IP:端口、上下行速率、持续时间。Tab 切到活动窗格后 ↑↓ 选择，Enter 在右侧打开网络活动详情（完整字段 + 同 PID 网络历史），x 打开操作菜单：查看进程详情、加入监听、终止网络访问、网络抓包、编辑网络配置；<code>[</code>/<code>]</code> 调整活动层高度，配置项 <code>[ui] network_rows</code>（默认 12）。
+- **可调信息面板高度**：<code>[</code>/<code>]</code> 减少/增加当前磁盘/网络/服务/硬件底部实时信息面板行数，并自动写入配置；也可手动设置 <code>[ui] context_rows</code>（4–30，默认 10）、<code>file_changes_rows</code>（4–30，默认 12）、<code>detail_width</code>（30–90，默认 52）和 <code>network_rows</code>（4–30，默认 12）。详情打开时 <code>←/→</code> 只调整详情宽度并保存，不再切模块（<code>←</code> 加宽、<code>→</code> 缩窄）。减少面板后，对应列表自动获得更多行。
 - **自适应列宽**：表格文本列不再固定截断，按当前窗口宽度分配剩余空间；进程无窗口数据时隐藏“应用/窗口”列，把空间让给命令；磁盘优先扩展设备/挂载点，实时文件变化优先扩展路径列。固定数值列保持紧凑，详情页仍可通过 Enter 查看完整内容。
 - **详情动作页**：列表放不下时使用省略号；选中对象按 <code>Enter</code> 打开详情，顶部列出可用动作，<code>↑↓</code> 选择、<code>Enter</code> 执行、<code>Esc</code> 返回；详情信息自动换行，<code>PgUp/PgDn</code> 滚动长信息。
 - **磁盘操作与分区编辑**：硬件/磁盘分区可挂载/卸载、格式化、用 dd 制作启动 U 盘；分区表支持查看/备份/新建、创建/删除/调整/合并分区、设置类型/ESP 标志，以及修复 Windows NTFS/ESP 类型。所有破坏性操作在新终端中通过 sudo 确认，并自动备份分区表。
@@ -209,7 +210,7 @@ rtop disk repair-windows /dev/nvme0n1 --esp 1 --windows 2 --yes
 ### 权限与依赖中心
 
 - 任意界面按 <code>Y</code> 打开权限中心：检测 root/sudo/polkit、四个 Rust helper、capability 以及 parted/sfdisk/nmcli/systemctl/hyprctl 等外部能力。
-- 原生移植：TCP 字节统计使用 Rust netlink <code>sock_diag</code>，不再依赖 <code>ss</code>；Hyprland 窗口/焦点查询、关闭、reload/configerrors 走原生 Unix socket，<code>hyprctl</code> 仅保留兼容回退；NVIDIA 指标通过动态加载 libnvidia-ml 获取，不再启动 <code>nvidia-smi</code>；GPU 名称走 sysfs + <code>pci.ids</code>，不再依赖 <code>lspci</code>；分区枚举走 sysfs + udev + mountinfo，不再依赖 <code>lsblk</code>；分区表的 parted/sfdisk 仍只用于写入操作；systemd 服务列表改为只读 libdbus（ListUnits/ListUnitFiles），NetworkManager 设备/连接/IP/DNS 只读详情改为 D-Bus（GetDevices/GetDeviceByIpIface/GetAll）；服务与网络写操作仍走 <code>systemctl</code>/<code>nmcli</code> 并保留回退。
+- 原生移植：接口 TCP 连接统计使用 Rust netlink <code>sock_diag</code>；应用级网络活动需要 <code>ss -tinup</code> 的进程/字节计数（缺失时活动层为空），仅显示当前用户可见进程；Hyprland 窗口/焦点查询、关闭、reload/configerrors 走原生 Unix socket，<code>hyprctl</code> 仅保留兼容回退；NVIDIA 指标通过动态加载 libnvidia-ml 获取，不再启动 <code>nvidia-smi</code>；GPU 名称走 sysfs + <code>pci.ids</code>，不再依赖 <code>lspci</code>；分区枚举走 sysfs + udev + mountinfo，不再依赖 <code>lsblk</code>；分区表的 parted/sfdisk 仍只用于写入操作；systemd 服务列表改为只读 libdbus（ListUnits/ListUnitFiles），NetworkManager 设备/连接/IP/DNS 只读详情改为 D-Bus（GetDevices/GetDeviceByIpIface/GetAll）；服务与网络写操作仍走 <code>systemctl</code>/<code>nmcli</code> 并保留回退。
 - <code>S</code> 打开 sudo 授权终端，<code>P</code> 查看 polkit 通道，<code>M</code> 为内存 helper 执行 setcap，<code>I</code> 查看安装 helper/依赖的命令，<code>R</code> 刷新。
 - 遇到权限不足时，磁盘/网络/文件/审计等功能都会打开授权终端或保留可重试操作；sysctl 写入在非 root 时自动回退到 sudo 终端。权限中心不会让功能静默失败。
 - 深度文件审计/网络抓包/eBPF 的 sudo 窗口会明确显示“请求权限 → 获取成功/密码错误 → 重试”，helper 就绪后写入 ready 状态；审计运行期间窗口保持打开是必要的，关闭会停止审计。密码错误/取消时按 Enter 重试，Ctrl+C 退出。
@@ -229,7 +230,7 @@ rtop disk repair-windows /dev/nvme0n1 --esp 1 --windows 2 --yes
 
 ### 网络配置
 
-- 网络分区按 <code>Enter</code> 查看连接、网关、DNS、地址、速率、VPN/WireGuard 和代理；<code>x</code> 打开当前接口的操作菜单。
+- 网络分区按 <code>Enter</code> 查看连接、网关、DNS、地址、速率、VPN/WireGuard 和代理；<code>Tab</code> 切到下方应用网络活动层，<code>Enter</code> 在右侧打开活动详情和历史，<code>x</code> 打开活动操作菜单（查看进程详情、加入监听、终止网络访问、网络抓包、编辑网络配置）；接口列表焦点下 <code>x</code> 仍打开接口操作菜单。
 - 支持：重启/启用/关闭接口、修改 DNS、修改 MTU、切回 DHCP、设置静态 IPv4、启动/停止/编辑 VPN、设置/关闭连接代理、启停 NetworkManager，以及查看/编辑软件源镜像。
 - 所有写操作都会二次确认并在 sudo 终端中执行；完成后 TUI 会自动刷新网络与 VPN/代理信息。
 - 软件源镜像：<code>rtop net mirror</code> 显示 <code>sudoedit /etc/pacman.d/mirrorlist</code> 与 <code>pacman -Syy</code> 提示；<code>rtop net mirror-edit</code>（或网络操作菜单中的“编辑软件源镜像…”）会在 sudo 终端中用 <code>vi</code> 打开 mirrorlist，关闭后可运行 <code>sudo pacman -Syy</code>。
@@ -445,7 +446,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 197 个库单元测试 + 2 个 helper 单元测试 + 2 个端到端 CLI 冒烟测试；systemd 与 NetworkManager 只读 D-Bus 已实测；权限中心、Rust netlink、Hyprland IPC、sysfs+pci.ids 已做界面/命令验证；eBPF helper 已构建，实际加载需要 sudo/root 验证。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 200 个库单元测试 + 2 个 helper 单元测试 + 2 个端到端 CLI 冒烟测试；systemd 与 NetworkManager 只读 D-Bus 已实测；权限中心、Rust netlink、Hyprland IPC、sysfs+pci.ids 已做界面/命令验证；eBPF helper 已构建，实际加载需要 sudo/root 验证。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 

@@ -13,8 +13,8 @@ use crate::util;
 
 use super::theme::Theme;
 use super::{
-    bar_spans, detail_action_lines, detail_columns, filechanges, header_row, pane_title, panel,
-    visible_window,
+    bar_spans, detail_action_lines, detail_columns, filechanges, header_row, netactivity,
+    pane_title, panel, visible_window,
 };
 
 pub fn draw_disks(frame: &mut Frame, area: Rect, app: &mut App) {
@@ -183,6 +183,34 @@ fn disk_row(disk: &DiskInfo, selected: bool, theme: &Theme) -> Row<'static> {
 }
 
 pub fn draw_network(frame: &mut Frame, area: Rect, app: &mut App) {
+    if app.network_detail {
+        if area.width >= 100 {
+            let (left, detail) = detail_columns(area, app);
+            let rows = network_split(left, app);
+            draw_network_list(frame, rows[0], app);
+            netactivity::draw_list(frame, rows[1], app);
+            netactivity::draw_detail(frame, detail, app);
+        } else {
+            netactivity::draw_detail(frame, area, app);
+        }
+        return;
+    }
+    let rows = network_split(area, app);
+    draw_network_top(frame, rows[0], app);
+    netactivity::draw_list(frame, rows[1], app);
+}
+
+fn network_split(area: Rect, app: &App) -> std::rc::Rc<[Rect]> {
+    let height = app
+        .config
+        .ui
+        .network_rows
+        .min(area.height.saturating_sub(6))
+        .max(4);
+    Layout::vertical([Constraint::Min(6), Constraint::Length(height)]).split(area)
+}
+
+fn draw_network_top(frame: &mut Frame, area: Rect, app: &mut App) {
     if app.detail {
         if area.width >= 100 {
             let (list, detail) = detail_columns(area, app);

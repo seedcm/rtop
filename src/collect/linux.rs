@@ -11,8 +11,8 @@ use sysinfo::Components;
 use super::{DiskIo, ServiceCache};
 use crate::error::{Error, Result};
 use crate::model::{
-    BatteryInfo, BlockDevice, CpuInfo, GpuInfo, HardwareInfo, HostInfo, MemoryInfo, Sensor,
-    SensorKind, ServiceInfo, ServiceScope,
+    BatteryInfo, BlockDevice, CpuInfo, GpuInfo, HardwareInfo, HostInfo, MemoryInfo, NetworkUsage,
+    Sensor, SensorKind, ServiceInfo, ServiceScope,
 };
 use crate::util;
 
@@ -1943,9 +1943,150 @@ pub fn disk_temperature(device: &str) -> Option<f64> {
     block_temperature(&name, 0)
 }
 
+pub fn collect_network_usage(prev: &mut HashMap<String, (u64, u64, Instant)>) -> Vec<NetworkUsage> {
+    let Ok(output) = Command::new("ss").args(["-H", "-tinup"]).output() else {
+        prev.clear();
+        return Vec::new();
+    };
+    let mut parsed = parse_ss_usage(&String::from_utf8_lossy(&output.stdout));
+    let now = Instant::now();
+    let mut next = HashMap::new();
+    for usage in &mut parsed {
+        let key = format!(
+            "{}|{}|{}|{}",
+            usage.pid, usage.protocol, usage.local, usage.remote
+        );
+        if let Some((sent, received, at)) = prev.get(&key) {
+            let elapsed = now.duration_since(*at).as_secs_f64().max(0.001);
+            usage.send_rate = usage.bytes_sent.saturating_sub(*sent) as f64 / elapsed;
+            usage.recv_rate = usage.bytes_received.saturating_sub(*received) as f64 / elapsed;
+        }
+        next.insert(key, (usage.bytes_sent, usage.bytes_received, now));
+    }
+    *prev = next;
+    parsed.truncate(500);
+    parsed
+}
+
+pub fn parse_ss_usage(text: &str) -> Vec<NetworkUsage> {
+    let mut out = Vec::new();
+    let mut pending: Option<NetworkUsage> = None;
+    for line in text.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with(char::is_whitespace) {
+            if let Some(usage) = pending.as_mut() {
+                if let Some(value) = parse_ss_counter(line, "bytes_sent:") {
+                    usage.bytes_sent = value;
+                }
+                if let Some(value) = parse_ss_counter(line, "bytes_received:") {
+                    usage.bytes_received = value;
+                }
+            }
+            continue;
+        }
+        if let Some(usage) = pending.take() {
+            out.push(usage);
+        }
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let (protocol, offset) = if tokens
+            .first()
+            .is_some_and(|token| matches!(*token, "tcp" | "udp"))
+        {
+            (tokens[0], 1)
+        } else {
+            ("tcp", 0)
+        };
+        if tokens.len() < offset + 5 {
+            continue;
+        }
+        let Some((pid, process)) = parse_ss_process(line) else {
+            continue;
+        };
+        let (local, local_port) = parse_ss_endpoint(tokens[offset + 3]);
+        let (remote, remote_port) = parse_ss_endpoint(tokens[offset + 4]);
+        let (remote_ip, _) = parse_ss_endpoint(tokens[offset + 4]);
+        pending = Some(NetworkUsage {
+            pid,
+            process,
+            protocol: protocol.to_string(),
+            local,
+            local_port,
+            remote,
+            remote_ip,
+            remote_port,
+            state: tokens[offset].to_string(),
+            bytes_sent: 0,
+            bytes_received: 0,
+            send_rate: 0.0,
+            recv_rate: 0.0,
+        });
+    }
+    if let Some(usage) = pending {
+        out.push(usage);
+    }
+    out
+}
+
+fn parse_ss_process(line: &str) -> Option<(u32, String)> {
+    let start = line.find("users:(")?;
+    let rest = &line[start + 7..];
+    let pid_pos = rest.find("pid=")?;
+    let digits: String = rest[pid_pos + 4..]
+        .chars()
+        .take_while(|ch| ch.is_ascii_digit())
+        .collect();
+    let pid = digits.parse::<u32>().ok()?;
+    let name_start = rest.find("(\"")? + 2;
+    let name_end = rest[name_start..].find('"')?;
+    let process = rest[name_start..name_start + name_end].to_string();
+    Some((pid, process))
+}
+
+fn parse_ss_endpoint(value: &str) -> (String, u16) {
+    let (address, port) = value.rsplit_once(':').unwrap_or((value, "0"));
+    let address = address
+        .trim_matches(|ch| ch == '[' || ch == ']')
+        .split('%')
+        .next()
+        .unwrap_or(address);
+    let port = port.parse::<u16>().unwrap_or(0);
+    (address.to_string(), port)
+}
+
+fn parse_ss_counter(line: &str, key: &str) -> Option<u64> {
+    let start = line.find(key)? + key.len();
+    let digits: String = line[start..]
+        .chars()
+        .take_while(|ch| ch.is_ascii_digit())
+        .collect();
+    digits.parse().ok()
+}
+
 #[cfg(test)]
 mod disk_io_tests {
     use super::*;
+
+    #[test]
+    fn ss_output_parses_process_endpoints_and_counters() {
+        let text = r#"tcp ESTAB 0 0 127.0.0.1:54724 127.0.0.1:57343 users:(("app",pid=1071242,fd=135))
+	 bbr rtt:1/2 bytes_sent:1294 bytes_received:107669
+udp ESTAB 0 0 192.0.2.161%wlan0:68 192.0.2.1:67 users:(("dhcp",pid=42,fd=3))
+"#;
+        let parsed = parse_ss_usage(text);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].pid, 1071242);
+        assert_eq!(parsed[0].process, "app");
+        assert_eq!(parsed[0].local_port, 54724);
+        assert_eq!(parsed[0].remote_port, 57343);
+        assert_eq!(parsed[0].bytes_sent, 1294);
+        assert_eq!(parsed[0].bytes_received, 107669);
+        assert_eq!(parsed[1].protocol, "udp");
+        assert_eq!(parsed[1].pid, 42);
+        assert_eq!(parsed[1].local_port, 68);
+        assert_eq!(parsed[1].remote_port, 67);
+    }
 
     #[test]
     fn diskstats_counters_are_parsed_in_sectors_and_ops() {

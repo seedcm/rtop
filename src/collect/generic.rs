@@ -122,3 +122,9 @@ pub fn disk_io_key(device: &str) -> Option<String> {
 pub fn disk_temperature(_device: &str) -> Option<f64> {
     None
 }
+
+pub fn collect_network_usage(
+    _prev: &mut std::collections::HashMap<String, (u64, u64, std::time::Instant)>,
+) -> Vec<crate::model::NetworkUsage> {
+    Vec::new()
+}
