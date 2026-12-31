@@ -5901,6 +5901,55 @@ mod tests {
     }
 
     #[test]
+    fn network_activity_actions_wire_to_existing_commands() {
+        let make = || {
+            let mut app = App::demo(fixture(), Lang::Zh);
+            app.section = Section::Network;
+            app.pane = PaneFocus::Context;
+            app.net_records = vec![crate::netactivity::NetActivityRecord {
+                app: "beta".into(),
+                pid: 2,
+                process: "beta".into(),
+                remote: "1.1.1.1".into(),
+                remote_port: 443,
+                active: true,
+                first_seen: 1,
+                last_seen: 1,
+                ..Default::default()
+            }];
+            app
+        };
+
+        let mut app = make();
+        app.handle_key(key(KeyCode::Char('x')));
+        app.menu.as_mut().unwrap().index = 0;
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.section, Section::Processes);
+        assert!(app.detail);
+        assert_eq!(app.pane, PaneFocus::Detail);
+
+        let mut app = make();
+        app.handle_key(key(KeyCode::Char('x')));
+        app.menu.as_mut().unwrap().index = 1;
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.watched_pid, Some(2));
+
+        let mut app = make();
+        app.handle_key(key(KeyCode::Char('x')));
+        app.menu.as_mut().unwrap().index = 2;
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.mode, Mode::Confirm);
+        app.handle_key(key(KeyCode::Char('n')));
+
+        let mut app = make();
+        app.handle_key(key(KeyCode::Char('x')));
+        app.menu.as_mut().unwrap().index = 4;
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.mode, Mode::Palette);
+        assert_eq!(app.palette_input.value, "net ");
+    }
+
+    #[test]
     fn network_activity_cursor_detail_and_x_menu() {
         let mut app = App::demo(fixture(), Lang::Zh);
         app.section = Section::Network;
