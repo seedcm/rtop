@@ -6081,6 +6081,7 @@ mod tests {
                 last_seen: 1,
                 ..Default::default()
             }];
+            app.rebuild_net_view();
             app
         };
 

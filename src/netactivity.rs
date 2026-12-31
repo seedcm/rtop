@@ -269,7 +269,7 @@ mod tests {
     fn filter_matches_fields_and_sort_is_reversible() {
         let mut records = Vec::new();
         let mut snapshot = Snapshot::new();
-        for (pid, process, app, up, remote) in [
+        for (pid, process, _app, up, remote) in [
             (1, "alpha", "AppA", 5.0, "1.1.1.1"),
             (2, "beta", "AppB", 20.0, "2.2.2.2"),
         ] {
