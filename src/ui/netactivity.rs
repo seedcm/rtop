@@ -147,7 +147,11 @@ pub fn draw_list(frame: &mut Frame, area: Rect, app: &App) {
                 PaneFocus::Context,
                 format!(
                     "{} · {} · {} {}",
-                    tr(lang, "网络活动", "network activity"),
+                    if app.watched_pid.is_none() {
+                        tr(lang, "全系统网络活动", "system network activity")
+                    } else {
+                        tr(lang, "网络活动", "network activity")
+                    },
                     app.net_records.len(),
                     app.net_records
                         .iter()
@@ -164,8 +168,8 @@ pub fn draw_list(frame: &mut Frame, area: Rect, app: &App) {
             Paragraph::new(Span::styled(
                 tr(
                     lang,
-                    "正在采样应用网络连接；需要 ss 且仅显示当前用户可见的进程",
-                    "Sampling app connections; requires ss and only shows processes visible to this user",
+                    "正在采样网络连接；需要 ss；无 sudo 时仅显示当前用户，x 菜单可获取 sudo 权限",
+                    "Sampling connections; needs ss; without sudo only your processes show; use x for sudo",
                 ),
                 theme.muted_style(),
             )),

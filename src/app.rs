@@ -237,6 +237,7 @@ pub enum MenuAction {
     ChooseApp(PathBuf, crate::apps::AppPurpose),
     NetworkCapture(u32),
     ProcessDetail(u32),
+    SudoCheck,
 }
 
 #[derive(Debug, Clone)]
@@ -1199,6 +1200,16 @@ impl App {
                 )
                 .into(),
                 action: MenuAction::Palette("net ".to_string()),
+            },
+            MenuChoice {
+                label: tr(self.lang, "获取 sudo 权限（全系统）", "sudo access (all processes)").into(),
+                description: tr(
+                    self.lang,
+                    "授权后采集所有用户的网络连接；无 sudo 时仅显示当前用户",
+                    "collect connections for all users; without sudo only the current user is visible",
+                )
+                .into(),
+                action: MenuAction::SudoCheck,
             },
         ]
     }
@@ -2856,6 +2867,22 @@ impl App {
             }
             MenuAction::NetworkCapture(pid) => self.start_network_capture(pid),
             MenuAction::ProcessDetail(pid) => self.show_process_from_network(pid),
+            MenuAction::SudoCheck => match crate::desktop::spawn_sudo_check(&self.config, self.lang)
+            {
+                Ok(_) => self.toast_info(tr(
+                    self.lang,
+                    "已打开 sudo 授权终端；授权后网络活动将包含全系统进程",
+                    "Opened sudo authorization; system-wide processes appear after authorization",
+                )),
+                Err(error) => self.toast_error(format!(
+                    "{}: {error}",
+                    tr(
+                        self.lang,
+                        "无法打开 sudo 授权",
+                        "Cannot open sudo authorization"
+                    )
+                )),
+            },
         }
     }
 
@@ -5986,6 +6013,14 @@ mod tests {
         assert!(!app.detail_actions.is_empty());
         app.handle_key(key(KeyCode::Char('x')));
         assert_eq!(app.mode, Mode::ActionMenu);
+        assert!(
+            app.menu
+                .as_ref()
+                .unwrap()
+                .choices
+                .iter()
+                .any(|choice| choice.label.contains("sudo"))
+        );
         app.handle_key(key(KeyCode::Esc));
         assert_eq!(app.mode, Mode::Normal);
         app.handle_key(key(KeyCode::Esc));

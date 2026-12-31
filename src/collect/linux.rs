@@ -1944,9 +1944,18 @@ pub fn disk_temperature(device: &str) -> Option<f64> {
 }
 
 pub fn collect_network_usage(prev: &mut HashMap<String, (u64, u64, Instant)>) -> Vec<NetworkUsage> {
-    let Ok(output) = Command::new("ss").args(["-H", "-tinup"]).output() else {
-        prev.clear();
-        return Vec::new();
+    let sudo = Command::new("sudo")
+        .args(["-n", "ss", "-H", "-tinup"])
+        .output();
+    let output = match sudo {
+        Ok(output) if output.status.success() && !output.stdout.is_empty() => output,
+        _ => match Command::new("ss").args(["-H", "-tinup"]).output() {
+            Ok(output) => output,
+            Err(_) => {
+                prev.clear();
+                return Vec::new();
+            }
+        },
     };
     let mut parsed = parse_ss_usage(&String::from_utf8_lossy(&output.stdout));
     let now = Instant::now();
