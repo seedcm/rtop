@@ -136,7 +136,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         host.os_version.clone()
     };
     let mut spans = vec![
-        Span::styled(" rtop ", theme.accent_style()),
+        Span::styled(" RTOP ", theme.accent_style()),
         Span::styled(format!("{} ", crate::VERSION), theme.muted_style()),
         Span::styled(host.hostname.clone(), theme.text_style()),
         Span::styled("  ·  ", theme.muted_style()),
