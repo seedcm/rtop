@@ -495,7 +495,10 @@ popup_width = 100
         )
         .unwrap();
         assert_eq!(config.hotkeys.popup, "CTRL + ALT + P");
-        assert_eq!(config.watch.fields, vec!["process.cpu", "gpu"]);
+        assert_eq!(
+            config.watch.fields,
+            vec!["process.cpu", "gpu", "process.path", "process.network"]
+        );
         assert_eq!(config.watch.interval_ms, 300);
         assert!(!config.watch.auto_window);
         assert_eq!(config.desktop.terminal.as_deref(), Some("foot"));
