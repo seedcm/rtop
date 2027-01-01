@@ -35,7 +35,7 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 - **进程监视与焦点跟随**：选中进程按 <code>w</code> 开始监视，再按一次取消；监视后无论光标在哪个分区，按 <code>W</code> 都会打开/聚焦锁定该监视 PID 的悬浮面板。取消监视时弹窗最小化（失去焦点），重新监视时恢复并聚焦。
 - **悬浮锁定面板与单一全局快捷键**：<code>rtop hotkey install</code> 只安装 <code>SUPER+ALT+R</code>。同一目标进程只保留一个面板；第一次打开，第二次最小化，第三次恢复。不同焦点进程可各有一个面板。面板内 <code>←/→</code> 在七个模块之间切换；详情打开时改为调整详情宽度。
 - **所有 rtop 实例可见**：每个 TUI、弹窗和 watch 窗口注册到 per-user runtime 目录；任意界面按 <code>o</code> 可实时列出所有 rtop 交互进程、目标、状态（运行/暂停/最小化）、运行时长，并可暂停/恢复、最小化/恢复、关闭其他实例，避免无感知地堆积进程。
-- **焦点监视独立窗口**：开启焦点跟随后自动创建 <code>rtop watch</code> 小窗口，只显示用户选择的进程/系统/硬件/GPU/电池字段。
+- **焦点监视独立窗口**：开启焦点跟随后自动创建 <code>rtop watch</code> 小窗口，只显示用户选择的进程/系统/硬件/GPU/电池字段；默认新增“进程绝对路径（EXE/CWD）”和“网络信息（当前连接、远端、上下行、状态）”，旧配置加载时也会自动补齐这两个字段。
 - **锁定进程家族**：锁定面板的进程页显示主进程及其全部后代，主进程用 ★ 高亮；网络、磁盘、服务仍按主 PID 收敛。
 - **进程级 GPU 可见性**：只有锁定进程实际打开了 DRM 渲染节点时才显示 GPU；不使用的进程不占用界面。
 - **Rust 内存编辑器**：锁定面板按 <code>m</code> 打开映射、十六进制读写、精确/未知/再次扫描、结果表、冻结、保存/加载；独立 helper 提供窄权限 CAP_SYS_PTRACE。
@@ -172,7 +172,7 @@ rtop net show wlan0    # 网络/VPN/代理详情
 - Omarchy/Hyprland 安装会写入 <code>~/.config/hypr/rtop.lua</code>，在 <code>hyprland.lua</code> 中添加一行 <code>require("hypr.rtop")</code>，备份后执行 <code>hyprctl reload</code> 与 <code>hyprctl configerrors</code>；若校验失败会自动恢复备份。
 - 其他桌面可用 <code>rtop hotkey print --backend hyprland|sway|sxhkd</code> 生成配置片段。
 - TUI 中按 <code>f</code> 开启焦点跟随时，会自动打开一个独立的 <code>rtop watch</code> 浮动窗口；再次按 <code>f</code> 关闭。小窗口只显示 <code>[watch] fields</code> 中列出的字段。按 <code>f</code> 时不会把 rtop 所在终端误当成目标：如果之前用 <code>x → 监视</code> 选过进程，新窗口以该 PID 为初始目标，之后焦点变化再更新。
-- <code>rtop watch --list-fields</code> 列出全部字段；<code>rtop watch --fields process.cpu,gpu,battery</code> 可临时覆盖；窗口内 <code>p</code> 暂停、<code>r</code> 刷新、<code>f</code> 切换跟随/固定、<code>L</code> 语言、<code>T</code> 主题、<code>q</code> 退出。
+- <code>rtop watch --list-fields</code> 列出全部字段（含 <code>process.path</code>、<code>process.network</code>）；<code>rtop watch --fields process.cpu,gpu,battery</code> 可临时覆盖；窗口内 <code>p</code> 暂停、<code>r</code> 刷新、<code>f</code> 切换跟随/固定、<code>L</code> 语言、<code>T</code> 主题、<code>q</code> 退出。
 
 ### 内存编辑（仅锁定面板）
 
@@ -318,7 +318,7 @@ enabled = true
 popup = "SUPER + ALT + R"   # 唯一全局快捷键；切换当前焦点进程的弹窗
 
 [watch]
-fields = ["focus.title", "process.name", "process.cpu", "process.mem", "process.rss", "process.threads", "process.io", "system.cpu", "system.mem", "system.load", "system.temp", "gpu", "battery"]
+fields = ["focus.title", "process.name", "process.cpu", "process.mem", "process.rss", "process.threads", "process.io", "process.path", "process.network", "system.cpu", "system.mem", "system.load", "system.temp", "gpu", "battery"]
 interval_ms = 1000
 auto_window = true
 
@@ -446,7 +446,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 203 个库单元测试 + 2 个 helper 单元测试 + 2 个端到端 CLI 冒烟测试；systemd 与 NetworkManager 只读 D-Bus 已实测；权限中心、Rust netlink、Hyprland IPC、sysfs+pci.ids 已做界面/命令验证；eBPF helper 已构建，实际加载需要 sudo/root 验证。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 204 个库单元测试 + 2 个 helper 单元测试 + 2 个端到端 CLI 冒烟测试；systemd 与 NetworkManager 只读 D-Bus 已实测；权限中心、Rust netlink、Hyprland IPC、sysfs+pci.ids 已做界面/命令验证；eBPF helper 已构建，实际加载需要 sudo/root 验证。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 
@@ -523,7 +523,7 @@ Press <code>D</code> to start the optional deep file audit (<code>rtop-audit-hel
 
 <code>rtop hotkey install</code> installs one global shortcut, <code>SUPER+ALT+R</code>. One panel exists per target PID: the first press opens it, the next minimizes it (process and state kept), the next restores it. Different focused processes get separate panels; a minimized panel is restored before creating another. <code>←/→</code> switches sections; with a detail page open, <code>←</code> widens and <code>→</code> narrows the detail pane instead. Press <code>o</code> in any TUI/popup to list every interactive rtop instance (TUI, popup, watch), its target, state (running/paused/minimized), uptime, and to pause/resume, minimize/restore, or close other instances. The current instance exits with <code>q</code>; one-shot CLI commands are not registered. The installer writes Omarchy/Hyprland Lua bindings and window rules, validates them with <code>hyprctl configerrors</code>, and restores backups on failure. A locked popup scopes executable operations to its PID: only the target process family, its systemd unit, its TCP/UDP sockets, its disk mounts, and files under its cwd/exe scope. Host disk/network/sysctl commands and full-system export are blocked; standalone TUI/CLI remains system-wide.
 
-<code>rtop watch --follow-focus</code> opens a small always-current window with only the fields selected by <code>[watch] fields</code> (or <code>--fields</code>). The TUI opens/closes it automatically when focus following (<code>f</code>) is toggled.
+<code>rtop watch --follow-focus</code> opens a small always-current window with only the fields selected by <code>[watch] fields</code> (or <code>--fields</code>). New default fields include <code>process.path</code> (absolute EXE/CWD) and <code>process.network</code> (current focus process connections with remote endpoint, rates and state). The TUI opens/closes it automatically when focus following (<code>f</code>) is toggled.
 
 ### API
 

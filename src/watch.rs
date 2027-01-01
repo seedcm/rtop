@@ -139,6 +139,16 @@ pub const FIELDS: &[FieldSpec] = &[
         en: "Working directory",
     },
     FieldSpec {
+        key: "process.path",
+        zh: "进程绝对路径",
+        en: "Absolute path",
+    },
+    FieldSpec {
+        key: "process.network",
+        zh: "网络信息",
+        en: "Network",
+    },
+    FieldSpec {
         key: "system.cpu",
         zh: "系统 CPU",
         en: "System CPU",
@@ -735,6 +745,61 @@ pub fn build_body_lines(
                     .and_then(|p| p.cwd.clone())
                     .unwrap_or_else(|| "—".into()),
             ),
+            "process.path" => match process {
+                Some(process) => {
+                    let exe = absolute_exe(process);
+                    let cwd = process.cwd.clone();
+                    if exe.is_none() && cwd.is_none() {
+                        push(label, "—".into());
+                    } else {
+                        if let Some(exe) = exe {
+                            push(label, format!("EXE {exe}"));
+                        }
+                        if let Some(cwd) = cwd {
+                            push(label, format!("CWD {cwd}"));
+                        }
+                    }
+                }
+                None => push(label, "—".into()),
+            },
+            "process.network" => {
+                let Some(process) = process else {
+                    push(label, "—".into());
+                    continue;
+                };
+                let rows: Vec<&crate::model::NetworkUsage> = snapshot
+                    .network_usage
+                    .iter()
+                    .filter(|usage| usage.pid == process.pid)
+                    .collect();
+                if rows.is_empty() {
+                    push(
+                        label,
+                        tr(lang, "无活动网络连接", "no active network connections").to_string(),
+                    );
+                } else {
+                    for (index, usage) in rows.iter().take(8).enumerate() {
+                        let first = if index == 0 { label } else { "" };
+                        push(
+                            first,
+                            format!(
+                                "{} {}:{} → {}:{}  ↑{} ↓{}  {}",
+                                usage.protocol,
+                                usage.local,
+                                usage.local_port,
+                                usage.remote,
+                                usage.remote_port,
+                                util::human_rate(usage.send_rate),
+                                util::human_rate(usage.recv_rate),
+                                usage.state
+                            ),
+                        );
+                    }
+                    if rows.len() > 8 {
+                        push("", format!("+{}", rows.len() - 8));
+                    }
+                }
+            }
             "system.cpu" => {
                 let value = snapshot.cpu.usage_percent;
                 let mut spans = vec![Span::styled(
@@ -834,6 +899,24 @@ pub fn build_body_lines(
     lines
 }
 
+fn absolute_exe(process: &ProcessInfo) -> Option<String> {
+    let exe = process.exe.clone()?;
+    let path = std::path::Path::new(&exe);
+    if path.is_absolute() {
+        return Some(exe);
+    }
+    if let Some(cwd) = process.cwd.as_deref() {
+        let joined = std::path::Path::new(cwd).join(path);
+        if joined.is_absolute() {
+            return Some(joined.display().to_string());
+        }
+    }
+    std::fs::canonicalize(path)
+        .ok()
+        .map(|path| path.display().to_string())
+        .or(Some(exe))
+}
+
 fn gpu_line(gpu: &GpuInfo, theme: &Theme, width: usize) -> Line<'static> {
     let usage = gpu.utilization_percent.unwrap_or(0.0);
     let mut spans = vec![Span::styled(
@@ -865,7 +948,7 @@ fn gpu_line(gpu: &GpuInfo, theme: &Theme, width: usize) -> Line<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{GpuInfo, ProcessInfo, Snapshot};
+    use crate::model::{GpuInfo, NetworkUsage, ProcessInfo, Snapshot};
 
     fn fixture() -> (Snapshot, ProcessInfo) {
         let mut snapshot = Snapshot::new();
@@ -890,6 +973,46 @@ mod tests {
             ..Default::default()
         });
         (snapshot, process)
+    }
+
+    #[test]
+    fn body_lines_include_network_and_absolute_path() {
+        let (mut snapshot, mut process) = fixture();
+        process.exe = Some("/opt/app/bin/demo".into());
+        process.cwd = Some("/home/demo/work".into());
+        snapshot.network_usage.push(NetworkUsage {
+            pid: process.pid,
+            process: process.name.clone(),
+            protocol: "tcp".into(),
+            local: "192.0.2.2".into(),
+            local_port: 54321,
+            remote: "1.2.3.4".into(),
+            remote_ip: "1.2.3.4".into(),
+            remote_port: 443,
+            state: "ESTAB".into(),
+            send_rate: 120.0,
+            recv_rate: 340.0,
+            ..Default::default()
+        });
+        let lines = build_body_lines(
+            &snapshot,
+            Some(&process),
+            &["process.path".into(), "process.network".into()],
+            Lang::En,
+            140,
+            &Theme::new(true),
+        );
+        let text: String = lines
+            .iter()
+            .flat_map(|line| line.spans.iter())
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(text.contains("EXE /opt/app/bin/demo"));
+        assert!(text.contains("CWD /home/demo/work"));
+        assert!(text.contains("1.2.3.4:443"));
+        assert!(text.contains("tcp"));
+        assert!(text.contains("54321"));
     }
 
     #[test]

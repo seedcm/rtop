@@ -73,6 +73,8 @@ pub fn default_watch_fields() -> Vec<String> {
         "process.rss",
         "process.threads",
         "process.io",
+        "process.path",
+        "process.network",
         "system.cpu",
         "system.mem",
         "system.load",
@@ -220,6 +222,14 @@ impl Config {
             .collect();
         if self.watch.fields.is_empty() {
             self.watch.fields = default_watch_fields();
+        }
+        for key in ["process.path", "process.network"] {
+            if !self.watch.fields.iter().any(|field| field == key) {
+                if self.watch.fields.len() >= 64 {
+                    break;
+                }
+                self.watch.fields.push(key.to_string());
+            }
         }
         self.desktop.terminal = self
             .desktop
@@ -499,6 +509,28 @@ popup_width = 100
         assert!(config.hotkeys.enabled);
         assert!(config.watch.auto_window);
         assert!(config.watch.fields.iter().any(|field| field == "gpu"));
+        assert!(
+            config
+                .watch
+                .fields
+                .iter()
+                .any(|field| field == "process.path")
+        );
+        assert!(
+            config
+                .watch
+                .fields
+                .iter()
+                .any(|field| field == "process.network")
+        );
+        assert!(
+            Config::from_toml("[watch]\nfields = [\"process.cpu\"]\n")
+                .unwrap()
+                .watch
+                .fields
+                .iter()
+                .any(|field| field == "process.network")
+        );
         let roundtrip = Config::from_toml(&config.to_toml().unwrap()).unwrap();
         assert_eq!(roundtrip.hotkeys.popup, config.hotkeys.popup);
         assert_eq!(roundtrip.watch.fields, config.watch.fields);
