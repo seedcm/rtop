@@ -525,12 +525,12 @@ impl Collector {
         let users = self.users.as_ref();
         let mut out = Vec::with_capacity(self.system.processes().len());
         for (pid, process) in self.system.processes() {
-            let cmd = process
+            let args: Vec<String> = process
                 .cmd()
                 .iter()
                 .map(|arg| arg.to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join(" ");
+                .collect();
+            let cmd = util::redact_command_line(&args.join(" "));
             let exe = process.exe().map(|path| path.display().to_string());
             let kernel_thread = cmd.is_empty() && exe.is_none();
             if kernel_thread && !options.include_kernel_threads {

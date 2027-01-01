@@ -3,7 +3,7 @@
 > 以 top 为基准、用 Rust 重写的、面向人的系统面板。
 > A human-friendly, top-style system monitor and modifier written in Rust.
 
-**中文** | [English](#english)
+**中文** | [English](#english) | [安装与审计说明](INSTALL.md)
 
 ~~~text
  rtop 0.1.0 workstation  ·  Linux  ·  已运行 2天16小时            11:26:48  中文
@@ -54,7 +54,7 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 - **四类导出**：JSON、CSV、Markdown、纯文本，可导出当前完整快照。
 - **HTTP API + 网页面板 + 守护进程 + systemd 用户服务**：<code>rtop gui</code> 一条命令打开面板。
 - **中英双语**：界面、帮助、命令说明、报告、操作结果均可切换；<code>L</code> 或 <code>--lang en</code>。
-- **核心零外部依赖**：监控/进程/传感器/页面为单二进制；分区编辑、格式化和网络配置按需调用系统的 parted/sfdisk、mkfs/udisksctl、nmcli，缺少工具时会给出错误提示。Linux 直接读取 /proc 与 /sys，跨平台基础信息由 sysinfo 提供。
+- **核心为单二进制并按需使用系统能力**：监控/进程/传感器/页面为单二进制；应用网络活动使用系统 iproute2 <code>ss</code>（缺失时活动层为空）；分区编辑、格式化和网络配置按需调用系统的 parted/sfdisk、mkfs/udisksctl、nmcli；eBPF helper 动态链接 libbpf/libelf。缺少工具时会给出错误提示。Linux 直接读取 /proc 与 /sys，跨平台基础信息由 sysinfo 提供。
 
 ## 安装
 
@@ -63,22 +63,17 @@ CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  
 需要 Rust 1.89+（edition 2024）。Linux 为优先平台；macOS/Windows 可构建。
 
 ~~~bash
-cd /home/user/src/rtop
-cargo build --release
-install -Dm755 target/release/rtop ~/.local/bin/rtop
-install -Dm755 target/release/rtop-mem-helper ~/.local/bin/rtop-mem-helper
-install -Dm755 target/release/rtop-audit-helper ~/.local/bin/rtop-audit-helper
-install -Dm755 target/release/rtop-netcap-helper ~/.local/bin/rtop-netcap-helper
-install -Dm755 target/release/rtop-ebpf-helper ~/.local/bin/rtop-ebpf-helper
-# 或安装到 Cargo 的 bin 目录
-cargo install --path . --locked
+make install          # 构建 release 并安装 5 个二进制到 ~/.local/bin
+make uninstall        # 移除上述二进制
+# 可覆盖安装前缀：make install PREFIX=/usr/local
 ~~~
+也可手动 `cargo build --release --locked` 后把 `target/release/rtop` 和四个 `rtop-*-helper` 复制到同一 `PATH` 目录。
 
 make release、make install、make test、make check 也提供了快捷入口。
 
 ### 平台依赖
 
-- **Linux**：无强制额外依赖。systemd 只读列表与 NetworkManager 只读详情使用 libdbus（系统通常自带），服务/网络写操作仍需 systemctl/nmcli；hwmon 传感器、DMI、sysctl 为可选增强；GPU 名称走 sysfs + <code>pci.ids</code>，缺失时显示 PCI ID；焦点跟随优先使用 Hyprland 原生 IPC，X11 回退需要 <code>xdotool</code>。
+- **Linux**：主程序动态链接 libdbus/libsystemd（系统通常自带）；应用级网络活动需要 iproute2 <code>ss</code>；eBPF helper 额外需要 libbpf/libelf；系统服务/网络写操作仍需 systemctl/nmcli；hwmon 传感器、DMI、sysctl 为可选增强；GPU 名称走 sysfs + <code>pci.ids</code>，缺失时显示 PCI ID；焦点跟随优先使用 Hyprland 原生 IPC，X11 回退需要 <code>xdotool</code>。
 - **macOS / Windows**：CPU、内存、进程、磁盘、网络、温度等基础信息通过 sysinfo 回退；systemd 服务、hwmon、sysctl、焦点跟随为 Linux 专属，界面会显示不支持提示。
 - 终端建议至少 **80x24**；TUI 支持鼠标和大部分 xterm 兼容终端。
 
@@ -114,7 +109,7 @@ rtop net show wlan0    # 网络/VPN/代理详情
 | 键 | 作用 |
 | --- | --- |
 | <code>1</code>–<code>7</code> | 直达分区 |
-| <code>←</code> / <code>→</code> | 上一 / 下一分区（面板内同样适用） |
+| <code>←</code> / <code>→</code> | 上一 / 下一分区；详情打开时调整详情宽度 |
 | <code>Tab</code> / <code>Shift+Tab</code> | 当前模块内列表/详情/上下文窗格切换；文件对照页仍用 Tab 切文件/对照 |
 | <code>:</code> | 命令面板（带说明、补全、示例） |
 | <code>?</code> / <code>F1</code> | 完整帮助（按键 + 全部命令说明） |
@@ -133,9 +128,9 @@ rtop net show wlan0    # 网络/VPN/代理详情
 | <code>↑↓</code> / <code>j k</code> | 移动选择 |
 | <code>g</code> / <code>G</code> | 跳到开头 / 结尾 |
 | <code>PgUp</code> / <code>PgDn</code> | 翻页 |
-| <code>/</code> | 搜索（进程、服务） |
-| <code>c</code> / <code>Esc</code> | 清除搜索 / 关闭详情 |
-| <code>s</code> / <code>v</code> | 切换排序字段 / 方向（进程） |
+| <code>/</code> | 搜索/过滤（进程、服务、网络活动） |
+| <code>c</code> / <code>Esc</code> | 清除搜索/过滤 / 关闭详情 |
+| <code>s</code> / <code>v</code> | 切换排序字段 / 方向（进程或网络活动） |
 | <code>Enter</code> | 所有模块打开动作详情；↑↓ 选择动作，Enter 执行，Esc 返回；PgUp/PgDn 滚动详情信息 |
 | <code>a</code> | 进程区进入窗口所属应用视图 |
 | <code>x</code> | 打开当前模块带说明的操作菜单 |
@@ -147,7 +142,6 @@ rtop net show wlan0    # 网络/VPN/代理详情
 | <code>w</code> | 开关选中进程的监视；再次按下取消（常驻监视条 + 行 <code>◉</code>/高亮） |
 | <code>W</code> | 只要存在监视对象，任意分区/光标位置都打开或聚焦锁定该对象的弹窗；取消监视时最小化弹窗 |
 | <code>f</code> | 跟随焦点窗口 |
-| <code>e</code> | 导出当前快照 |
 
 鼠标：单击顶部分区切换；单击表格行选择，再次单击同一行打开详情；滚轮移动选择。
 
@@ -446,7 +440,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ~~~
 
-核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 204 个库单元测试 + 2 个 helper 单元测试 + 2 个端到端 CLI 冒烟测试；systemd 与 NetworkManager 只读 D-Bus 已实测；权限中心、Rust netlink、Hyprland IPC、sysfs+pci.ids 已做界面/命令验证；eBPF helper 已构建，实际加载需要 sudo/root 验证。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
+核心逻辑（解析、排序、过滤、命令解析、令牌/HTTP、导出、报告、动作校验、磁盘/分区命令构造、网络命令构造、实例注册/状态、文件浏览/对照/快照、磁盘 I/O 解析、内存访问/扫描、TUI 状态与渲染）覆盖 205 个库单元测试 + 2 个 helper 单元测试 + 4 个端到端 CLI 冒烟测试；systemd 与 NetworkManager 只读 D-Bus 已实测；权限中心、Rust netlink、Hyprland IPC、sysfs+pci.ids 已做界面/命令验证；eBPF helper 已构建，实际加载需要 sudo/root 验证。本轮在 Omarchy/Hyprland 实机验证了 TUI、后台采样不阻塞输入、按 PID 去重的热键面板、第二次最小化/第三次恢复、实例注册与跨进程暂停/关闭、实例管理浮层、关联进程树与主进程高亮、锁定进程的进程/磁盘/TCP-UDP 连接/服务收敛、GPU 仅在使用时显示、左右方向键切换模块、内存映射与权限设置/自动重试、面板浮动规则、全局热键安装与 configerrors 校验、焦点监视窗口自动创建/关闭与注册、进程活动面板/文件写入与连接记录/深度 fanotify 文件审计、磁盘列表/安全校验/命令预览、磁盘实时读写/IOPS/温度、文件浏览/创建/重命名/权限/删除/查找、文件对照新增/删除/修改与自动停止规则、锁定弹窗命令/导出/文件范围拦截、磁盘/网络/传感器/硬件 Enter 详情、窄终端详情、模块化命令提示、网络状态/VPN/代理详情、分区命令 dry-run、root 确认框、7 个分区、搜索/排序/操作菜单/确认框/中英切换、JSON/Markdown/CSV 导出、HTTP API、令牌认证与网页面板，并完成 Windows/macOS 交叉编译检查。
 
 ## 已知限制 / Roadmap
 

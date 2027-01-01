@@ -50,3 +50,38 @@ fn help_and_language_switch_are_bilingual() {
     assert!(report.contains("System snapshot"));
     assert!(report.contains("CPU"));
 }
+
+#[test]
+fn config_show_redacts_api_token() {
+    let path = std::env::temp_dir().join(format!("rtop-token-smoke-{}.toml", std::process::id()));
+    std::fs::write(&path, r#"api_token = "topsecret""#).unwrap();
+    let output = Command::new(binary())
+        .args(["config", "show"])
+        .env("RTOP_CONFIG", &path)
+        .output()
+        .expect("run config show");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("topsecret"));
+    assert!(stdout.contains("***redacted***"));
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn invalid_inputs_return_nonzero() {
+    let output = Command::new(binary())
+        .args(["disk", "table", "/dev/null"])
+        .output()
+        .expect("run invalid disk");
+    assert!(!output.status.success());
+    let output = Command::new(binary())
+        .args(["processes", "--sort", "bad"])
+        .output()
+        .expect("run invalid sort");
+    assert!(!output.status.success());
+    let output = Command::new(binary())
+        .args(["no-such-command"])
+        .output()
+        .expect("run invalid command");
+    assert!(!output.status.success());
+}

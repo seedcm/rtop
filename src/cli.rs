@@ -1606,7 +1606,10 @@ fn run_config(config: &Config, lang: Lang, args: ConfigArgs) -> Result<()> {
     match args.command {
         ConfigCmd::Path => write_stdout(&format!("{}\n", Config::path().display())),
         ConfigCmd::Show => {
-            let current = Config::load()?;
+            let mut current = Config::load()?;
+            if current.api_token.is_some() {
+                current.api_token = Some("***redacted***".to_string());
+            }
             write_stdout(&current.to_toml()?)
         }
         ConfigCmd::Init { force } => {

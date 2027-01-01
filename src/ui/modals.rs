@@ -142,14 +142,36 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
             ("PgUp/PgDn", tr(lang, "翻页", "page up / down")),
             (
                 "/",
-                tr(lang, "搜索（进程/服务）", "search (processes/services)"),
+                tr(
+                    lang,
+                    "搜索/过滤（进程/服务/网络活动）",
+                    "search/filter (processes/services/network activity)",
+                ),
             ),
-            ("c / Esc", tr(lang, "清除搜索", "clear the search")),
+            (
+                "c / Esc",
+                tr(
+                    lang,
+                    "清除搜索/过滤 · 关闭详情",
+                    "clear filter · close details",
+                ),
+            ),
             (
                 "s / v",
-                tr(lang, "切换排序字段 / 方向", "cycle sort field / direction"),
+                tr(
+                    lang,
+                    "切换排序字段 / 方向（进程或网络活动）",
+                    "cycle sort field / direction (processes or network activity)",
+                ),
             ),
-            ("Enter", tr(lang, "打开/关闭详情", "toggle details")),
+            (
+                "Enter",
+                tr(
+                    lang,
+                    "打开动作详情；↑↓ 选择动作，Enter 执行",
+                    "open action details; ↑↓ select, Enter run",
+                ),
+            ),
         ],
         theme,
     );
@@ -234,15 +256,23 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
             ),
             (
                 "w",
-                tr(lang, "在概览中监视选中进程", "watch the selected process"),
+                tr(
+                    lang,
+                    "开关选中进程的监视",
+                    "toggle watching the selected process",
+                ),
             ),
             (
                 "W",
                 tr(
                     lang,
-                    "跳到当前监视的进程（必要时清除筛选）",
-                    "jump to the watched process (clears a hiding filter)",
+                    "打开/聚焦锁定监视进程的弹窗",
+                    "open/focus the locked watched-process popup",
                 ),
+            ),
+            (
+                "a",
+                tr(lang, "进入窗口所属应用视图", "enter the app process view"),
             ),
             (
                 "f",
@@ -255,6 +285,84 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
             (
                 "Enter",
                 tr(lang, "显示进程/服务详情", "show process/service details"),
+            ),
+        ],
+        theme,
+    );
+    add_section(
+        &mut lines,
+        tr(lang, "活动、审计与文件", "Activity, audit & files"),
+        &[
+            (
+                "A",
+                tr(
+                    lang,
+                    "锁定/监视进程的活动记录",
+                    "activity log for the locked/watched process",
+                ),
+            ),
+            (
+                "D / N / E",
+                tr(
+                    lang,
+                    "活动内启动深度文件审计 / 网络抓包 / eBPF",
+                    "inside activity: deep file audit / network capture / eBPF",
+                ),
+            ),
+            (
+                "i / O",
+                tr(
+                    lang,
+                    "文件操作详情 / 新窗口打开选中路径",
+                    "file operation details / open path in a new window",
+                ),
+            ),
+            (
+                "F",
+                tr(
+                    lang,
+                    "在磁盘/硬件分区打开文件浏览器",
+                    "open the file browser from disks/hardware",
+                ),
+            ),
+            (
+                "Y",
+                tr(
+                    lang,
+                    "打开权限中心（sudo/polkit/helper 能力）",
+                    "open the privilege center (sudo/polkit/helper capability)",
+                ),
+            ),
+        ],
+        theme,
+    );
+    add_section(
+        &mut lines,
+        tr(lang, "网络活动", "Network activity"),
+        &[
+            (
+                "Tab",
+                tr(
+                    lang,
+                    "从接口列表切到网络活动层",
+                    "switch from interfaces to network activity",
+                ),
+            ),
+            (
+                "/ c s v",
+                tr(
+                    lang,
+                    "过滤 / 清空 / 排序字段 / 反向",
+                    "filter / clear / sort field / reverse",
+                ),
+            ),
+            (
+                "Enter / x / Esc",
+                tr(
+                    lang,
+                    "打开活动详情 / 活动操作菜单 / 退出详情",
+                    "open activity details / activity actions / leave details",
+                ),
             ),
         ],
         theme,
@@ -293,6 +401,14 @@ fn help_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
                     lang,
                     "选择 ISO/IMG 后在新终端用 sudo 写入",
                     "write an ISO/IMG with sudo in a new terminal",
+                ),
+            ),
+            (
+                "F",
+                tr(
+                    lang,
+                    "打开选中挂载点的文件浏览器",
+                    "open the file browser at the selected mountpoint",
                 ),
             ),
             (

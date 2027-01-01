@@ -178,6 +178,107 @@ pub fn fit_width(text: &str, width: usize) -> String {
     out
 }
 
+fn is_sensitive_arg(key: &str) -> bool {
+    let key = key.trim_start_matches('-').to_ascii_lowercase();
+    [
+        "token",
+        "password",
+        "passwd",
+        "secret",
+        "credential",
+        "api_key",
+        "apikey",
+    ]
+    .iter()
+    .any(|needle| key.contains(needle))
+}
+
+fn redact_url_credentials(value: &str) -> String {
+    let Some(scheme) = value.find("://") else {
+        return value.to_string();
+    };
+    let after = &value[scheme + 3..];
+    let Some(at) = after.find('@') else {
+        return value.to_string();
+    };
+    let authority = &after[..at];
+    if !authority.contains(':') {
+        return value.to_string();
+    }
+    let Some(colon) = authority.rfind(':') else {
+        return value.to_string();
+    };
+    format!(
+        "{}{}:***{}",
+        &value[..scheme + 3],
+        &authority[..colon],
+        &after[at..]
+    )
+}
+
+/// Redact secrets embedded in a flat command line, including shell wrappers.
+pub fn redact_command_line(line: &str) -> String {
+    let tokens: Vec<&str> = line.split_whitespace().collect();
+    if !tokens.iter().any(|token| {
+        token.starts_with('-') && is_sensitive_arg(token)
+            || token
+                .split_once('=')
+                .is_some_and(|(key, _)| is_sensitive_arg(key))
+            || redact_url_credentials(token) != *token
+    }) {
+        return line.to_string();
+    }
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut redact_next = false;
+    for token in tokens {
+        if redact_next {
+            out.push("***".to_string());
+            redact_next = false;
+            continue;
+        }
+        if let Some((key, _)) = token.split_once('=')
+            && is_sensitive_arg(key)
+        {
+            out.push(format!("{key}=***"));
+            continue;
+        }
+        if token.starts_with('-') && is_sensitive_arg(token) {
+            out.push(token.to_string());
+            redact_next = true;
+            continue;
+        }
+        out.push(redact_url_credentials(token));
+    }
+    out.join(" ")
+}
+
+/// Redact obvious credentials from a process command line before it is shown,
+/// exported, stored in snapshots or served by the API.
+pub fn redact_command_args(args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut redact_next = false;
+    for arg in args {
+        if redact_next {
+            out.push("***".to_string());
+            redact_next = false;
+            continue;
+        }
+        if let Some((key, _)) = arg.split_once('=')
+            && is_sensitive_arg(key)
+        {
+            out.push(format!("{key}=***"));
+            continue;
+        }
+        if arg.starts_with('-') && is_sensitive_arg(arg) {
+            out.push(arg.clone());
+            redact_next = true;
+            continue;
+        }
+        out.push(redact_url_credentials(arg));
+    }
+    out
+}
+
 /// Quote a CSV field only when needed (RFC 4180).
 pub fn csv_escape(field: &str) -> String {
     if field.contains([',', '"', '\n', '\r']) {
@@ -380,6 +481,31 @@ mod tests {
         assert_eq!(UnicodeWidthStr::width(fit_width("hello", 3).as_str()), 3);
         assert_eq!(truncate_width("anything", 0), "");
         assert_eq!(truncate_width("abc", 1), "…");
+    }
+
+    #[test]
+    fn sensitive_command_arguments_are_redacted() {
+        let args = vec![
+            "rtop".to_string(),
+            "daemon".to_string(),
+            "--token".to_string(),
+            "secret".to_string(),
+            "--api-token=abc".to_string(),
+            "PASSWORD=hunter2".to_string(),
+            "https://user:pass@example.com/x".to_string(),
+        ];
+        let redacted = redact_command_args(&args).join(" ");
+        assert!(redacted.contains("--token ***"));
+        assert!(redacted.contains("--api-token=***"));
+        assert!(redacted.contains("PASSWORD=***"));
+        assert!(redacted.contains("https://user:***@example.com/x"));
+        assert!(!redacted.contains("secret"));
+        assert!(!redacted.contains("hunter2"));
+        assert!(!redacted.contains("pass@"));
+        let line = redact_command_line("bash -c python3 app --token embedded & P=$!");
+        assert!(line.contains("--token ***"));
+        assert!(!line.contains("embedded"));
+        assert!(redact_command_line("bash -c echo ok") == "bash -c echo ok");
     }
 
     #[test]
