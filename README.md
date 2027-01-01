@@ -6,23 +6,21 @@
 **中文** | [English](#english) | [安装与审计说明](INSTALL.md)
 
 ~~~text
- rtop 0.1.0 workstation  ·  Linux  ·  已运行 2天16小时            11:26:48  中文
+ RTOP 0.1.0 workstation  ·  Linux  ·  已运行 1天2小时                        12:00:00  中文
  1 概览 │ 2 进程 │ 3 磁盘 │ 4 网络 │ 5 传感器 │ 6 服务 │ 7 硬件
-CPU ██░░░░░░░░  18.4%   RAM ███░░░░░░░  32.9%   SWAP ░░░░░░  6%   LOAD 0.58 0.66 0.67   52°C   488 进程
+CPU ██░░░░░░░░  12.3%   RAM ███░░░░░░░  31.0%   SWAP ░░░░░░  5%   LOAD 0.50 0.60 0.70   52°C   200 进程
 ╭ CPU ─────────────────────────────╮╭ 内存 ──────────────────────────╮╭ 系统 ────────────────────────╮
-│Example CPU    ││10.1 GiB / 30.8 GiB              ││workstation                │
-│16 物理 / 22 逻辑 · 739 MHz        ││RAM ████░░░░░░░░  32.9%          ││Linux Omarchy (7.3.6)         │
-│CPU ██░░░░░░░░░░░░  18.4%         ││可用 20.7 GiB                    ││x86_64 · 2天16小时            │
-│ 0 1%  1 19%  2 0%  3 2%  4 6%    ││缓存 17.5 GiB                    ││seedcm · /usr/bin/bash        │
-│governor powersave · 400–4500 MHz ││SWP █░░░░░░░ 2.50/38.8 GiB       ││Hyprland · UTC+08:00          │
+│Example CPU                        ││10.0 GiB / 32.0 GiB              ││workstation                   │
+│8 物理 / 16 逻辑 · 3.00 GHz         ││RAM ███░░░░░░░░░  31.0%          ││Linux                          │
+│CPU ██░░░░░░░░░░░░  12.3%         ││可用 20.7 GiB                    ││x86_64 · 1天2小时             │
+│ 0 10%  1 12%  2 15%  3 12%        ││缓存 17.0 GiB                    ││user · /usr/bin/bash          │
+│governor powersave · 400–4500 MHz ││SWP █░░░░░░░ 1.00/20.0 GiB       ││Wayland · UTC+08:00           │
 ╰──────────────────────────────────╯╰─────────────────────────────────╯╰──────────────────────────────╯
  1-7 分区 · ↑↓ 选择 · Enter 详情 · x 操作 · / 搜索 · e 导出 · ? 帮助 · q 退出
-进程：↑↓ 选择 · Enter 详情 · x 操作 · / 搜索 · s 排序 · w 监视 · e 导出            中文 · 488 进程 · 212 服务 · 33ms
+进程：↑↓ 选择 · Enter 详情 · x 操作 · / 搜索 · s 排序 · w 监视 · e 导出            中文 · 200 进程 · 50 服务 · 20ms
 ~~~
 
 网页面板（<code>rtop gui</code> 打开，支持中英双语、深浅主题、进程/服务操作）：
-
-![rtop 网页面板 / web dashboard](docs/dashboard.png)
 
 ## 特性
 
@@ -96,7 +94,7 @@ rtop hotkey install        # 安装 Omarchy/Hyprland 全局快捷键
 rtop disk list             # 查看磁盘与分区
 rtop disk table /dev/nvme0n1        # 分区表（只读）
 rtop disk repair-windows /dev/nvme0n1 --dry-run  # 预览 Windows/ESP 修复
-rtop net show wlan0    # 网络/VPN/代理详情
+rtop net show wlan0         # 网络/VPN/代理详情
 :files /var/log            # TUI 内打开文件浏览器（Tab 切文件对照）
 ~~~
 
