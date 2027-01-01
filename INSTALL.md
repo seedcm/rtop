@@ -15,19 +15,14 @@ rtop-0.1.0-linux-x86_64/
 │   ├── rtop-audit-helper
 │   ├── rtop-netcap-helper
 │   └── rtop-ebpf-helper
-├── assets/
-│   ├── rtop_trace.bpf.c
-│   └── rtop_trace.bpf.o
-├── docs/dashboard.png
-├── README.md
-├── USER-README.md
 ├── INSTALL.md
 ├── LICENSE
-├── rtop.toml.example
 ├── install.sh
 ├── uninstall.sh
 └── SHA256SUMS
 ```
+
+安装包只保留运行与安装必需文件：eBPF 程序已内嵌进 `rtop-ebpf-helper`，不需要额外的 `.bpf.o`；配置示例可通过 `rtop config init` 生成；项目源码、README、截图与开发文档请见仓库页面。
 
 ## 2. 依赖
 
@@ -174,7 +169,7 @@ TUI 帮助：按 `?` 或 `F1`；命令面板：`:`；退出：`q`。
 
 ## 7. 功能与快捷键
 
-完整功能列表、CLI 参数、快捷键和故障排查见随包的 `README.md`。重点入口：
+完整功能列表、CLI 参数、快捷键和故障排查见项目仓库 README：https://github.com/seedcm/rtop ，或运行 `rtop --help` / TUI 内按 `?`。重点入口：
 
 - `1`–`7`：概览/进程/磁盘/网络/传感器/服务/硬件
 - `Enter`：打开详情动作页；`Tab`：模块内窗格切换
